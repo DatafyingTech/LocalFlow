@@ -23,6 +23,9 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /** Setup screen: PC connection, permission checklist, the dot switch and a few preferences. */
@@ -50,6 +53,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connectionStatus: TextView
     private lateinit var showDot: SwitchCompat
     private lateinit var showOnlyNote: TextView
+    private lateinit var recentInsertions: TextView
+    /** Refreshes Recent insertions while the screen is open (a dictation into this app's own fields). */
+    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == Settings.KEY_RECENT_INSERTIONS) runOnUiThread { refreshInsertions() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +71,7 @@ class MainActivity : AppCompatActivity() {
         connectionCard = findViewById(R.id.connectionCard)
         showDot = findViewById(R.id.showDot)
         showOnlyNote = findViewById(R.id.showOnlyNote)
+        recentInsertions = findViewById(R.id.recentInsertions)
 
         serverUrl.setText(settings.serverUrl)
         token.setText(settings.token)
@@ -93,6 +102,20 @@ class MainActivity : AppCompatActivity() {
         bindSwitch(R.id.pressEnter, settings.pressEnter) { settings.pressEnter = it }
         bindSwitch(R.id.haptics, settings.haptics) { settings.haptics = it }
         bindSwitch(R.id.sounds, settings.sounds) { settings.sounds = it }
+
+        findViewById<Button>(R.id.testTyping).setOnClickListener {
+            // Copies nothing: the point is to try the real path in a real app.
+            findViewById<TextView>(R.id.testTypingText).visibility = View.VISIBLE
+            toast(getString(R.string.test_typing_text))
+        }
+        findViewById<Button>(R.id.clearInsertions).setOnClickListener {
+            settings.recentInsertions = ""
+            refreshInsertions()
+        }
+        settings.addListener(prefsListener)
+
+        // Samsung switches accessibility services off after updates and restarts.
+        AccessPrompt.checkOnStart(this)
 
         findViewById<TextView>(R.id.versionText).text =
             "LocalFlow for Android ${BuildConfig.VERSION_NAME} · API contract v1"
@@ -126,6 +149,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissions()
+        refreshInsertions()
         // The mic prompt was answered on the system page (after two denials Android sends the
         // user there instead of showing a dialog): pick the pending switch up here.
         if (dotStartPending && micGranted()) {
@@ -149,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
+        settings.removeListener(prefsListener)
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -257,6 +282,21 @@ class MainActivity : AppCompatActivity() {
 
         // Without the accessibility service the app cannot tell when typing is possible.
         showOnlyNote.visibility = if (access) View.GONE else View.VISIBLE
+    }
+
+    /** "14:02:31  com.discord  commit" plus, on a fallback, the short reason underneath. */
+    private fun refreshInsertions() {
+        val entries = InsertLog.parse(settings.recentInsertions)
+        if (entries.isEmpty()) {
+            recentInsertions.setText(R.string.recent_insertions_empty)
+            return
+        }
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        recentInsertions.text = entries.joinToString("\n") { e ->
+            val mark = if (e.outcome == InsertPolicy.Method.CLIPBOARD.wire) "✗" else "✓"
+            val head = "$mark ${fmt.format(Date(e.timeMs))}  ${e.pkg.ifBlank { "?" }}  ${e.outcome}"
+            if (e.reason.isBlank()) head else "$head\n    ${e.reason}"
+        }
     }
 
     private fun setPerm(textId: Int, btnId: Int, ok: Boolean, name: String, why: String) {

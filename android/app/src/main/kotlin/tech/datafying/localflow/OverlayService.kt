@@ -94,6 +94,8 @@ class OverlayService : Service(), View.OnTouchListener {
     private var lastErrorMessage: String? = null
     private var pendingMode: String = ApiClient.MODE_PTT
     private var lastResultHandsfree = false
+    /** How the previous result was delivered, sent as `last_insert`; null until the first one. */
+    private var lastInsert: String? = null
     private var resetJob: Runnable? = null
     private var compactX = 0                        // dot x before the pill expanded
     private var toneGen: ToneGenerator? = null
@@ -147,6 +149,9 @@ class OverlayService : Service(), View.OnTouchListener {
 
         canType = InsertionService.canType
         InsertionService.canTypeListener = canTypeListener
+        // Samsung switches accessibility services off after updates and restarts: say so now
+        // rather than when the first dictation lands on the clipboard.
+        AccessPrompt.checkOnStart(this)
         settings.addListener(prefsListener)
         reevaluateVisibility()
     }
@@ -556,9 +561,10 @@ class OverlayService : Service(), View.OnTouchListener {
         pendingMode = mode
         setState(DotView.State.PROCESSING)
         val app = InsertionService.instance?.focusedPackage()
+        val previous = lastInsert
         worker.execute {
             try {
-                val result = api.dictate(wav, mode, app)
+                val result = api.dictate(wav, mode, app, previous)
                 main.post { onResult(result, mode) }
             } catch (e: ApiClient.ApiException) {
                 main.post { onError(e) }
@@ -573,6 +579,7 @@ class OverlayService : Service(), View.OnTouchListener {
         pendingWav = null
         lastErrorMessage = null
         if (r.empty || r.text.isEmpty()) {
+            lastInsert = InsertPolicy.WIRE_NONE
             setState(DotView.State.IDLE)
             return
         }
@@ -584,12 +591,17 @@ class OverlayService : Service(), View.OnTouchListener {
         val svc = InsertionService.instance
         if (svc == null) {
             copyToClipboard(r.text)
+            lastInsert = InsertPolicy.Method.CLIPBOARD.wire
+            InsertionService.record(
+                this, System.currentTimeMillis(), null, InsertPolicy.Method.CLIPBOARD,
+                if (InsertionService.isEnabled(this)) "accessibility service on but not running" else "accessibility service off",
+            )
             toast("Copied, paste it where you want (turn on the LocalFlow accessibility service to auto-type)")
+            AccessPrompt.show(this, getString(R.string.notif_typing_text_off))
         } else {
-            when (svc.insert(r.text, separate, pressEnter)) {
-                InsertionService.Outcome.INSERTED, InsertionService.Outcome.PASTED -> {}
-                InsertionService.Outcome.COPIED -> toast("Copied, paste it where you want")
-            }
+            val res = svc.insert(r.text, separate, pressEnter)
+            lastInsert = res.method.wire
+            if (res.method == InsertPolicy.Method.CLIPBOARD) toast("Copied, paste it where you want")
         }
         setState(DotView.State.DONE, DONE_MS)
         haptic()
@@ -598,6 +610,7 @@ class OverlayService : Service(), View.OnTouchListener {
 
     private fun onError(e: ApiClient.ApiException) {
         Log.w(TAG, "API error ${e.kind} (${e.causeName}): ${e.message}")
+        lastInsert = InsertPolicy.WIRE_NONE   // nothing was delivered for this one
         lastErrorMessage = e.message ?: ApiClient.messageFor(e.kind)
         toast(lastErrorMessage ?: "Error")
         haptic()

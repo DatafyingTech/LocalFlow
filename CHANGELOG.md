@@ -4,6 +4,90 @@ All notable changes to LocalFlow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.3.2] - 2026-10-11
+
+**Phone app 0.1.5 types straight into the text box again.** In apps built with Jetpack Compose
+or React Native (Claude, ChatGPT, Discord, Messages, YouTube), the phone could not set the
+field's text, so dictations landed on the clipboard and you had to paste them. On Android 13 and
+later the phone app now hands text to the field through the same input connection the keyboard
+and Google's voice typing use. Setting the text, pasting and the clipboard remain as fallbacks, in
+that order. The phone app shows how each of the last 15 dictations was delivered and has a
+**Test typing** button. It tells the PC how the previous result was delivered (`last_insert`), so
+repeated clipboard fallbacks show up as a warning in the desktop log. After updating, turn the
+LocalFlow accessibility service off and on again once.
+
+**Speech model: still Parakeet TDT 0.6B v2, on purpose.** Newer open models were benchmarked on
+this hardware. On 73 real recordings (LibriSpeech, 1,150 words), v2 made 2.9% word errors
+against 4.0% for the Parakeet v3 "Ultra" retrain, at the same speed. Ultra won on a small set of
+IT jargon, but it heard the spoken command "comma" as "Kama". Leaderboard leaders (Granite,
+Canary-Qwen, Qwen3-ASR, Cohere) need PyTorch and several times the VRAM. To fix words v2 mishears,
+add them to `cleanup.dictionary` in `config.yaml`.
+
+
+Fast results between fallbacks. Every way the cleanup model, the GPU or the phone could make you
+wait was triggered on purpose, with real recordings, through both the desktop pipeline and the
+phone API, and timed. These are the ones that were slow or lost text, and what changed.
+
+### Fixed
+
+- **A hung Ollama no longer makes every dictation wait.** When Ollama was running and accepting
+  connections but not answering (a wedged model runner), each dictation waited out the whole
+  per-word timeout — 3.3 to 4.0 seconds measured — before falling back to the rule-cleaned text,
+  and then the *next* dictation waited all over again, because a timeout was not treated as a
+  problem. A hands-free speech waited 60 seconds per segment. Now the cleanup model has to start
+  answering within `llm.first_token_ms` (default 1500 ms), counted from the moment the cleanup step
+  begins rather than from when the request is sent; Ollama's reply is read as a stream so the
+  first word proves it is alive. A stall or timeout opens a "circuit breaker": for `llm.breaker_s`
+  (default 30 s) dictations skip the model with no wait at all, while a background check sends it a
+  tiny request and closes the breaker the moment it answers. Measured: first dictation after the
+  hang about 1.7 s to text instead of 4.5 s, every one after it about 0.1–0.4 s instead of 4.5 s.
+- **A dead Ollama costs one third of a second, not two.** The "is the model loaded?" question now
+  gives up after 0.3 s instead of 1 s, and remembers that nothing answered so the cleanup call right
+  after it does not knock again. Phone requests no longer re-probe Ollama synchronously before
+  transcribing (that alone cost about 1.8 s per request while Ollama was down); the check runs in
+  the background. `/v1/health` still re-probes as before.
+- **Two-minute hands-free speeches are no longer lost.** Parakeet looks at the whole recording at
+  once, so its GPU memory grows with the square of the length: a 2-minute speech ran out of the
+  3 GB the speech engine is allowed, failed again after the automatic engine reload, and the speech
+  was gone (on the phone: a 500 after 38 s). Long recordings are now transcribed in pieces of up to
+  30 seconds (`asr.max_chunk_s`), each cut at the quietest moment between 20 and 30 seconds in, so
+  at a pause rather than in a word. Whisper is unchanged (it windows long audio itself).
+- **Nothing is thrown away when the speech engine cannot recover.** If transcription still fails
+  after the automatic reload, the recording is saved to `%LOCALAPPDATA%\LocalFlow\failed_audio\`
+  and the notification says where. The reload itself also skips its separate warm-up run (the
+  retried transcription is the warm-up), so recovering from "CUDA failure 999" is quicker.
+- **Phone requests are served first come, first served, and never wait past their own timeout.**
+  Ten phone requests at once (or a phone and a desktop dictation) were served in whatever order the
+  operating system picked. The pipeline lock is now strictly first-in, first-out. And a phone
+  request queued behind a long speech used to sit there until the phone's own 30-second read
+  timeout fired, after which the PC did the work for nobody; it now waits at most 15 s (60 s for a
+  hands-free request) and then gets an immediate `503` whose error starts with `busy`, so the phone
+  keeps the recording and can retry.
+- **A phone that disconnects mid-request is handled cleanly.** Writing the answer to a phone that
+  had already gone raised an error that was printed to a console that does not exist under
+  `pythonw`; it is now one line in the log (and the text is in `history.jsonl` as always). A phone
+  that sends its headers and then goes silent is dropped after 30 seconds instead of holding a
+  server thread forever. The pipeline lock is always released.
+- **Restart from the menu no longer drops the dictation in progress.** Restarting while a phone
+  request was being transcribed killed it mid-way: the phone got a connection reset and nothing
+  reached history. Restart now answers new phone requests with `503` ("LocalFlow is restarting"),
+  lets queued desktop dictations and the one in flight finish and be delivered (for up to 8
+  seconds, so a wedged pipeline still cannot block a restart), and only then restarts.
+- **"Friday question mark?" no longer comes out as "Friday??"** in the rule-cleaned text. The
+  speech engine often adds its own question mark after the spoken one; the two are now merged.
+
+### Added
+
+- **`last_insert` on `POST /v1/dictate`** (docs/API.md): the phone reports how it delivered the
+  previous result (`commit`, `settext`, `paste`, `clipboard` or `none`). It is shown on that
+  dictation's log line (`| prev insert: clipboard`) and stored in its history record as
+  `prev_insert`. Every fifth clipboard or paste fallback in a row from the same app is logged as a
+  warning naming the app, so a regression in phone typing is obvious from the desktop log.
+- New optional config keys, with their defaults: `llm.first_token_ms: 1500`,
+  `llm.breaker_s: 30` (0 turns the breaker off), `asr.max_chunk_s: 30` (0 turns chunking off).
+
 ## [0.3.1] - 2026-09-22
 
 ### Fixed

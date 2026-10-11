@@ -591,6 +591,31 @@ installed but nothing named `ollama*` is running, it starts Ollama itself (at mo
 per session, five minutes apart) — so this usually fixes itself within a minute, with no restart,
 and `/v1/health` flips `llm_ok` back to `true`. Set `llm.autostart_ollama: false` if you would
 rather LocalFlow never launched anything.
+
+A *hung* Ollama — running, accepting connections, never answering — used to be the worst case: it
+cost 3–4 seconds on every single dictation, and up to a minute on a hands-free speech, before the
+rules text arrived. Now the model has to *start* answering within `llm.first_token_ms` (1.5 s,
+counted from the start of the cleanup step); if it does not, you get the rule-cleaned text, and the
+log says `cleanup model stalled (...); using rules-only text for the next 30 s while it is
+re-checked in the background`. For those 30 seconds (`llm.breaker_s`) dictations skip the model
+with no wait at all; a background check sends it a tiny request and, the moment it answers, logs
+`cleanup model is answering again; cleanup re-enabled`. If that message never comes, restart
+Ollama from its tray icon.
+</details>
+
+<details>
+<summary><b>The phone says the PC is busy</b></summary>
+
+The PC transcribes one dictation at a time, in the order they arrive (the desktop hotkey and the
+phone share the queue). A phone request that would have to wait more than 15 seconds (60 for a
+hands-free speech) for the one in front of it gets an immediate *busy* answer instead of timing
+out, so the phone keeps the recording and can retry. The desktop log says `PC busy for N s with
+another dictation; answered 503 busy`. It normally means a very long speech was being processed,
+or something else is saturating the GPU (the log then also shows `slow transcription`).
+
+If the phone keeps pasting through the clipboard instead of typing into an app, the desktop log
+shows a warning every fifth time in a row, naming the app: `phone typing into <app> fell back to
+the clipboard 5 times in a row`.
 </details>
 
 <details>
@@ -623,6 +648,13 @@ between. If you preferred live text arriving as you talk, set `audio.handsfree_m
 `config.yaml`. The detector threshold in that mode is now `0.002` instead of `0.008`, which is
 below a quiet speaking voice, so chunked mode works far better than it did. Raise
 `audio.handsfree_vad_threshold` again if you are in a noisy room.
+
+A very long hands-free speech (about two minutes or more) used to fail outright with Parakeet: the
+speech engine ran out of its GPU memory, failed again after reloading itself, and the speech was
+lost. Long recordings are now transcribed in pieces of up to 30 seconds (`asr.max_chunk_s`), cut
+at the quietest moment, so a pause between sentences rather than a word. If the speech engine
+ever does fail for good, the recording is saved to `%LOCALAPPDATA%\LocalFlow\failed_audio\` and
+the notification tells you the file name.
 </details>
 
 <details>

@@ -39,6 +39,10 @@ MODES = ("ptt", "handsfree")
 LEVELS = ("none", "light", "medium", "high")
 TAILSCALE_EXE = r"C:\Program Files\Tailscale\tailscale.exe"
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+# Longest a /v1/dictate request waits for the dictation in front of it before answering 503
+# "busy". Below the phone's read timeouts (docs/API.md: 30 s ptt, 120 s hands-free) with room
+# left for this request's own processing.
+BUSY_WAIT_S = {"ptt": 15.0, "handsfree": 60.0}
 
 
 class AudioError(ValueError):
@@ -181,6 +185,9 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = f"LocalFlow/{__version__}"
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    # socket timeout for reading the request: a phone that sends headers and then goes quiet
+    # (lost Wi-Fi mid-upload) must not pin a server thread forever
+    timeout = 30
 
     @property
     def api(self) -> "DictationServer":
@@ -199,8 +206,16 @@ class _Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _json(self, code: int, obj: dict) -> None:
-        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+    def _json(self, code: int, obj: dict) -> bool:
+        """Send a JSON response. False (logged, never raised) when the client has already gone."""
+        try:
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+            return True
+        except OSError as e:  # ConnectionAbortedError / ConnectionResetError / BrokenPipeError / timeout
+            self.close_connection = True
+            log.info("phone %s went away before the %d response could be sent (%s)",
+                     self.address_string(), code, type(e).__name__)
+            return False
 
     def _error(self, code: int, msg: str) -> None:
         self._json(code, {"error": msg})
@@ -319,6 +334,7 @@ class _Handler(BaseHTTPRequestHandler):
         mode = (q.get("mode") or "ptt").lower()
         level = (q.get("level") or "").lower() or None
         app = (q.get("app") or "phone").strip()[:80] or "phone"
+        last_insert = clean_last_insert(q.get("last_insert"))
         if mode not in MODES:
             self._drain()
             self._error(400, f"mode must be one of {', '.join(MODES)}")
@@ -347,13 +363,19 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(400, "empty body")
             return
 
-        st = self.api.status()
+        st = self.api.quick_status()
         if not st.get("ready") or st.get("paused"):
             self._drain()
-            self._error(503, "engine paused (Resume from the tray)" if st.get("paused") else "models not loaded yet")
+            self._error(503, _not_ready(st))
             return
 
-        body = self.rfile.read(length)
+        try:
+            body = self.rfile.read(length)
+        except OSError as e:  # the phone stalled mid-upload (socket timeout) or dropped
+            self.close_connection = True
+            log.info("phone %s upload failed after headers (%s); nothing was transcribed",
+                     self.address_string(), type(e).__name__)
+            return
         if len(body) != length:
             self.close_connection = True
             self._error(400, "truncated body")
@@ -379,18 +401,52 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(413, f"audio is {audio_s:.0f} s; the maximum is {self.api.max_seconds:.0f} s")
             return
 
-        with self.api.lock:
-            st = self.api.status()
+        # One dictation at a time, first come first served (the desktop hotkey shares the lock).
+        # The wait is bounded below the phone's own read timeout (docs/API.md: 30 s ptt, 120 s
+        # hands-free): behind a long speech the phone gets a quick 503 "busy" and keeps its
+        # audio for a retry, instead of a read timeout after the PC has finally done the work.
+        wait_s = self.api.busy_wait_s.get(mode, self.api.busy_wait_s.get("ptt", 15.0))
+        t_wait = time.monotonic()
+        if not self.api.lock.acquire(timeout=wait_s):
+            log.warning("phone %s (%s): PC busy for %.0f s with another dictation; answered 503 busy",
+                        app, mode, time.monotonic() - t_wait)
+            self._error(503, f"busy: the PC is still working on another dictation (waited {wait_s:.0f} s); "
+                             "keep the audio and retry")
+            return
+        try:
+            st = self.api.quick_status()
             if not st.get("ready") or st.get("paused"):
-                self._error(503, "engine paused (Resume from the tray)" if st.get("paused") else "models not loaded yet")
+                self._error(503, _not_ready(st))
                 return
             try:
-                res = self.api.pipeline(audio, mode, level, app)
+                kw = {"last_insert": last_insert} if last_insert else {}
+                res = self.api.pipeline(audio, mode, level, app, **kw)
             except Exception as e:
                 log.exception("phone dictation failed")
                 self._error(500, f"dictation failed: {type(e).__name__}: {e}")
                 return
-        self._json(200, result_to_json(res))
+        finally:
+            self.api.lock.release()
+        if not self._json(200, result_to_json(res)) and getattr(res, "text", ""):
+            log.info("the text of that dictation is in history.jsonl: %r", (res.text or "")[:60])
+
+
+def clean_last_insert(value: str | None) -> str | None:
+    """The `last_insert` query value, made safe for one log line. None when absent or blank.
+
+    docs/API.md: unknown values are logged as given, so they are kept (lower-cased, trimmed to
+    24 characters, anything outside [a-z0-9_-] dropped so a hostile value cannot forge log lines).
+    """
+    if value is None:
+        return None
+    v = "".join(ch for ch in value.strip().lower()[:24] if ch.isalnum() or ch in "_-")
+    return v or None
+
+
+def _not_ready(st: dict) -> str:
+    if st.get("paused"):
+        return "engine paused (Resume from the tray)"
+    return str(st.get("error") or "") or "models not loaded yet"
 
 
 def result_to_json(res: Any) -> dict:
@@ -418,6 +474,17 @@ class _Server(ThreadingHTTPServer):
     # already holds (and quietly steal or share its requests). Fail loudly instead.
     allow_reuse_address = False
 
+    def handle_error(self, request, client_address):
+        # The default prints a traceback to stderr, which is None under pythonw: a phone that
+        # drops the connection mid-request vanished without a trace. Log it instead.
+        import sys
+
+        exc = sys.exc_info()[1]
+        if isinstance(exc, OSError):
+            log.info("phone %s disconnected (%s)", client_address[0], type(exc).__name__)
+        else:
+            log.warning("phone API request from %s failed", client_address[0], exc_info=True)
+
 
 class DictationServer:
     """Owns the listening socket and its thread. `start()` returns immediately."""
@@ -432,6 +499,8 @@ class DictationServer:
         lock: "threading.Lock | None" = None,
         max_seconds: float = 1200.0,
         tailscale_exe: str = TAILSCALE_EXE,
+        quick_status: "Callable[[], dict] | None" = None,
+        busy_wait_s: "dict[str, float] | None" = None,
     ):
         self.cfg = cfg
         self.bind = str(cfg.get("bind") or "127.0.0.1")
@@ -442,6 +511,9 @@ class DictationServer:
         self.tailscale_exe = tailscale_exe
         self.pipeline = pipeline
         self.status = status
+        # /v1/dictate's readiness check: must not block (no synchronous Ollama re-probe)
+        self.quick_status = quick_status or status
+        self.busy_wait_s = dict(BUSY_WAIT_S if busy_wait_s is None else busy_wait_s)
         self.warm = warm
         self.lock = lock or threading.Lock()
         self.max_seconds = float(max_seconds)

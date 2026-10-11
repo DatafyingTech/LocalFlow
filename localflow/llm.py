@@ -5,6 +5,7 @@ Any failure (timeout, connection error, bad output) returns the input text uncha
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -469,6 +470,22 @@ class OllamaClient:
                 "truncated by Ollama. Raise llm.num_ctx to at least %d, or lower "
                 "llm.segment_words.", self.segment_words, need, self.num_ctx, need,
             )
+        # A hung Ollama (the socket accepts, nothing ever comes back) used to cost the whole
+        # per-word timeout on EVERY dictation - 3.3-4.0 s measured - because a read timeout is
+        # not a dead server as far as the monitor is concerned. Two bounds now:
+        #   first_token_ms  the reply must START within this long of the cleanup step starting
+        #                   (warm gemma3:4b starts in 100-300 ms); the whole reply still gets
+        #                   timeout_for(text), also counted from the start
+        #   breaker_s       after any stall or timeout, skip the model for this long (rules-only
+        #                   text, zero wait) while a background probe checks whether it answers;
+        #                   the breaker closes as soon as it does
+        self.first_token_s = float(cfg.get("first_token_ms", 1500)) / 1000
+        self.breaker_s = float(cfg.get("breaker_s", 30))
+        self._breaker_lock = threading.Lock()
+        self._breaker_until = 0.0
+        self._breaker_reason = ""
+        self._breaker_probe: threading.Thread | None = None
+        self._unreachable_at = 0.0
         self.keep_alive = cfg.get("keep_alive", 600)
         self.temperature = float(cfg.get("temperature", 0))
         self.session = requests.Session()
@@ -478,6 +495,65 @@ class OllamaClient:
         self._resident: bool | None = None  # cached /api/ps answer
         self._resident_at = 0.0
         self._resident_lock = threading.Lock()
+
+    # ------------------------------------------------------------------ circuit breaker
+    def breaker_open(self) -> bool:
+        """True while cleanup is being skipped because the model stalled recently."""
+        return time.monotonic() < self._breaker_until
+
+    def trip(self, why: str) -> None:
+        """The model stalled or timed out: skip it for `breaker_s` and probe in the background."""
+        if self.breaker_s <= 0:
+            return
+        with self._breaker_lock:
+            was_open = time.monotonic() < self._breaker_until
+            self._breaker_until = time.monotonic() + self.breaker_s
+            self._breaker_reason = why
+            start_probe = self._breaker_probe is None or not self._breaker_probe.is_alive()
+            if start_probe:
+                self._breaker_probe = threading.Thread(target=self._probe_loop, name="llm-breaker", daemon=True)
+        if not was_open:
+            log.warning("cleanup model %s (%s); using rules-only text for the next %.0f s while it is re-checked "
+                        "in the background", "stalled" if "stall" in why else "is slow", why, self.breaker_s)
+        if start_probe:
+            self._breaker_probe.start()
+
+    def close_breaker(self) -> None:
+        with self._breaker_lock:
+            was_open = self._breaker_until > 0.0
+            self._breaker_until = 0.0
+            self._breaker_reason = ""
+        if was_open:
+            log.info("cleanup model is answering again; cleanup re-enabled")
+
+    def probe_inference(self, timeout: float = 10.0) -> bool:
+        """A real (tiny) chat round trip: is the model actually producing text, not just listening?"""
+        r = self.cleanup("um so this is a quick check", "light", timeout=timeout, first_token_s=timeout,
+                         bypass_breaker=True)
+        return bool(r.used or r.reason.startswith("rejected"))
+
+    def _probe_loop(self) -> None:
+        while True:
+            with self._breaker_lock:
+                wait = self._breaker_until - time.monotonic()
+                if self._breaker_until == 0.0:
+                    return
+            # re-check a little before the breaker would close on its own, so a healthy model is
+            # back the moment the window ends and a still-hung one keeps it open without a gap
+            time.sleep(max(0.5, wait - 2.0))
+            ok = False
+            try:
+                ok = self.probe_inference()
+            except Exception:  # noqa: BLE001 - the probe must never kill its thread noisily
+                log.debug("breaker probe failed", exc_info=True)
+            if ok:
+                self.close_breaker()
+                return
+            with self._breaker_lock:
+                if self._breaker_until == 0.0:
+                    return
+                self._breaker_until = max(self._breaker_until, time.monotonic() + self.breaker_s)
+            log.debug("breaker probe: the model still is not answering; skipping it for another %.0f s", self.breaker_s)
 
     # ------------------------------------------------------------------ helpers
     def available(self) -> bool:
@@ -505,7 +581,10 @@ class OllamaClient:
         """
         model = model or self.model
         t = time.perf_counter()
-        r = self.cleanup("um so this is a warm up sentence", level, model=model, timeout=180.0)
+        # a cold load legitimately takes 7-19 s before the first token: no first-token bound,
+        # and a background warmup neither waits for nor trips the breaker
+        r = self.cleanup("um so this is a warm up sentence", level, model=model, timeout=180.0,
+                         first_token_s=180.0, bypass_breaker=True)
         ms = (time.perf_counter() - t) * 1000
         if not r.used:
             log.warning("Ollama warmup of %s did not return a usable result (%s)", model, r.reason)
@@ -537,14 +616,27 @@ class OllamaClient:
             return self.last_ok == 0.0
         return self.last_ok == 0.0 or (time.monotonic() - self.last_ok) > max(0.0, ka - margin_s)
 
-    def is_loaded(self, model: str | None = None) -> bool | None:
-        """Ask Ollama whether the model is resident right now (GET /api/ps). None = unknown."""
+    def is_loaded(self, model: str | None = None, timeout: "float | tuple[float, float]" = (0.3, 0.5)) -> bool | None:
+        """Ask Ollama whether the model is resident right now (GET /api/ps). None = unknown.
+
+        /api/ps answers in a few ms, so the timeout is short: this runs inside the user's wait.
+        No answer at all means a stalled Ollama, which trips the breaker so the very next call
+        does not wait for it again.
+        """
         model = model or self.model
         try:
-            r = self.session.get(f"{self.host}/api/ps", timeout=1.0)
+            r = self.session.get(f"{self.host}/api/ps", timeout=timeout)
             r.raise_for_status()
             names = {m.get("name") or m.get("model") for m in (r.json().get("models") or [])}
             return any(n and (n == model or n.split(":")[0] == model.split(":")[0]) for n in names)
+        except (requests.ConnectTimeout, requests.ConnectionError):
+            # nothing listening: the monitor's business (it starts Ollama). Remembered for a
+            # moment so the cleanup call right after this does not knock on the same door again.
+            self._unreachable_at = time.monotonic()
+            return None
+        except requests.Timeout:
+            self.trip("stalled: no answer to /api/ps")
+            return None
         except Exception:  # noqa: BLE001
             return None
 
@@ -664,19 +756,71 @@ class OllamaClient:
         return out
 
     # ------------------------------------------------------------------ main call
-    def cleanup(self, text: str, level: str, *, model: str | None = None, timeout: float | None = None) -> LLMResult:
+    def _read_reply(self, r: Any, t0: float, first_by: float, done_by: float, seen: list) -> tuple[str, str]:
+        """Collect the reply. Returns (content, "") or ("", failure reason).
+
+        Ollama streams one JSON object per line; the first one proves the model is producing
+        text, so a hung or starved model is caught at `first_by` instead of at the end of the
+        whole per-word allowance. A response object without iter_lines (a non-streamed reply,
+        the unit-test fakes) is read in one go.
+        """
+        if not hasattr(r, "iter_lines"):
+            return r.json().get("message", {}).get("content", ""), ""
+        parts: list[str] = []
+        got_first = False
+        try:
+            for line in r.iter_lines():
+                now = time.perf_counter()
+                if not line:
+                    continue
+                if not got_first:
+                    got_first = True
+                    seen.append(now)
+                    if now > first_by:
+                        return "", f"stalled: first token after {(now - t0) * 1000:.0f} ms"
+                obj = json.loads(line)
+                if obj.get("error"):
+                    return "", f"error ollama: {str(obj['error'])[:120]}"
+                parts.append((obj.get("message") or {}).get("content") or "")
+                if obj.get("done"):
+                    break
+                if now > done_by:
+                    return "", "timeout"
+        finally:
+            r.close()
+        return "".join(parts), ""
+
+    def cleanup(self, text: str, level: str, *, model: str | None = None, timeout: float | None = None,
+                started: float | None = None, first_token_s: float | None = None,
+                bypass_breaker: bool = False) -> LLMResult:
+        """One cleanup request. Never raises; on any failure returns the input with used=False.
+
+        `started` is the perf_counter() time the caller's cleanup step began (it may already
+        have spent part of the budget asking /api/ps); both bounds count from it, not from the
+        moment this request is sent. `first_token_s` bounds the wait for the model to start
+        answering (default llm.first_token_ms); `timeout` bounds the whole reply.
+        """
         level = (level or "none").lower()
         if level == "none" or not text.strip():
             return LLMResult(text, False, 0.0, "level none")
         if level not in LEVEL_RULES:
             return LLMResult(text, False, 0.0, f"unknown level {level}")
+        if not bypass_breaker and self.breaker_open():
+            return LLMResult(text, False, 0.0, f"breaker open ({self._breaker_reason})")
+        t = time.perf_counter() if started is None else started
+        if not bypass_breaker and self._unreachable_at and time.monotonic() - self._unreachable_at < 1.0:
+            # /api/ps found nothing listening a moment ago: do not pay a second connect timeout
+            self._unreachable_at = 0.0
+            return LLMResult(text, False, (time.perf_counter() - t) * 1000, "error ConnectTimeout")
         model = model or self.model
         timeout = timeout if timeout is not None else self.timeout_for(text)
+        first = min(timeout, self.first_token_s if first_token_s is None else first_token_s)
+        first_by, done_by = t + first, t + timeout
         n_words = len(text.split())
         body = {
             "model": model,
             "messages": self._messages(text, level),
-            "stream": False,
+            "stream": True,
             "think": False,  # Qwen3 / reasoning models: skip the thinking block
             "keep_alive": self.keep_alive,
             "options": {
@@ -687,21 +831,37 @@ class OllamaClient:
                 "repeat_penalty": 1.0,
             },
         }
-        t = time.perf_counter()
+
+        def _post():
+            # the read timeout applies to every socket read: waiting for the first byte must end
+            # at first_by, and no later gap between tokens may outlast the budget either
+            read = max(0.05, first_by - time.perf_counter())
+            return self.session.post(f"{self.host}/api/chat", json=body, timeout=(0.3, read), stream=True)
+
+        seen: list[float] = []  # perf_counter() of the first streamed line, once it arrives
         try:
-            r = self.session.post(f"{self.host}/api/chat", json=body, timeout=(0.3, timeout))
-            ms = (time.perf_counter() - t) * 1000
+            r = _post()
             if not r.ok:
                 # older Ollama without `think` support returns 400 -> retry once without it
                 if r.status_code == 400 and "think" in body:
                     body.pop("think")
                     body["messages"][-1]["content"] += " /no_think"
-                    r = self.session.post(f"{self.host}/api/chat", json=body, timeout=(0.3, max(0.05, timeout - ms / 1000)))
-                    ms = (time.perf_counter() - t) * 1000
+                    r = _post()
                 if not r.ok:
+                    ms = (time.perf_counter() - t) * 1000
                     log.warning("Ollama HTTP %s: %s", r.status_code, r.text[:200])
                     return LLMResult(text, False, ms, f"http {r.status_code}")
-            out = self._strip(r.json().get("message", {}).get("content", ""))
+            content, fail = self._read_reply(r, t, first_by, done_by, seen)
+            ms = (time.perf_counter() - t) * 1000
+            if fail:
+                if fail.startswith(("stalled", "timeout")):
+                    log.info("LLM %s after %.0f ms; using rules-only text", fail, ms)
+                    if not bypass_breaker:
+                        self.trip(fail)
+                else:
+                    log.warning("LLM call failed: %s", fail)
+                return LLMResult(text, False, ms, fail)
+            out = self._strip(content)
             self.last_ok = time.monotonic()
             with self._resident_lock:  # it just answered, so it is resident; no need to ask
                 self._resident, self._resident_at = True, self.last_ok
@@ -711,10 +871,18 @@ class OllamaClient:
             ms = (time.perf_counter() - t) * 1000
             log.warning("no answer from Ollama at %s after %.0f ms; using rules-only text", self.host, ms)
             return LLMResult(text, False, ms, "error ConnectTimeout")
-        except requests.Timeout:
+        except (requests.Timeout, requests.exceptions.ConnectionError) as e:
+            # requests raises ConnectionError(ReadTimeoutError) from inside a streamed read
+            if not isinstance(e, requests.Timeout) and "timed out" not in str(e).lower():
+                ms = (time.perf_counter() - t) * 1000
+                log.warning("LLM call failed: %s", e)
+                return LLMResult(text, False, ms, f"error {type(e).__name__}")
             ms = (time.perf_counter() - t) * 1000
-            log.info("LLM timeout after %.0f ms; using rules-only text. LLM slow; another app may be using the GPU", ms)
-            return LLMResult(text, False, ms, "timeout")
+            reason = "timeout" if seen else f"stalled: no reply in {ms:.0f} ms"
+            log.info("LLM %s; using rules-only text. Ollama hung, or another app is using the GPU", reason)
+            if not bypass_breaker:
+                self.trip(reason)
+            return LLMResult(text, False, ms, reason)
         except (requests.RequestException, ValueError) as e:
             ms = (time.perf_counter() - t) * 1000
             log.warning("LLM call failed: %s", e)
@@ -727,7 +895,7 @@ class OllamaClient:
         return LLMResult(out, True, ms, "ok")
 
     def cleanup_long(self, text: str, level: str, *, timeout: float | None = None,
-                     fallback: "Callable[[str], str] | None" = None) -> LLMResult:
+                     fallback: "Callable[[str], str] | None" = None, started: float | None = None) -> LLMResult:
         """Clean a long text (a whole hands-free speech) in sentence-aligned segments.
 
         One request for a ten-minute speech would blow past the model context and any sane
@@ -740,14 +908,15 @@ class OllamaClient:
         segs = segment_text(text, self.segment_words)
         timeout = self.handsfree_timeout if timeout is None else timeout
         if len(segs) <= 1:
-            r = self.cleanup(text, level, timeout=timeout)
+            r = self.cleanup(text, level, timeout=timeout, started=started)
             if not r.used and fallback:
                 return LLMResult(fallback(text), False, r.ms, r.reason)
             return r
         outs: list[str] = []
         ms_total, n_used, reasons = 0.0, 0, []
-        for seg in segs:
-            r = self.cleanup(seg, level, timeout=timeout)
+        for i, seg in enumerate(segs):
+            # the breaker is checked per segment: once one stalls, the rest skip at no cost
+            r = self.cleanup(seg, level, timeout=timeout, started=started if i == 0 else None)
             ms_total += r.ms
             if r.used:
                 n_used += 1
@@ -764,7 +933,9 @@ class OllamaClient:
 
     def polish(self, text: str) -> LLMResult:
         """High-quality pass with the big model (slow; used by the polish hotkey)."""
-        return self.cleanup(text, "high", model=self.polish_model, timeout=self.polish_timeout)
+        # the polish model may be a different, cold one: only the whole-reply bound applies
+        return self.cleanup(text, "high", model=self.polish_model, timeout=self.polish_timeout,
+                            first_token_s=self.polish_timeout)
 
 
 # ---------------------------------------------------------------- long-text helpers

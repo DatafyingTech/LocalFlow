@@ -86,6 +86,7 @@ little-endian). Other rates are resampled by the server. Maximum length is `audi
 | `mode` | `ptt`, `handsfree` | `ptt` | `ptt` = one phrase, cleaned at `cleanup.level`. `handsfree` = a whole speech, cleaned at `cleanup.handsfree_level` in sentence-aligned segments (the same path the PC uses for double-tap). |
 | `level` | `none`, `light`, `medium`, `high` | per mode | Override the cleanup level for this call. |
 | `app` | free text, max 80 chars | `phone` | Recorded in `history.jsonl` as the `app` field. Send the target app's package name if known. |
+| `last_insert` | `commit`, `settext`, `paste`, `clipboard`, `none` | absent | How the phone delivered the PREVIOUS result: through the input connection, by setting the field's text, by pasting, or only to the clipboard. The PC logs it next to this dictation so insertion failures are visible from the desktop log. Optional; unknown values are logged as given. |
 
 **Response 200:**
 
@@ -116,10 +117,13 @@ little-endian). Other rates are resampled by the server. Maximum length is `audi
 | 401 | Missing or wrong token |
 | 413 | Audio longer than `audio.max_seconds` |
 | 415 | Unsupported `Content-Type` |
-| 503 | Models not loaded yet, or the engine is paused ("Pause (free GPU)") |
+| 503 | Models not loaded yet, the engine is paused ("Pause (free GPU)"), the PC is busy (`busy…`), or it is restarting |
 
-The server processes one request at a time (it shares the GPU with the desktop hotkey). A second
-concurrent request waits; it does not fail.
+The server processes one request at a time (it shares the GPU with the desktop hotkey), first come,
+first served. A concurrent request waits its turn, for up to 15 s (`ptt`) or 60 s (`handsfree`);
+after that it gets a 503 whose error starts with `busy`, so the phone can offer Retry instead of
+hitting its own read timeout (since 0.3.2). While the PC is restarting from its menu, new requests
+get a 503 saying it is restarting, and dictations already in progress still finish.
 
 ## What the phone should do with `text`
 

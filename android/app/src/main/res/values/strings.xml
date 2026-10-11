@@ -35,4 +35,18 @@
     <string name="err_unreachable">The PC is offline or asleep</string>
 
     <string name="how_to">Hold the dot to talk (push-to-talk), release to send. Tap it once for hands-free, tap ✓ when you are done, ✕ to throw the recording away. Drag it anywhere; it snaps to the nearest edge. By default the dot only appears while a text field is active or the keyboard is up.\n\nGrey = ready. Red = recording. Orange ring = hands-free. Blue = the PC is thinking. Green = text inserted. Red ring = something went wrong (a toast says what). If the red ring stays, the PC timed out: tap the dot to retry with the same audio.</string>
+
+    <!-- Accessibility-off prompt (AccessPrompt.kt) -->
+    <string name="notif_typing_channel">Typing problems</string>
+    <string name="notif_typing_title">LocalFlow cannot type for you</string>
+    <string name="notif_typing_action">Turn it on</string>
+    <string name="notif_typing_text_off">The LocalFlow accessibility service is off, so your text went to the clipboard. Tap to open Accessibility and switch LocalFlow on (Samsung: Installed apps → LocalFlow).</string>
+    <string name="notif_typing_text_off_again">Android switched the LocalFlow accessibility service off (Samsung does this after updates and restarts). Until it is back on, dictation only goes to the clipboard. Tap to switch it on (Samsung: Installed apps → LocalFlow).</string>
+
+    <string name="section_typing">Typing into apps</string>
+    <string name="btn_test_typing">Test typing</string>
+    <string name="test_typing_text">Open any app, tap a text field, then hold the dot and say “testing”.</string>
+    <string name="recent_insertions_title">Recent insertions</string>
+    <string name="recent_insertions_empty">Nothing dictated yet. Each result appears here with how it reached the app: commit (typed like the keyboard), settext, paste, or clipboard (you had to paste it yourself).</string>
+    <string name="btn_clear">Clear</string>
 </resources>

@@ -171,10 +171,15 @@ class ApiClient(private val settings: Settings) {
         )
     }
 
-    /** POST /v1/dictate. [wav] is a complete WAV file; [mode] is [MODE_PTT] or [MODE_HANDSFREE]. */
-    fun dictate(wav: ByteArray, mode: String, app: String?): Dictation {
+    /**
+     * POST /v1/dictate. [wav] is a complete WAV file; [mode] is [MODE_PTT] or [MODE_HANDSFREE].
+     * [lastInsert] is how the previous result was delivered (`last_insert` in docs/API.md);
+     * null on the first dictation, when it is left out.
+     */
+    fun dictate(wav: ByteArray, mode: String, app: String?, lastInsert: String? = null): Dictation {
         val urlBuilder = baseUrl().newBuilder().addPathSegments("v1/dictate").addQueryParameter("mode", mode)
         if (!app.isNullOrBlank()) urlBuilder.addQueryParameter("app", app.take(80))
+        if (!lastInsert.isNullOrBlank()) urlBuilder.addQueryParameter("last_insert", lastInsert)
         val req = Request.Builder()
             .url(urlBuilder.build())
             .header("Authorization", "Bearer ${settings.token}")

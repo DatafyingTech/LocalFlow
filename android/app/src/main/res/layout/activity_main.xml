@@ -180,6 +180,45 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="16dp"
+            android:text="@string/section_typing"
+            android:textStyle="bold"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/testTyping"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/btn_test_typing" />
+
+        <TextView
+            android:id="@+id/testTypingText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="6dp"
+            android:visibility="gone"
+            android:text="@string/test_typing_text" />
+
+        <LinearLayout style="@style/PermRow">
+            <TextView
+                style="@style/PermText"
+                android:text="@string/recent_insertions_title"
+                android:textStyle="bold" />
+            <Button android:id="@+id/clearInsertions" style="@style/PermBtn" android:text="@string/btn_clear" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/recentInsertions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textSize="12sp"
+            android:textIsSelectable="true"
+            android:text="@string/recent_insertions_empty" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="16dp"
             android:textSize="13sp"
             android:text="@string/how_to" />
 

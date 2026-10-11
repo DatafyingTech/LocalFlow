@@ -27,6 +27,7 @@ from . import audio as audiomod
 from . import autostart, cleanup, config, inject, llm, winfocus
 from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
 from .history import History
+from .locks import FairLock
 from .hotkeys import Hotkeys
 from .ui import FlowBar, Tray, beep
 
@@ -40,6 +41,23 @@ SLOW_ASR_MS = 1000.0
 
 class ASRError(RuntimeError):
     """The speech engine raised while transcribing (wrapped so callers can tell it apart)."""
+
+
+def _breaker_open(client) -> bool:
+    """llm.OllamaClient.breaker_open(), tolerant of stand-in clients that do not have one."""
+    fn = getattr(client, "breaker_open", None)
+    try:
+        return bool(fn()) if callable(fn) else False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# recordings the speech engine could not transcribe even after a reload (outside the repo)
+FAILED_AUDIO_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LocalFlow" / "failed_audio"
+
+# phone `last_insert` values meaning the text did NOT go straight into the field
+CLIPBOARD_FALLBACKS = ("clipboard", "paste")
+CLIPBOARD_WARN_EVERY = 5
 
 
 @dataclass
@@ -135,8 +153,12 @@ class App:
             is_handsfree=lambda: self.handsfree,
         )
         self._queue: queue.Queue = queue.Queue()
-        # one utterance at a time through ASR + LLM: the worker below and the phone API share it
-        self._pipe_lock = threading.Lock()
+        # one utterance at a time through ASR + LLM: the worker below and the phone API share it.
+        # First come, first served: ten phone requests (or a phone and a desktop dictation) fired
+        # at once are handled in arrival order, never one starved behind later arrivals.
+        self._pipe_lock = FairLock()
+        self.restarting = False  # set by restart(): the phone gets a 503 instead of a dead socket
+        self._insert_streak: dict[str, int] = {}  # app -> phone clipboard fallbacks in a row
         self.server = None  # localflow.server.DictationServer while phone access is on
         cfg.setdefault("server", {})
         self._worker = threading.Thread(target=self._worker_loop, name="pipeline", daemon=True)
@@ -777,6 +799,22 @@ class App:
         else:
             self.set_state("done" if ok else "error")
 
+    def _transcribe(self, prepared) -> str:
+        """engine.transcribe, in pieces of at most asr.max_chunk_s for long Parakeet clips.
+
+        faster-whisper windows long audio itself, so Whisper always gets the whole clip.
+        """
+        max_s = float((self.cfg.get("asr") or {}).get("max_chunk_s", 30) or 0)
+        if getattr(self.engine, "name", "") == "whisper" or max_s <= 0:
+            return self.engine.transcribe(prepared)
+        sr = getattr(getattr(self, "recorder", None), "sr", 16000)
+        pieces = audiomod.split_on_pauses(prepared, sr, max_s=max_s, min_s=max_s * 2 / 3)
+        if len(pieces) == 1:
+            return self.engine.transcribe(prepared)
+        texts = [(self.engine.transcribe(p) or "").strip() for p in pieces]
+        log.debug("long clip transcribed in %d pieces of up to %.0f s", len(pieces), max_s)
+        return " ".join(t for t in texts if t)
+
     def run_pipeline(self, audio, *, mode: str = "ptt", level_override: str | None = None, app_title: str = "") -> PipelineResult:
         """Audio -> text, with no side effects (no state change, injection, history or log line).
 
@@ -797,7 +835,7 @@ class App:
         prepared = self.recorder.prepare(audio)
         try:
             t = time.perf_counter()
-            raw = self.engine.transcribe(prepared)
+            raw = self._transcribe(prepared)
             ms_asr = (time.perf_counter() - t) * 1000
         except Exception as e:
             # The GPU context dies when the PC wakes from sleep or the display driver resets
@@ -827,7 +865,9 @@ class App:
         else:
             level = self._level_for_window(app_title)
         res.level = level
-        use_llm = level != "none" and self.llm_ok
+        # breaker open = the model stalled within the last llm.breaker_s: skip it outright (the full
+        # rules pass, Backtrack and lists included, runs below) instead of waiting for it again
+        use_llm = level != "none" and self.llm_ok and not _breaker_open(self.llm)
         t = time.perf_counter()
         # with the LLM on, self-corrections (Backtrack) and list formatting are left to the model;
         # the rules versions run afterwards only if the LLM fails or times out
@@ -838,6 +878,7 @@ class App:
 
         ms_llm, used = 0.0, False
         if text and use_llm and not cr.snippet_fired:
+            t_llm = time.perf_counter()  # every cleanup bound counts from here, /api/ps included
             # A cold model costs 7-19 s and a contended one usually runs out the timeout and is
             # thrown away anyway, so ask first (a few ms) and skip rather than make the user
             # wait. Checked here, before the branch, so a long hands-free speech is covered too.
@@ -847,12 +888,15 @@ class App:
             )
             if cold:
                 out = llm.LLMResult(text, False, 0.0, "cold: model not loaded")
+            elif _breaker_open(self.llm):  # /api/ps itself just stalled
+                out = llm.LLMResult(text, False, (time.perf_counter() - t_llm) * 1000, "stalled: no answer to /api/ps")
             elif whole_speech:
-                out = self.llm.cleanup_long(text, level, fallback=lambda s: cleanup.apply_backtrack(s, ccfg)[0])
+                out = self.llm.cleanup_long(text, level, fallback=lambda s: cleanup.apply_backtrack(s, ccfg)[0],
+                                            started=t_llm)
             elif polish:
                 out = self.llm.polish(text)
             else:
-                out = self.llm.cleanup(text, level)
+                out = self.llm.cleanup(text, level, started=t_llm)
             ms_llm, used = out.ms, out.used
             if out.used:
                 text = cleanup.post_llm(out.text, ccfg)
@@ -954,41 +998,77 @@ class App:
         self._after_state(ok=pasted)
 
     # ------------------------------------------------------------------ phone API
-    def dictate_remote(self, audio, mode: str, level: str | None, app: str) -> PipelineResult:
-        """Server entry point (called under self._pipe_lock by the server): pipeline + history + log."""
+    def note_last_insert(self, app: str, last_insert: str | None) -> None:
+        """Track how the phone delivered its previous result (docs/API.md `last_insert`).
+
+        A run of clipboard fallbacks from one app means the phone keyboard could not type into
+        it; every 5th in a row is a WARNING naming the app, so a regression in phone typing
+        shows up in the desktop log instead of only on the phone.
+        """
+        if not last_insert:
+            return
+        app = app or "phone"
+        streak = self.__dict__.setdefault("_insert_streak", {})
+        if last_insert in CLIPBOARD_FALLBACKS:
+            n = streak.get(app, 0) + 1
+            streak[app] = n
+            if n % CLIPBOARD_WARN_EVERY == 0:
+                log.warning("phone typing into %s fell back to the clipboard %d times in a row "
+                            "(last: %s); the keyboard may not be able to type into this app", app, n, last_insert)
+        elif last_insert in ("commit", "settext"):
+            streak.pop(app, None)
+        # "none" (nothing was delivered) and unknown values neither extend nor break the run
+
+    def dictate_remote(self, audio, mode: str, level: str | None, app: str,
+                       last_insert: str | None = None) -> PipelineResult:
+        """Server entry point (called under self._pipe_lock by the server): pipeline + history + log.
+
+        `last_insert` is the phone's report of how it delivered the PREVIOUS result; it is logged
+        next to this dictation and stored in its history record as `prev_insert`.
+        """
+        self.note_last_insert(app, last_insert)
+        prev = f" | prev insert: {last_insert}" if last_insert else ""
         res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app)
         if res.empty:
-            log.info("phone %s (%s): %s", app, mode, res.reason)
+            log.info("phone %s (%s): %s%s", app, mode, res.reason, prev)
             res.raw = ""  # contract: raw is empty alongside text when nothing was said
             return res
         t = res.timings
+        extra = {"prev_insert": last_insert} if last_insert else {}
         self.history.append(
             res.raw, res.text, t["asr_ms"], t["llm_ms"], ms_rules=round(t["rules_ms"], 2), ms_total=round(t["total_ms"], 1),
             level=res.level, llm_used=res.llm_used, press_enter=res.press_enter, handsfree=(mode == "handsfree"),
-            app=app[:80], audio_s=res.audio_s,
+            app=app[:80], audio_s=res.audio_s, **extra,
         )
         log.info(
-            "%.1fs audio | asr %.0f ms | rules %.1f ms | llm %.0f ms (%s, %s) | phone %s (%s) | total %.0f ms | %r",
+            "%.1fs audio | asr %.0f ms | rules %.1f ms | llm %.0f ms (%s, %s) | phone %s (%s)%s | total %.0f ms | %r",
             res.audio_s, t["asr_ms"], t["rules_ms"], t["llm_ms"], res.level, "used" if res.llm_used else "skipped",
-            app, mode, t["total_ms"], res.text if self.debug else res.text[:60],
+            app, mode, prev, t["total_ms"], res.text if self.debug else res.text[:60],
         )
         return res
 
-    def server_status(self) -> dict:
+    def server_status(self, probe: bool = True) -> dict:
         # /v1/health and the status page both land here: re-probe so a phone asking "is the PC
         # ok?" gets today's answer, not the answer from whenever LocalFlow started.
-        self.llm_mon.check()
+        # /v1/dictate passes probe=False: there the probe runs in the background, because a
+        # synchronous one against a dead or hung Ollama cost the phone up to 1.8 s per request
+        # before transcription even started.
+        if probe:
+            self.llm_mon.check()
+        else:
+            self.probe_llm_async()
+        restarting = bool(getattr(self, "restarting", False))
         return {
             "version": __version__,
             "engine": getattr(self.engine, "name", self.cfg["asr"].get("engine", "")),
             "gpu": bool(self.engine is not None and self.engine.on_gpu()),
             "llm": self.llm.model,
             "llm_ok": self.llm_ok,
-            "ready": self.ready,
+            "ready": self.ready and not restarting,
             "paused": self.paused,
             # empty unless the speech engine failed to load: the phone (and /v1/health) then get
             # a reason instead of an unexplained ready:false forever
-            "error": self.load_error,
+            "error": "LocalFlow is restarting; try again in a few seconds" if restarting else self.load_error,
         }
 
     def _ensure_token(self) -> str:
@@ -1010,6 +1090,7 @@ class App:
         try:
             self.server = DictationServer(
                 scfg, pipeline=self.dictate_remote, status=self.server_status, warm=self.warm_remote,
+                quick_status=lambda: self.server_status(probe=False),
                 lock=self._pipe_lock,
                 max_seconds=float(self.cfg["audio"].get("max_seconds", 1200)),
             )
@@ -1132,22 +1213,70 @@ class App:
                 log.debug("engine.unload during recovery failed", exc_info=True)
             self.engine = create_engine(self.cfg)
             self.engine.load()
-            self.engine.warmup()
+            # no separate warmup: the retry below is the first run anyway, and the user is waiting
             reload_ms = (time.perf_counter() - t) * 1000
             t = time.perf_counter()
-            raw = self.engine.transcribe(prepared)
+            raw = self._transcribe(prepared)
             ms_asr = (time.perf_counter() - t) * 1000
         except Exception as e2:
             log.error("ASR still failing after an engine reload: %s", str(e2).splitlines()[0][:200])
+            saved = self._save_failed_audio(prepared)
             try:
                 self.tray.notify("The speech engine could not recover. Right-click the dot and "
-                                 "choose Restart LocalFlow.", "LocalFlow")
+                                 "choose Restart LocalFlow." + (f" The recording was saved to {saved}." if saved else ""),
+                                 "LocalFlow")
             except Exception:  # noqa: BLE001
                 pass
             raise ASRError(str(e2)) from first_error
         log.info("speech engine reloaded in %.0f ms (GPU=%s); the dictation was recovered",
                  reload_ms, self.engine.on_gpu())
         return raw, ms_asr
+
+    def _save_failed_audio(self, audio) -> str:
+        """Keep a recording the speech engine could not transcribe (failed_audio/*.wav), so an
+        utterance is never simply gone. Returns the path, or "" if it could not be written."""
+        try:
+            import wave
+
+            import numpy as np
+
+            d = FAILED_AUDIO_DIR
+            d.mkdir(parents=True, exist_ok=True)
+            p = d / time.strftime("%Y%m%d-%H%M%S.wav")
+            sr = int(getattr(getattr(self, "recorder", None), "sr", 16000))
+            with wave.open(str(p), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(sr)
+                w.writeframes((np.clip(np.asarray(audio, dtype=np.float32), -1, 1) * 32767).astype("<i2").tobytes())
+            log.warning("the recording that could not be transcribed was saved to %s", p)
+            return str(p)
+        except Exception:  # noqa: BLE001
+            log.warning("could not save the failed recording", exc_info=True)
+            return ""
+
+    def _finish_in_flight(self, timeout: float = 8.0) -> bool:
+        """Let the dictation in progress finish before the process goes away.
+
+        Restarting while a phone request was being transcribed used to drop it on the floor: the
+        socket died, the phone got no text and nothing reached history. Now new phone requests
+        get a 503 ("restarting") at once, queued desktop utterances and the one in progress are
+        finished and delivered, and only then does the restart proceed. Bounded, so a wedged
+        pipeline cannot block a restart (that is what restart is for). Returns True if drained.
+        """
+        self.restarting = True
+        deadline = time.monotonic() + timeout
+        q = getattr(self, "_queue", None)
+        while q is not None and q.unfinished_tasks and time.monotonic() < deadline:
+            time.sleep(0.05)
+        got = self._pipe_lock.acquire(timeout=max(0.0, deadline - time.monotonic()))
+        if got:
+            self._pipe_lock.release()
+            time.sleep(0.2)  # the phone handler writes its response just after the lock is released
+            log.info("restart: no dictation in flight")
+        else:
+            log.warning("restart: a dictation was still running after %.0f s; restarting anyway", timeout)
+        return got
 
     def restart(self) -> None:
         """Start a fresh copy and get this one out of the way, even if it is wedged.
@@ -1157,6 +1286,7 @@ class App:
         LocalFlow again. We then try a normal quit, with a hard exit as the backstop.
         """
         log.info("restart requested from the menu")
+        self._finish_in_flight()
         pid = os.getpid()
         repo = str(config.PROJECT_DIR)
         pyw = str(Path(sys.executable).with_name("pythonw.exe"))

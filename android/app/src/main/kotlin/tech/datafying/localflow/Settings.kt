@@ -55,6 +55,16 @@ class Settings(context: Context) {
         get() = prefs.getInt(KEY_DOT_Y, -1)
         set(v) = prefs.edit().putInt(KEY_DOT_Y, v).apply()
 
+    /** The accessibility service has connected at least once; lets app start spot Samsung switching it off. */
+    var accessWasOn: Boolean
+        get() = prefs.getBoolean(KEY_ACCESS_WAS_ON, false)
+        set(v) = prefs.edit().putBoolean(KEY_ACCESS_WAS_ON, v).apply()
+
+    /** Recent insertions, encoded by [InsertLog]. */
+    var recentInsertions: String
+        get() = prefs.getString(KEY_RECENT_INSERTIONS, "") ?: ""
+        set(v) = prefs.edit().putString(KEY_RECENT_INSERTIONS, v).apply()
+
     companion object {
         const val DEFAULT_URL = ""  // filled in by "Paste setup line"; looks like http://localflow-pc.<tailnet>.ts.net
 
@@ -68,6 +78,8 @@ class Settings(context: Context) {
         private const val KEY_MIC_ASKED = "mic_asked"
         private const val KEY_DOT_X = "dot_x"
         private const val KEY_DOT_Y = "dot_y"
+        private const val KEY_ACCESS_WAS_ON = "access_was_on"
+        const val KEY_RECENT_INSERTIONS = "recent_insertions"
 
         /** Trim, add a scheme if missing, drop a trailing slash. */
         fun normaliseUrl(raw: String): String {

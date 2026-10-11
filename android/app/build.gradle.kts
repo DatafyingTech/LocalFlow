@@ -27,8 +27,8 @@ android {
         applicationId = "tech.datafying.localflow"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "0.1.5"
     }
 
     signingConfigs {

@@ -3,11 +3,11 @@
 A floating dot that dictates into any app on your phone, using the LocalFlow PC on your
 Tailscale network to do the transcription. Nothing leaves your own devices.
 
-> **Status.** Version 0.1.2. The app builds (`assembleRelease`, unit tests and lint pass locally
-> and in CI) and 0.1.0 has been run on a Samsung Galaxy S23: the dot, waveform, colours and
-> ✕/✓ work. The "only show the dot while typing" behaviour in 0.1.1 is new; if something
-> misbehaves, see [What to report](#what-to-report) at the end. 0.1.2 changes nothing in the
-> app itself: it is the first build signed with the permanent release key (see [Updating](#updating)).
+> **Status.** Version 0.1.5. The app builds (`assembleRelease`, unit tests and lint pass locally
+> and in CI) and earlier versions have been run on a Samsung Galaxy S23. 0.1.5 changes how text
+> is typed (see [How the text gets into the app](#how-the-text-gets-into-the-app)) and has not
+> yet been tried on a phone; **after updating to it, switch the accessibility service on again**
+> (see [Updating](#updating)). If something misbehaves, see [What to report](#what-to-report).
 
 ## What you need
 
@@ -44,6 +44,21 @@ with throwaway keys that CI generated fresh on every run, so Android refuses to 
 over them ("package conflicts with an existing package"). Uninstalling wipes the app's settings,
 so after installing 0.1.2 paste the setup line again and re-grant the permissions. That is a
 one-time chore; later updates install in place.
+
+### After updating to 0.1.5: switch the accessibility service on again
+
+From 0.1.5 LocalFlow asks Android for one more accessibility capability: to type through the
+same channel as the keyboard (see [How the text gets into the app](#how-the-text-gets-into-the-app)).
+**Whenever an accessibility service's capabilities change, Android switches the service off and
+asks you to allow it again.** So after installing 0.1.5 over an older version:
+
+- **Samsung One UI:** Settings → Accessibility → Installed apps → LocalFlow → switch on → Allow.
+- **Stock Android / Pixel:** Settings → Accessibility → (Downloaded apps) → LocalFlow → on → Allow.
+
+Until you do, dictation only goes to the clipboard. LocalFlow notices: opening the app or
+starting the dot shows a notification *LocalFlow cannot type for you*; tapping it (or its
+*Turn it on* button) opens the Accessibility page. Samsung also switches accessibility services
+off after some system updates and app restarts; the same notification appears then.
 
 ### Verify the download
 
@@ -113,7 +128,7 @@ you deny, the switch goes back off and a toast says why.
 |---|---|---|---|
 | **Microphone** (grant first) | Records your voice. Asked when you flip *Show the dot* if not already granted. | Prompt → *While using the app*; or Settings → Apps → LocalFlow → Permissions → Microphone → *Allow only while using the app* | Same path |
 | **Display over other apps** | Draws the dot on top of every other app. Without it the dot cannot appear at all. | Settings → Apps → Special app access → Display over other apps → LocalFlow → on | Settings → Apps → *⋮* → Special access → Appear on top → LocalFlow → on |
-| **Accessibility service** | Types the text into whichever field is focused, at the cursor. Without it the text only goes to the clipboard. | Settings → Accessibility → (Downloaded / Installed apps) → LocalFlow → on → Allow | Settings → Accessibility → Installed apps → LocalFlow → on → Allow |
+| **Accessibility service** | Types the text into whichever field is focused, at the cursor (on Android 13+ through the keyboard's own channel). Without it the text only goes to the clipboard, and a notification offers a one-tap way back to this page. | Settings → Accessibility → (Downloaded / Installed apps) → LocalFlow → on → Allow | Settings → Accessibility → Installed apps → LocalFlow → on → Allow |
 | **Notifications** (Android 13+) | The dot runs as a small always-on service; Android requires it to show a quiet notification (which has a *Stop* button). | Prompt; or Settings → Apps → LocalFlow → Notifications → on | Same path |
 | **Battery: unrestricted** | Stops Android (Samsung especially) from killing the dot after a few minutes in the background. | Prompt "Let app always run in background" → Allow; or Settings → Apps → LocalFlow → Battery → *Unrestricted* | Settings → Apps → LocalFlow → Battery → *Unrestricted*; also check Settings → Battery → Background usage limits → make sure LocalFlow is not in *Sleeping apps* |
 
@@ -173,6 +188,43 @@ a space or a newline. After push-to-talk it never adds trailing whitespace, so y
 
 To stop the dot: the notification's **Stop** button, or the switch in the app.
 
+## How the text gets into the app
+
+From 0.1.5, on **Android 13 and newer**, LocalFlow types through the **same channel as the
+keyboard** (and as Samsung's / Google's own voice typing): the accessibility service is given
+the focused field's input connection and *commits* the text at the cursor, replacing any
+selection. That works in apps whose text boxes ignore the older accessibility actions, notably
+Claude, ChatGPT, Discord and other apps built with Jetpack Compose or React Native, where 0.1.4
+fell back to the clipboard. "Press enter" is sent the way the keyboard does it: the field's own
+action (Send, Search, Go…) if it advertises one, otherwise an Enter key.
+
+If that is not possible, LocalFlow falls back in this order, and every result records which
+one worked:
+
+| Order | Recorded as | What it does |
+|---|---|---|
+| 1 (Android 13+) | `commit` | Types through the keyboard's input connection |
+| 2 | `settext` | Rewrites the focused field's text with the dictation spliced in at the cursor |
+| 3 | `paste` | Puts the text on the clipboard and asks the field to paste |
+| 4 | `clipboard` | Only copies it; a toast says *Copied, paste it where you want* |
+
+On Android 8 to 12 the order is 2 → 3 → 4, as before. The phone also tells the PC how the
+previous result was delivered (`last_insert` in [API.md](API.md)), so the PC log shows when
+typing failed.
+
+### Recent insertions
+
+The setup screen has a **Typing into apps** card with a **Recent insertions** list: the last 15
+results, newest first, each with the time, the app it went to, how it was delivered, and when a
+better method failed, the short reason (for example
+`commit: focused view is not a text editor`). A ✓ means it was typed or pasted for you; ✗ means
+it only reached the clipboard. A `commit` that the app never acknowledged with a cursor move is
+marked *unconfirmed*. **Clear** empties the list.
+
+**Test typing** does not type anything itself; it reminds you how to try the real thing: open
+any app, tap a text field, then hold the dot and say "testing". Then come back and look at the
+top line of Recent insertions.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -182,7 +234,7 @@ To stop the dot: the notification's **Stop** button, or the switch in the app.
 | Holding the dot shows a red ring and opens the app | No PC address or token is set yet | Paste the setup line (see *Connect it to your PC*); the highlighted card is where it goes |
 | The switch flips itself back off | The microphone permission was denied (Android 14+ will not start the dot's service without it) | Grant Microphone (row 1; after two denials only the system page can, tap *Open*), then flip the switch again |
 | Toast "Android refused microphone access for the dot" | Android 14+ blocked the upgrade to a microphone service while the app was in the background | Open the app once so it is in the foreground, then hold the dot again; check Battery is *Unrestricted* (row 5) |
-| Text ends up on the clipboard, toast says "Copied, paste it where you want" | The accessibility service is off, or this app's text field refuses programmatic text (some browsers, some games) | Turn on the service (row 3). If it is on and one specific app still does this, that app blocks it: long-press → Paste. Please report which app. |
+| Text ends up on the clipboard, toast says "Copied, paste it where you want" | The accessibility service is off (Android switches it off when you update to 0.1.5, and Samsung sometimes after updates or restarts), or this app's text field refuses every method | Turn on the service (row 3, or tap the *LocalFlow cannot type for you* notification). If it is on, check Recent insertions: the reason column says which methods that app refused. Please report the app and that line. |
 | Toast "Tailscale is off on this phone, or the PC name is wrong" | The PC's name did not resolve at all (`UnknownHostException`) | Open Tailscale on the phone and check it is connected; if it is, re-paste the setup line from the PC (tray → **Phone setup**) in case the PC was renamed |
 | Toast "The PC is on the network but LocalFlow is not running on it" | The PC answered and refused the connection (`ECONNREFUSED`): it is awake and on the tailnet, but nothing is listening on the port | Start LocalFlow on the PC and check its menu shows *Enable phone access* ticked. If this keeps happening after you sign out of Windows, turn on **Start with Windows** in the PC's menu — signing out closes every app |
 | Toast "The PC is offline or asleep" | Nothing answered before the connect timeout, or there is no route | Wake the PC; check Tailscale **on the PC**; check the PC shows as online in your tailnet |
@@ -204,8 +256,8 @@ Open an issue at <https://github.com/DatafyingTech/LocalFlow/issues> with:
 - Whether **Test connection** in the app succeeds, and what **Diagnose** prints (it names the
   failure and the exception class).
 - The PC's `localflow.log` lines from around that time, if the request reached it.
-- For text-insertion problems: what ended up in the field versus what you expected, and whether
-  the text went to the clipboard instead.
+- For text-insertion problems: what ended up in the field versus what you expected, and the
+  matching line from **Recent insertions** (app, method, reason).
 
 ## Building it yourself
 
@@ -213,7 +265,7 @@ Open an issue at <https://github.com/DatafyingTech/LocalFlow/issues> with:
 cd android
 ./gradlew assembleDebug          # debug-key APK at app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # release APK at app/build/outputs/apk/release/app-release.apk
-./gradlew testDebugUnitTest      # WAV header, text-splice, dot-visibility and URL tests, no device needed
+./gradlew testDebugUnitTest      # WAV, text-splice, insertion-order, dot-visibility and URL tests, no device needed
 ```
 
 `assembleRelease` signs with the permanent key only when `ANDROID_KEYSTORE_FILE`,
