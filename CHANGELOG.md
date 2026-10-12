@@ -6,6 +6,25 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-10-12
+
+### Fixed
+
+- **Cleanup no longer drops parts of what you said.** At the `high` level (the default for
+  hands-free and phone dictation) the instructions asked the model to rewrite "for clarity and
+  brevity", and gemma3:4b took that as permission to summarize. It kept one sentence of two, cut
+  the end off a question, or turned "skip today and shoot for Monday" into "shoot for Monday".
+  The `high` level now has to keep every sentence, question and detail, and never summarize.
+- **A dictated question is no longer answered.** Two more examples show the model that "help me
+  understand…" or "can you write…" are text to tidy, not requests to it. At `medium` it had
+  answered a dictated question ("…is the resolution").
+- **New check: the cleaned text must keep your words.** If the model's output is missing more
+  than 20% of your content words, it is thrown away and the rule-cleaned text is typed instead.
+  Fillers, number words and the words right around a self-correction ("Friday, actually make
+  that Thursday") don't count against it. Replayed over 321 real cleanups, it caught all 13
+  outputs that had dropped content and rejected none that hadn't.
+
+
 ## [0.3.2] - 2026-10-11
 
 **Phone app 0.1.5 types straight into the text box again.** In apps built with Jetpack Compose

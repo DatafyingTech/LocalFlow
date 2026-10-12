@@ -534,3 +534,30 @@ def test_segment_text_keeps_a_correction_with_its_sentence():
     seg = next(s for s in segs if "Send a report to Mark." in s)
     assert "No, no, wait." in seg and "I meant to say send it to Sarah." in seg, segs
     assert " ".join(segs).split() == text.split()
+
+
+@needs_requests
+def test_llm_output_that_drops_a_sentence_is_rejected(monkeypatch):
+    # 0.3.2 regression: at the "high" level the model kept one sentence of two
+    inp = ("Hey, so I need for you to break down the difference between 50-99cm and 30-49cm. I don't know "
+           "what difference in quality that actually makes for me looking at the map.")
+    c = _client_with_output(monkeypatch, "Hey, so I need you to break down the difference between 50-99cm and 30-49cm.")
+    r = c.cleanup(inp, "high")
+    assert r.used is False and r.reason.startswith("rejected: dropped") and r.text == inp
+
+
+@needs_requests
+def test_llm_output_that_answers_the_question_is_rejected(monkeypatch):
+    inp = ("What are your guys' major confluences, and what are your negative confluences? I'm not looking to "
+           "copy trade you guys, but I am looking to understand how you read the chart.")
+    c = _client_with_output(monkeypatch, "My major confluences are the 50K level. My negative confluences are the 55K level and the trend line.")
+    assert c.cleanup(inp, "medium").used is False
+
+
+@needs_requests
+def test_llm_output_that_keeps_every_sentence_passes_the_word_check(monkeypatch):
+    inp = "um so I need for you to break down the difference uh between the two plans and like which one is cheaper for us"
+    out = "I need you to break down the difference between the two plans and which one is cheaper for us."
+    c = _client_with_output(monkeypatch, out)
+    r = c.cleanup(inp, "high")
+    assert r.used is True and r.text == out

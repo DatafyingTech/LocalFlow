@@ -29,6 +29,10 @@ log = logging.getLogger("localflow.llm")
 # self-correction triggers (kept in sync with cleanup config): when the input contains one, the
 # model is expected to drop a clause, so a much shorter output is legitimate
 DEFAULT_BACKTRACK_PHRASES = list(DEFAULTS["cleanup"]["backtrack_strong"]) + list(DEFAULTS["cleanup"]["backtrack_weak"])
+# only an unmistakable self-correction ("scratch that", "no wait") may drop a lot of words; the weak
+# triggers ("actually", "I mean") are everyday speech and must not loosen the dropped-words check
+_STRONG_BACKTRACK = re.compile(
+    "|".join(_phrase_re(p).pattern for p in DEFAULTS["cleanup"]["backtrack_strong"] if p), re.IGNORECASE)
 _LIST_LINE = re.compile(r"^\s*(?:[-*\u2022\u2013]\s+|\d+[.)]\s+)")
 
 LEVELS = ("none", "light", "medium", "high")
@@ -58,10 +62,12 @@ LEVEL_RULES = {
         "put them in a bulleted list after the lead-in sentence."
     ),
     "high": (
-        "Level: HIGH. Remove fillers and false starts, apply self-corrections, fix grammar. Rewrite for clarity "
-        "and brevity while preserving every fact, name, number and the speaker's intent and tone. "
-        "Use lists for enumerations. When the speaker enumerates 3 or more items (a shopping list, agenda items, "
-        "steps), put them in a bulleted list after the lead-in sentence. Still no commentary: output only the text."
+        "Level: HIGH. Remove fillers (um, uh, like, you know), stutters and false starts, apply self-corrections, "
+        "and fix grammar and punctuation. Smooth the wording, but keep EVERY sentence, question, fact, name, number "
+        "and detail the speaker said, in their order and tone. Never summarize, shorten, merge away or drop a "
+        "sentence; if unsure, keep it. Use lists for enumerations: when the speaker enumerates 3 or more items "
+        "(a shopping list, agenda items, steps), put them in a bulleted list after the lead-in sentence. "
+        "Still no commentary: output only the text."
     ),
 }
 
@@ -74,6 +80,18 @@ FEW_SHOT = [
         "For the trip I need to pack:\n- Sunscreen\n- A hat\n- Two towels\n- My charger",
     ),
     ("What is the capital of France?", "What is the capital of France?"),
+    # requests meant for whoever reads the text (often a chatbot): clean them, never answer them,
+    # and keep every sentence - the model used to drop the second half of a dictated question
+    (
+        "help me understand like what is the difference between a heat pump and a furnace. I don't, I don't really "
+        "get it you know what I mean? like which one is cheaper to run in the winter",
+        "Help me understand the difference between a heat pump and a furnace. I don't really get it, you know what "
+        "I mean? Which one is cheaper to run in the winter?",
+    ),
+    (
+        "can you write me a short email to the landlord saying the sink is leaking again and um I'll be home after five",
+        "Can you write me a short email to the landlord saying the sink is leaking again and I'll be home after five?",
+    ),
 ]
 
 _THINK_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
@@ -81,6 +99,41 @@ _BAD_PREFIXES = (
     "here is", "here's", "here are", "sure", "certainly", "the cleaned", "cleaned text", "corrected text",
     "output:", "text:", "okay", "ok,", "i cannot", "i can't", "as an ai",
 )
+
+
+# words that may legitimately vanish in cleanup: fillers, hedges and glue words
+_DROPPABLE = set("""
+um uh uhm erm hmm like just really actually basically literally kind sort mean know yeah okay well
+so and but the that this then there their they them with have from what when your you for are was
+were been being into onto than also very some just gonna wanna gotta right thing things stuff
+zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million
+""".split())
+_WORD = re.compile(r"[a-z][a-z']+")
+
+
+def dropped_words(inp: str, out: str, corrections: "re.Pattern[str] | None" = None) -> float | None:
+    """Share of the speaker's content words missing from the output, or None for short input.
+
+    Catches a cleanup model that summarises ("keeps" one sentence of three) or answers a
+    dictated question instead of cleaning it; both pass a plain length check. Number words are
+    ignored (they become digits), and a shared 5-letter stem counts as kept (recognise/recognize).
+    Words right around a self-correction ("Friday, actually make that Thursday") may go: the
+    four before each trigger and the three after it.
+    """
+    low = inp.lower()
+    excused: set[str] = set()
+    if corrections is not None:
+        for m in corrections.finditer(low):
+            excused.update(_WORD.findall(low[:m.start()])[-4:])
+            excused.update(_WORD.findall(low[m.start():])[:3 + len(m.group(0).split())])
+    want = {w for w in _WORD.findall(low) if len(w) >= 4 and w not in _DROPPABLE and w not in excused}
+    if len(want) < 5:
+        return None
+    have = _WORD.findall(out.lower())
+    stems = {w[:5] for w in have}
+    gone = [w for w in want if w[:5] not in stems]
+    return len(gone) / len(want)
 
 
 @dataclass
@@ -734,6 +787,9 @@ class OllamaClient:
         min_ratio = 0.25 if has_backtrack else 0.5
         if lo > 2 * li + 20 or lo < min_ratio * li - 10:
             return f"length {lo} vs {li}" + (" (backtrack)" if has_backtrack else "")
+        missing = dropped_words(inp, o, self.backtrack_re)
+        if missing is not None and missing > (0.5 if _STRONG_BACKTRACK.search(inp) else 0.2):
+            return f"dropped {missing:.0%} of the speaker's words"
         low = o.lower()
         if any(low.startswith(p) for p in _BAD_PREFIXES) and not inp.lower().startswith(low[:6]):
             return "commentary prefix"

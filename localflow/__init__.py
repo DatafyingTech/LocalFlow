@@ -1,3 +1,3 @@
 """LocalFlow: fully local push-to-talk dictation for Windows 11."""
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
