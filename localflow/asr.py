@@ -22,6 +22,10 @@ from .config import resolve_path
 log = logging.getLogger("localflow.asr")
 
 
+# Thread cap for cpu_only engines, so a long file transcription leaves the PC usable.
+CPU_ONLY_THREADS = 4
+
+
 class CudaNotActiveError(RuntimeError):
     pass
 
@@ -309,11 +313,12 @@ def _find_sessions(obj: Any, depth: int = 0, seen: set[int] | None = None) -> di
 class ParakeetEngine(Engine):
     name = "parakeet"
 
-    def __init__(self, cfg: dict[str, Any]):
+    def __init__(self, cfg: dict[str, Any], cpu_only: bool = False):
         self.cfg = cfg
         self.model_name = cfg["asr"]["parakeet_model"]
         self.quant = parakeet_quantization(cfg)
-        self.allow_cpu = bool(cfg["asr"].get("allow_cpu_fallback", False))
+        self.cpu_only = cpu_only
+        self.allow_cpu = cpu_only or bool(cfg["asr"].get("allow_cpu_fallback", False))
         self.model = None
         self._providers: dict[str, list[str]] = {}
 
@@ -323,7 +328,7 @@ class ParakeetEngine(Engine):
         import onnxruntime as ort
         import onnx_asr
 
-        avail = ort.get_available_providers()
+        avail = ["CPUExecutionProvider"] if self.cpu_only else ort.get_available_providers()
         log.info("onnxruntime %s available providers: %s", ort.__version__, avail)
         limit_mb = int(self.cfg["asr"].get("gpu_mem_limit_mb") or 0)
         cuda_opts: dict[str, Any] = {"arena_extend_strategy": "kSameAsRequested"}
@@ -341,6 +346,8 @@ class ParakeetEngine(Engine):
 
         so = ort.SessionOptions()
         so.log_severity_level = 3  # errors only; a CPU fallback shows up in get_providers() anyway
+        if self.cpu_only:
+            so.intra_op_num_threads = min(CPU_ONLY_THREADS, os.cpu_count() or 1)
         t = time.perf_counter()
         self.model = onnx_asr.load_model(
             self.model_name,
@@ -377,12 +384,13 @@ class ParakeetEngine(Engine):
 class WhisperEngine(Engine):
     name = "whisper"
 
-    def __init__(self, cfg: dict[str, Any]):
+    def __init__(self, cfg: dict[str, Any], cpu_only: bool = False):
         self.cfg = cfg
+        self.cpu_only = cpu_only
         self.model_name = cfg["asr"]["whisper_model"]
         self.compute_type = cfg["asr"].get("whisper_compute_type", "float16")
         self.language = cfg["asr"].get("language") or None
-        self.allow_cpu = bool(cfg["asr"].get("allow_cpu_fallback", False))
+        self.allow_cpu = cpu_only or bool(cfg["asr"].get("allow_cpu_fallback", False))
         self.model = None
         self._providers: dict[str, list[str]] = {}
 
@@ -392,7 +400,7 @@ class WhisperEngine(Engine):
         import ctranslate2
         from faster_whisper import WhisperModel
 
-        cuda_n = ctranslate2.get_cuda_device_count()
+        cuda_n = 0 if self.cpu_only else ctranslate2.get_cuda_device_count()
         log.info("ctranslate2 %s cuda devices: %d", ctranslate2.__version__, cuda_n)
         device = "cuda" if cuda_n > 0 else "cpu"
         if device == "cpu":
@@ -405,6 +413,7 @@ class WhisperEngine(Engine):
             device=device,
             compute_type=self.compute_type if device == "cuda" else "int8",
             download_root=os.environ.get("HF_HUB_CACHE"),
+            cpu_threads=CPU_ONLY_THREADS if self.cpu_only else 0,
         )
         log.info("Loaded whisper %s on %s in %.0f ms", self.model_name, device, (time.perf_counter() - t) * 1000)
         self._providers = {"whisper": ["CUDAExecutionProvider" if device == "cuda" else "CPUExecutionProvider"]}
@@ -426,10 +435,11 @@ class WhisperEngine(Engine):
         return " ".join(s.text.strip() for s in segs).strip()
 
 
-def create_engine(cfg: dict[str, Any]) -> Engine:
+def create_engine(cfg: dict[str, Any], cpu_only: bool = False) -> Engine:
+    """The configured engine. `cpu_only` keeps it off the GPU even when CUDA is available."""
     name = (cfg["asr"].get("engine") or "parakeet").lower()
     if name == "parakeet":
-        return ParakeetEngine(cfg)
+        return ParakeetEngine(cfg, cpu_only)
     if name == "whisper":
-        return WhisperEngine(cfg)
+        return WhisperEngine(cfg, cpu_only)
     raise ValueError(f"unknown asr.engine {name!r} (parakeet | whisper)")

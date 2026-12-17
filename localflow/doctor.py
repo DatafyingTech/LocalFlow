@@ -242,6 +242,18 @@ def _c_autostart() -> tuple[str, str]:
     return status, f'task "{autostart.TASK_NAME}" exists, state {state}; runs {cmd}'
 
 
+def _c_explorer_menu() -> tuple[str, str]:
+    from . import explorer_menu
+
+    state = explorer_menu.status()
+    if state == "on":
+        return OK, "on"
+    if state == "stale":
+        return WARN, ("points at another folder or is incomplete - tick "
+                      '"Right-click a file to transcribe" in the tray menu to repair it')
+    return INFO, 'off (tray menu: "Right-click a file to transcribe")'
+
+
 def _c_llm_autostart(cfg: dict[str, Any]) -> tuple[str, str]:
     """Will LocalFlow start Ollama itself when a probe finds it down?"""
     llm_cfg = (cfg.get("llm") or {}) if isinstance(cfg, dict) else {}
@@ -534,6 +546,7 @@ def report() -> str:
     _lines.append("-- autostart --------------------------------------------------------")
     _check("LocalFlow task", _c_autostart)
     _check("Ollama at sign-in", _c_ollama_autostart)
+    _check("Right-click menu", _c_explorer_menu)
 
     _lines.append("")
     _lines.append("-- audio ------------------------------------------------------------")

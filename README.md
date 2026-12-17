@@ -68,6 +68,8 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   and the correction is applied instead of transcribed.
 - **Understands lists.** *"For the store I need potatoes, cream cheese, lasagna and spaghetti"*
   comes out as a lead-in line with a proper bullet list under it.
+- **Transcribes your files too.** Right-click a video or audio file in Explorer, choose
+  **Transcribe with LocalFlow**, and get a `.txt` next to it. [How it works](#transcribe-a-file).
 - **Whisper-quiet input works.** Every clip is volume-normalized before transcription, so you can
   dictate at a near-silent murmur in a shared room.
 - **Types into fullscreen games.** Games ignore normal paste; LocalFlow switches to real keystrokes.
@@ -258,6 +260,7 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | **Paste that again** | **Shift+Alt+Z** |
 | **Extra-polished version** | Hold **Ctrl+Win+Alt** instead (slower, rewrites for clarity) |
 | **Free up the GPU for a game** | Right-click the dot → **Pause (free GPU)**, or **Low VRAM mode** to hand back 2.4 GB and keep dictating |
+| **Transcribe a video or audio file** | Right-click the dot → **Right-click a file to transcribe** (once), then right-click the file in Explorer. [Details](#transcribe-a-file) |
 | **Update to the latest version** | Double-click `update.bat` |
 | **It is stuck or misbehaving** | Right-click the dot → **Restart LocalFlow** |
 | **Change anything** | Right-click the dot or the tray icon |
@@ -288,6 +291,53 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | Hollow grey ring | Paused, GPU freed |
 
 Drag the dot anywhere you like; it remembers. Right-click it for the full menu.
+
+---
+
+## Transcribe a file
+
+Turn a recorded interview, meeting, voice memo or video into text, from File Explorer.
+
+**Turn it on once:** right-click the dot → **Right-click a file to transcribe**. It is off until you
+do. No administrator rights are needed.
+
+**Then, for any recording:**
+
+1. Right-click one audio or video file. On Windows 11, choose **Show more options** first (or hold
+   **Shift** while you right-click).
+2. Choose **Transcribe with LocalFlow**.
+3. Leave the progress window open. A message tells you when the transcript is saved.
+
+The transcript is a plain `.txt` with the same name, next to the file. An existing file is never
+overwritten; the new one becomes `name (2).txt`. If the folder cannot be written to, the transcript
+goes to `%LOCALAPPDATA%\LocalFlow\transcripts` and the message says so.
+
+| | |
+|---|---|
+| **Audio** | WAV, MP3, M4A, AAC, FLAC, OGG, OPUS, WMA, AIFF |
+| **Video** | MP4, M4V, MOV, MKV, AVI, WEBM, WMV, MPEG, MPG, MTS, M2TS, 3GP |
+| **Speed** | On a desktop CPU, 12.5 minutes of audio took about 55 seconds, or 35 with the int8 model |
+| **Needs** | Nothing extra. FFmpeg does not have to be installed |
+
+Good to know:
+
+- **It runs on the CPU**, so you can keep dictating, and a game keeps its video memory. LocalFlow
+  itself does not have to be running.
+- **It uses the speech engine you chose**, so it is English-only by default; set `asr.engine: whisper` for other
+  languages.
+  Parakeet's faster int8 model is used if you have it (turning on **Low VRAM mode** once downloads
+  it); otherwise the full-precision one is.
+- **You get what was said, word for word.** No cleanup, summary, speaker names or timestamps. A
+  paragraph break every 20 to 30 seconds marks where the audio was cut for the speech model.
+- **Only the first audio track** is transcribed.
+- **Nothing is uploaded**, and the transcript is not added to `history.jsonl`.
+
+From a terminal in the LocalFlow folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m localflow --transcribe "D:\Videos\interview.mp4"
+.\.venv\Scripts\python.exe -m localflow --explorer-menu on      # or: off, status
+```
 
 ---
 
@@ -370,7 +420,7 @@ reporting, no update check, and no analytics of any kind. LocalFlow opens no lis
 unless you turn on phone access, and then only on the local machine for Tailscale to reach
 (see [From your phone](#from-your-phone)).
 
-Everything it writes lives in the LocalFlow folder, and that is the complete list:
+Everything it writes by default lives in the LocalFlow folder:
 
 | File | What is in it |
 |---|---|
@@ -378,6 +428,11 @@ Everything it writes lives in the LocalFlow folder, and that is the complete lis
 | `history.jsonl` | **The plain text of every utterance you dictate**, one JSON line each, capped at `history.max_entries` (5000 by default). Each line also records the **window title** of the app you dictated into, which can name a document or a browser tab. |
 | `localflow.log` | Timings, errors, state changes, and the name of the foreground program. With `debug: true` it also logs window titles and the full pasted text. |
 | `models/` | The downloaded speech model. No personal data. |
+
+Two things are written elsewhere, only when they apply: the transcript of a file you chose to
+transcribe (next to that file, or in `%LOCALAPPDATA%\LocalFlow\transcripts` if that folder is
+read-only), and a recording the speech engine failed on
+(`%LOCALAPPDATA%\LocalFlow\failed_audio`).
 
 `history.jsonl` is the one to know about. It is readable plain text on your disk, so anyone who
 can read your files can read what you dictated. That is a deliberate trade for being able to
@@ -422,20 +477,24 @@ never stops working.
 
 ## Uninstall
 
-There is nothing in Add/Remove Programs. Two steps, in this order:
+There is nothing in Add/Remove Programs. In this order:
 
-0. **Turn off autostart first.** Right-click the dot → untick **Start with Windows** (or
+0. **Turn off the right-click menu**, if you turned it on: right-click the dot → untick
+   **Right-click a file to transcribe**. If it is already unticked but Explorer still shows the
+   entry, tick it and then untick it.
+1. **Turn off autostart.** Right-click the dot → untick **Start with Windows** (or
    double-click `uninstall-autostart.bat`). This removes the scheduled task named `LocalFlow`. Do it
    before you delete the folder, otherwise the task stays registered and fails quietly at every
    sign-in.
-1. **Delete the LocalFlow folder.** That takes `.venv`, `models`, your `config.yaml`, your
+2. **Delete the LocalFlow folder.** That takes `.venv`, `models`, your `config.yaml`, your
    `history.jsonl` and `localflow.log` with it.
 
 **What is still on your PC after the folder is gone:** the Ollama cleanup model, about 3.3 GB in
 `%USERPROFILE%\.ollama`. Remove it with `ollama rm gemma3:4b` if you do not use Ollama for anything
 else, and uninstall Ollama itself from Windows Settings. Python also stays installed; uninstall it
-from Windows Settings if you only added it for LocalFlow. Nothing else of LocalFlow's remains —
-no registry entries, no services, no files outside its own folder.
+from Windows Settings if you only added it for LocalFlow. Delete `%LOCALAPPDATA%\LocalFlow` if it
+exists; it holds recordings and transcripts that could not be saved anywhere else. Nothing else of
+LocalFlow's remains: no registry entries and no services.
 
 ---
 
@@ -663,6 +722,19 @@ the notification tells you the file name.
 It shouldn't — audio is normalized before transcription and quiet speech is well supported. If it
 still happens, check that `audio.device` names the right microphone, and look at `localflow.log`
 for `clip dropped`.
+</details>
+
+<details>
+<summary><b>"Transcribe with LocalFlow" is missing, or does nothing</b></summary>
+
+On Windows 11 it is under **Show more options**. It appears only for the file types listed in
+[Transcribe a file](#transcribe-a-file), and only with one file selected.
+
+If you moved the LocalFlow folder, the entry still points at the old place and the menu shows it
+unticked. Tick **Right-click a file to transcribe** again to repair it. `--doctor` reports this as a
+warning.
+
+"No speech was found" means the first audio track is silent or has no words in it.
 </details>
 
 Design notes and the engine comparison live in [docs/](docs/). Still stuck? [Open an issue](https://github.com/DatafyingTech/LocalFlow/issues)

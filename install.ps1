@@ -168,7 +168,9 @@ function Get-LocalFlowProcesses([string]$dir) {
     $needle = $dir.TrimEnd('\').ToLowerInvariant()
     try {
         return @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction Stop |
-            Where-Object { $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($needle) })
+            Where-Object { $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($needle) -and
+                # a file being transcribed is its own process; an update must not kill it
+                $_.CommandLine -notmatch 'transcribe_file\.py|--transcribe' })
     } catch {
         return @()
     }

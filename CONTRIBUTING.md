@@ -62,11 +62,14 @@ or `localflow/config.py`.
 
 | File | Responsibility |
 |---|---|
-| `localflow/__main__.py` | wiring, state machine, worker queue, CLI (`--debug`, `--version`, `--doctor`) |
+| `localflow/__main__.py` | wiring, state machine, worker queue, CLI (`--debug`, `--version`, `--doctor`, `--transcribe`, `--explorer-menu`) |
 | `localflow/config.py` | YAML defaults, load/save, first-run seeding from `config.example.yaml` |
 | `localflow/hotkeys.py` | pynput global hotkeys (never `suppress=True` on Windows) |
 | `localflow/audio.py` | sounddevice capture, pre-roll ring buffer, hands-free VAD chunking |
 | `localflow/asr.py` | Parakeet (onnx-asr/ONNX Runtime CUDA) and Whisper engines |
+| `localflow/filetranscribe.py` | audio/video file to `.txt`: PyAV decoding, CPU-only, its own process |
+| `localflow/explorer_menu.py` | the Explorer right-click entry (HKCU registry keys) |
+| `localflow/chunking.py` | cutting long audio at pauses |
 | `localflow/cleanup.py` | deterministic rules pass - pure Python, fully unit tested |
 | `localflow/llm.py` | optional Ollama pass; every failure path returns the input unchanged |
 | `localflow/inject.py` | clipboard paste / scan-code typing |
