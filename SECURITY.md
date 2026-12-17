@@ -38,8 +38,10 @@ us first, give us a reasonable window, and publish whatever you like afterwards.
 - Anything that makes LocalFlow send audio, transcripts, or telemetry off the machine
 - Clipboard or keystroke handling that leaks dictated text to another process beyond the normal
   paste into the focused window
-- Writing dictated text somewhere the user was not told about (anything outside `history.jsonl`
-  and `localflow.log`)
+- Writing dictated text somewhere the user was not told about (anything outside `history.jsonl`,
+  `localflow.log` and the transcript of a file the user chose to transcribe)
+- A crafted audio or video file that makes file transcription run code, reach the network, or
+  overwrite a file
 - Dependency vulnerabilities that are actually reachable from LocalFlow's code paths
 - Anything in `install.ps1` that could be hijacked to run untrusted code during install
 
@@ -65,5 +67,5 @@ it is not already in `models/`. After that the app sets `HF_HUB_OFFLINE=1` on it
 no network at all.
 
 That means there is no remote attack surface to speak of. The realistic threats are local: a
-malicious `config.yaml`, a tampered model file, or a supply-chain problem in a pinned dependency.
-Those are the ones we care most about hearing.
+malicious `config.yaml`, a tampered model file, a malicious media file you choose to transcribe,
+or a supply-chain problem in a pinned dependency. Those are the ones we care most about hearing.

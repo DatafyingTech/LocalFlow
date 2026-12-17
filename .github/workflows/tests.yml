@@ -29,12 +29,12 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install --upgrade pip -r requirements-dev.txt
 
-      # Windows runners also get the three light desktop packages, so the hotkey state machine,
-      # the text-injection logic and the phone API are really exercised there. They need no GPU
-      # and no audio device. On Linux those tests skip themselves (pytest.importorskip).
+      # Windows runners also get the light desktop packages, so the hotkey state machine, the
+      # text-injection logic, the phone API and file decoding are really exercised there. They
+      # need no GPU and no audio device. On Linux those tests skip themselves (pytest.importorskip).
       - name: Install light desktop dependencies (Windows only)
         if: runner.os == 'Windows'
-        run: python -m pip install "numpy==2.5.2; python_version >= '3.12'" "numpy==2.4.6; python_version < '3.12'" pynput==1.8.2 pyperclip==1.11.0
+        run: python -m pip install "numpy==2.5.2; python_version >= '3.12'" "numpy==2.4.6; python_version < '3.12'" pynput==1.8.2 pyperclip==1.11.0 av==18.1.0
 
       # The whole directory, not one file: a test that is never collected protects nothing.
       - name: Run tests

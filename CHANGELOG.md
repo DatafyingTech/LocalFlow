@@ -6,6 +6,34 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+**Right-click a video or audio file to transcribe it.** Turn it on once from the dot's menu
+(**Right-click a file to transcribe**). Then right-click a recording in Explorer, choose
+**Transcribe with LocalFlow**, and a `.txt` appears next to it.
+
+### Added
+
+- **File transcription from Explorer** for 22 audio and video file types. It runs in its own window
+  on the CPU, so dictation keeps working and no video memory is used. Long files are streamed and
+  cut at pauses; a 12.5-minute recording took about 55 seconds, or 35 with the int8 model. FFmpeg
+  does not have to be installed.
+- **`--transcribe FILE`** does the same from a terminal, and **`--explorer-menu on|off|status`**
+  controls the right-click entry.
+- **`--doctor` checks the right-click entry** and warns if it points at a folder LocalFlow was moved
+  from.
+
+### Fixed
+
+- **Installing or updating no longer leaves a stray file behind.** A self-test run by the installer
+  wrote a tiny WAV into `%LOCALAPPDATA%\LocalFlow\failed_audio` each time.
+
+### Notes
+
+- The menu entry is off until you turn it on, and is stored for your Windows account only.
+- Existing files are never overwritten, and transcripts are not added to `history.jsonl`.
+- No new packages and no new settings. `update.bat` is all you need; the phone app is unchanged.
+
 ## [0.3.3] - 2026-10-12
 
 ### Fixed

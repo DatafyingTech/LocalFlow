@@ -1,4 +1,5 @@
 """LocalFlow entry point:  python -m localflow [--debug] [--config path] [--version] [--doctor]
+                                             [--transcribe FILE] [--explorer-menu on|off|status]
 
 Wiring: hotkeys / Flow Bar -> audio -> ASR -> cleanup rules -> (LLM) -> inject; tray + pill for
 state; JSONL history; per-utterance latency log. A single worker thread drains an utterance
@@ -24,7 +25,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, inject, llm, winfocus
+from . import autostart, cleanup, config, explorer_menu, inject, llm, winfocus
 from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
 from .history import History
 from .locks import FairLock
@@ -231,6 +232,7 @@ class App:
             ("check", "Auto-pause in fullscreen apps", lambda: bool(self.cfg["gpu"].get("auto_pause_fullscreen", False)), self.toggle_auto_pause),
             ("check", "Show Flow Bar", lambda: self.pill.enabled, self.toggle_overlay),
             ("check", "Start with Windows", lambda: self._autostart_on, self.toggle_autostart),
+            ("check", "Right-click a file to transcribe", explorer_menu.is_enabled, self.toggle_explorer_menu),
             ("check", "Sounds", lambda: bool(self.cfg["ui"].get("sounds", True)), self.toggle_sounds),
             ("sep",),
             ("check", "Enable phone access", lambda: bool(self.cfg["server"].get("enabled", False)), self.toggle_server),
@@ -320,6 +322,25 @@ class App:
                 self.tray.notify(f"Could not change autostart: {msg}", "LocalFlow")
 
         threading.Thread(target=_run, name="autostart", daemon=True).start()
+
+    def toggle_explorer_menu(self) -> None:
+        """Add / remove "Transcribe with LocalFlow" in Explorer's right-click menu."""
+        want = not explorer_menu.is_enabled()
+        try:
+            if want:
+                explorer_menu.enable()
+            else:
+                explorer_menu.disable()
+        except OSError as e:
+            log.error("Explorer menu change failed: %s", e)
+            self.tray.notify(f"Could not change the right-click menu: {e}")
+            return
+        log.info("Explorer menu -> %s", "on" if want else "off")
+        self.tray.notify(
+            f'Right-click an audio or video file and choose "{explorer_menu.LABEL}". '
+            'On Windows 11 it is under "Show more options".'
+            if want else "Removed from the right-click menu."
+        )
 
     def toggle_sounds(self) -> None:
         self.cfg["ui"]["sounds"] = not self.cfg["ui"].get("sounds", True)
@@ -1403,7 +1424,23 @@ def main(argv: list[str] | None = None) -> int:
         "--doctor", action="store_true",
         help="print an environment diagnostic report (paste this into bug reports) and exit",
     )
+    ap.add_argument(
+        "--transcribe", metavar="FILE", default=None,
+        help="transcribe an audio or video file to a .txt next to it, and exit",
+    )
+    ap.add_argument(
+        "--explorer-menu", choices=("on", "off", "status"), default=None,
+        help="add or remove the Explorer right-click entry, and exit",
+    )
     args = ap.parse_args(argv)
+
+    if args.transcribe is not None:
+        from .filetranscribe import run as transcribe_run
+
+        return transcribe_run(args.transcribe, config_path=args.config)
+
+    if args.explorer_menu:
+        return explorer_menu.main(args.explorer_menu)
 
     if args.doctor:
         from .doctor import main as doctor_main

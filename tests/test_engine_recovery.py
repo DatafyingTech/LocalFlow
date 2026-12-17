@@ -48,7 +48,8 @@ def test_recovers_and_returns_the_text(monkeypatch):
     assert app.engine is fresh
 
 
-def test_gives_up_cleanly_when_the_reload_does_not_help(monkeypatch):
+def test_gives_up_cleanly_when_the_reload_does_not_help(monkeypatch, tmp_path):
+    monkeypatch.setattr(lf, "FAILED_AUDIO_DIR", tmp_path)
     monkeypatch.setattr(lf, "create_engine", lambda cfg: FakeEngine(fail=True))
     app = _app(FakeEngine(fail=True))
     with pytest.raises(lf.ASRError):
