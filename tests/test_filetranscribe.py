@@ -113,7 +113,28 @@ def test_a_file_cut_short_is_reported(tmp_path, name, codec):
     path.write_bytes(data[: len(data) // 2])
     text, warning, _engine, _seen = run_fake(path)
     assert text.startswith("piece 1")
-    assert "of 0:30 had readable audio" in warning
+    assert "of 0:30 contained readable audio" in warning
+
+
+def test_audio_shorter_than_the_picture_is_not_damage(tmp_path):
+    av = pytest.importorskip("av")
+    path = tmp_path / "short_audio.mkv"
+    with av.open(str(path), "w") as out:
+        video = out.add_stream("mpeg4", rate=5)
+        video.width = video.height = 64
+        video.pix_fmt = "yuv420p"
+        sound = out.add_stream("aac", rate=48000, layout="mono")
+        for _ in range(5 * 30):
+            out.mux(video.encode(av.VideoFrame(64, 64, "yuv420p")))
+        for i in range(0, 48000 * 10, 1024):
+            frame = av.AudioFrame.from_ndarray(np.full((1, 1024), 0.1, dtype=np.float32), format="fltp", layout="mono")
+            frame.sample_rate = 48000
+            frame.pts = i
+            out.mux(sound.encode(frame))
+        out.mux(sound.encode(None))
+        out.mux(video.encode(None))
+    assert ft.declared_seconds(path) == pytest.approx(10, abs=0.5)
+    assert run_fake(path)[1] == ""
 
 
 def test_a_guessed_mp3_length_raises_no_false_alarm(tmp_path):

@@ -31,6 +31,7 @@ MIN_CLIP_S = 0.1
 # How much shorter than its declared length a recording may turn out before the user is warned.
 MISSING_S = 5.0
 MISSING_SHARE = 0.01
+MISSING_MAX_S = 30.0
 # FFmpeg's names for the containers behind explorer_menu.EXTENSIONS. Playlist formats (hls, dash,
 # concat) are left out on purpose: they open other files, including \\server\share paths.
 CONTAINERS = "wav,mp3,mov,aac,flac,ogg,asf,aiff,matroska,avi,mpeg,mpegts"
@@ -58,7 +59,11 @@ def declared_seconds(path: Path) -> float | None:
     try:
         with _open(path) as container:
             stream = container.streams.audio[0]
-            if stream.duration:
+            tag = stream.metadata.get("DURATION")  # MKV and WebM: "00:58:40.021000000"
+            if tag:  # otherwise FFmpeg gives the length of the whole file, picture included
+                hours, minutes, rest = tag.split(":")
+                seconds = int(hours) * 3600 + int(minutes) * 60 + float(rest)
+            elif stream.duration:
                 seconds = float(stream.duration * stream.time_base)
             elif container.duration:
                 seconds = container.duration / av.time_base
@@ -72,7 +77,7 @@ def declared_seconds(path: Path) -> float | None:
                 if seconds * bit_rate / 8 <= path.stat().st_size * 1.01:
                     return None
             return seconds
-    except (av.FFmpegError, OSError):
+    except Exception:  # noqa: BLE001 - only used for a warning; it must not cost the transcript
         return None
 
 
@@ -201,9 +206,9 @@ def transcribe(path: Path, make_engine: Callable[[], Any], progress: Callable[[f
         raise TranscribeError("No speech was found, so no transcript was written.")
     if not warning:
         declared = declared_seconds(path)
-        if declared and declared - done / RATE > max(MISSING_S, MISSING_SHARE * declared):
-            warning = (f"Only {clock(done / RATE)} of {clock(declared)} had readable audio. The file may be "
-                       "damaged or incomplete, so check the transcript.")
+        if declared and declared - done / RATE > min(max(MISSING_S, MISSING_SHARE * declared), MISSING_MAX_S):
+            warning = (f"Only {clock(done / RATE)} of {clock(declared)} contained readable audio. If you "
+                       "expected more, the file may be damaged or incomplete.")
     return "\n\n".join(paragraphs) + "\n", warning
 
 

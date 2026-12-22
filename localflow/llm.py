@@ -81,7 +81,7 @@ FEW_SHOT = [
     ),
     ("What is the capital of France?", "What is the capital of France?"),
     # requests meant for whoever reads the text (often a chatbot): clean them, never answer them,
-    # and keep every sentence - the model used to drop the second half of a dictated question
+    # and keep every sentence - without this example the model may drop half of a dictated question
     (
         "help me understand like what is the difference between a heat pump and a furnace. I don't, I don't really "
         "get it you know what I mean? like which one is cheaper to run in the winter",

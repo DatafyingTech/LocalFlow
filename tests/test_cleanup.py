@@ -466,7 +466,7 @@ def test_apply_backtrack_disabled(cfg):
 
 def test_spoken_punctuation_does_not_double_up(cfg):
     # Parakeet often punctuates the sentence itself, so a spoken "question mark" on the end
-    # of an already-terminated sentence used to produce "Friday??".
+    # of an already-terminated sentence must not produce "Friday??".
     assert clean("hey Sarah comma can you send me that report by Friday question mark",
                  cfg).text == "Hey Sarah, can you send me that report by Friday?"
     assert clean("Are we done? question mark", cfg).text == "Are we done?"
@@ -538,7 +538,7 @@ def test_segment_text_keeps_a_correction_with_its_sentence():
 
 @needs_requests
 def test_llm_output_that_drops_a_sentence_is_rejected(monkeypatch):
-    # 0.3.2 regression: at the "high" level the model kept one sentence of two
+    # at the "high" level a model may keep one sentence of two
     inp = ("Hey, so I need for you to break down the difference between 50-99cm and 30-49cm. I don't know "
            "what difference in quality that actually makes for me looking at the map.")
     c = _client_with_output(monkeypatch, "Hey, so I need you to break down the difference between 50-99cm and 30-49cm.")
