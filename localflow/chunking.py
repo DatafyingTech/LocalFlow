@@ -8,9 +8,9 @@ def split_on_pauses(audio: np.ndarray, sr: int = 16000, max_s: float = 30.0, min
     """Cut a long clip into pieces of at most `max_s`, each cut at the quietest 20 ms frame
     between `min_s` and `max_s` into the piece (a pause between words or sentences).
 
-    Parakeet attends over the whole clip at once, so its GPU memory grows with the square of the
-    length: a two-minute hands-free speech ran out of its 3 GB arena, failed again after an
-    engine reload, and the whole speech was lost. Pieces of about half a minute stay well inside.
+    Parakeet attends over the whole clip at once, so its memory use grows with the square of the
+    length: two minutes is enough to exhaust its 3 GB GPU arena. Pieces of about half a minute stay
+    well inside.
     """
     n_max, n_min = int(max_s * sr), int(min_s * sr)
     if max_s <= 0 or audio.size <= n_max:

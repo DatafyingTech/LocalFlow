@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 class ApiClient(private val settings: Settings) {
 
     /**
-     * NO_DNS / REFUSED / UNREACHABLE split what used to be one blurry NETWORK case. They are
+     * NO_DNS / REFUSED / UNREACHABLE are kept apart because they are
      * three different jobs for the user: turn Tailscale on, start LocalFlow on the PC, wake the
      * PC up. NETWORK stays as the catch-all for an IOException none of them explain.
      */

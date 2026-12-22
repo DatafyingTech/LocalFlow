@@ -81,7 +81,7 @@ FEW_SHOT = [
     ),
     ("What is the capital of France?", "What is the capital of France?"),
     # requests meant for whoever reads the text (often a chatbot): clean them, never answer them,
-    # and keep every sentence - the model used to drop the second half of a dictated question
+    # and keep every sentence - without this example the model may drop half of a dictated question
     (
         "help me understand like what is the difference between a heat pump and a furnace. I don't, I don't really "
         "get it you know what I mean? like which one is cheaper to run in the winter",
@@ -251,9 +251,8 @@ class OllamaLauncher:
 class OllamaMonitor:
     """Is Ollama usable right now?
 
-    `llm_ok` used to be decided once at startup, so an Ollama that was down at boot (a Windows
-    sign-out restarts everything in a random order) stayed "down" until LocalFlow was restarted
-    by hand. This keeps the answer live: while the answer is False a light background timer
+    Ollama can start after LocalFlow (Windows launches sign-in programs in no fixed order) or stop
+    at any time, so the answer is kept live: while it is False a light background timer
     re-probes every `interval_s`, dictations and `/v1/health` re-probe on demand, and a failed
     request flips a True back to False and restarts the timer.
 
@@ -473,12 +472,10 @@ def skip_because_cold(client: "OllamaClient | Any", *, level: str = "light", ena
     """True when this utterance should skip the LLM because the model is not in VRAM.
 
     Measured on a free GPU with gemma3:4b warm, a cleanup call takes 150-600 ms. Cold, it takes
-    7-19 s, and the owner's log is full of both halves of that: `llm 18364 ms (high, used)` for
-    the single word "Okay.", and four waits of 6-10 s that ended in `(skipped)` - the user paid
-    the whole timeout and still got the rules-only text, which is strictly worse than not
-    trying. So: ask Ollama whether the model is resident (a few ms), and if it is not, start a
-    background warm, use the rules-only text for this one, and let the NEXT dictation have the
-    model. Nothing is lost either way; the rules pass always runs.
+    7-19 s, often long enough to hit the timeout and end with the rules-only text anyway. So: ask
+    Ollama whether the model is resident (a few ms), and if it is not, start a background warm,
+    use the rules-only text for this one, and let the NEXT dictation have the model. Nothing is
+    lost either way; the rules pass always runs.
 
     `enabled` is llm.skip_when_cold (default true). An unknown answer (Ollama not answering
     /api/ps) is treated as "carry on": the monitor is the thing that decides Ollama is gone.
@@ -523,9 +520,9 @@ class OllamaClient:
                 "truncated by Ollama. Raise llm.num_ctx to at least %d, or lower "
                 "llm.segment_words.", self.segment_words, need, self.num_ctx, need,
             )
-        # A hung Ollama (the socket accepts, nothing ever comes back) used to cost the whole
-        # per-word timeout on EVERY dictation - 3.3-4.0 s measured - because a read timeout is
-        # not a dead server as far as the monitor is concerned. Two bounds now:
+        # The monitor does not treat a read timeout as a dead server, so a hung Ollama (the socket
+        # accepts, nothing ever comes back) needs its own bounds, or every dictation would wait
+        # out the whole per-word timeout:
         #   first_token_ms  the reply must START within this long of the cleanup step starting
         #                   (warm gemma3:4b starts in 100-300 ms); the whole reply still gets
         #                   timeout_for(text), also counted from the start

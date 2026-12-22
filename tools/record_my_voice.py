@@ -1,6 +1,6 @@
 r"""Record the three demo lines in your own voice, at the format the demo harness wants.
 
-Run it, read each line out loud, press Enter. That's it.
+Run it, read each line out loud, press Enter.
 
     .\.venv\Scripts\python.exe tools\record_my_voice.py
 
@@ -131,7 +131,7 @@ def main() -> int:
         print()
 
     print(f"Done. Files are in {OUT}")
-    print("Tell Claude they are ready and the demo will be rebuilt with your voice.")
+    print("Run tools/record_demo.py to rebuild the demo with your voice.")
     return 0
 
 

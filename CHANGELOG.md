@@ -6,6 +6,32 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
+Fixes for right-click transcription, found in a second review of 0.4.0.
+
+### Fixed
+
+- **Files with old-style accented tags open.** An MP3, WAV or AVI whose title or artist was not saved
+  as UTF-8 failed with `UnicodeDecodeError` before any audio was read.
+- **A damaged or half-downloaded recording says so.** It was reported as a plain success even when
+  half the audio was missing. The message now says how much was readable, for formats that record
+  their full length (not WAV, AVI, OGG, AAC or MPEG).
+- **An error part-way through keeps the text so far.** If the speech engine failed late in a long
+  file, everything already transcribed was thrown away.
+- **An interrupted first download of the speech model can recover.** Without its largest file, the
+  full-precision model still counted as downloaded, so LocalFlow went offline and never fetched it.
+- **The right-click menu no longer shows as off** when LocalFlow was started from a path typed in a
+  different upper or lower case.
+- **Clearer messages** when the model cannot be downloaded, and when the transcript had to be saved
+  in another folder.
+
+### Changed
+
+- **Documentation:** using another language needs `asr.language` as well as `asr.engine: whisper`,
+  which the guide left out. Memory use for file transcription is now listed.
+- Code comments describe what the code does; notes about past bugs were removed.
+
 ## [0.4.0] - 2026-12-17
 
 **Right-click a video or audio file to transcribe it.** Turn it on once from the dot's menu

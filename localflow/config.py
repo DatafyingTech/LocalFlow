@@ -226,10 +226,9 @@ def save(cfg: dict[str, Any], path: Path | str | None = None) -> None:
 
 
 # ------------------------------------------------------------------ last startup failure
-# When the speech engine cannot be loaded the app stays up in its error state (0.3.1), so the
+# When the speech engine cannot be loaded the app stays up in its error state, so the
 # reason has to outlive the process that saw it: --doctor runs in a separate process, usually
-# minutes later, and "it did not start" is not a bug report. One line of JSON, rewritten on
-# every start and deleted as soon as a load succeeds.
+# minutes later. One line of JSON, rewritten on every start and deleted as soon as a load succeeds.
 LAST_ERROR_PATH = PROJECT_DIR / "last_error.json"
 
 

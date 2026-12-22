@@ -89,8 +89,8 @@ def status() -> str:
             pass
     if not found:
         return "off"
-    want = command()
-    return "on" if len(found) == len(EXTENSIONS) and all(c == want for c in found) else "stale"
+    want = command().lower()  # Windows paths ignore case, and Python reports the case that was typed
+    return "on" if len(found) == len(EXTENSIONS) and all(c.lower() == want for c in found) else "stale"
 
 
 def is_enabled() -> bool:

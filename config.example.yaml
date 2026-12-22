@@ -50,7 +50,7 @@ asr:
                                 #   slower per dictation, same words. Also in the dot menu.
   whisper_model: turbo          # large-v3-turbo; use "small" on CPU-only machines
   whisper_compute_type: float16 # use int8 on CPU
-  language: en
+  language: en                  # Whisper only: a code such as es or de, or null to detect it
   allow_cpu_fallback: false     # true = run on the CPU (slower) instead of failing without CUDA
   models_dir: models            # model cache, relative to the project folder
   gpu_mem_limit_mb: 3072        # cap the VRAM the ASR session may use (keeps games happy)

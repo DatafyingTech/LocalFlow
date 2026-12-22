@@ -65,10 +65,10 @@ class Engine:
 # here (rather than importing onnx_asr, which drags in onnxruntime) keeps the startup check
 # cheap, and - the point of the list - keeps it QUANTIZATION-AWARE. The fp32 and int8 weights
 # are different files in the same repo, so a cache holding only the fp32 pair is not a cache
-# for int8: reporting it as one is what used to switch HF_HUB_OFFLINE on and leave the int8
-# download impossible ("cached snapshot ... is incomplete: 2 file(s) are missing").
+# for int8: reporting it as one would switch HF_HUB_OFFLINE on and make the int8 download
+# impossible ("cached snapshot ... is incomplete: 2 file(s) are missing").
 PARAKEET_FILES: dict[str | None, tuple[str, ...]] = {
-    None: ("encoder-model.onnx", "decoder_joint-model.onnx", "vocab.txt"),
+    None: ("encoder-model.onnx", "encoder-model.onnx.data", "decoder_joint-model.onnx", "vocab.txt"),
     "int8": ("encoder-model.int8.onnx", "decoder_joint-model.int8.onnx", "vocab.txt"),
 }
 # Download sizes, for the one-line message the user sees on a fresh machine.
@@ -171,11 +171,9 @@ def _hub_cache_dirs(models_dir: Path) -> list[Path]:
 def whisper_is_cached(cfg: dict[str, Any]) -> bool:
     """True when the configured Whisper model is really on disk.
 
-    "Really" is the whole point: the old check just looked for any .onnx file under models_dir,
-    which Parakeet satisfies, so HF_HUB_OFFLINE=1 was set and faster-whisper could never fetch
-    its own weights (0.3.0: the app died on startup the moment anyone chose the Whisper engine).
-    A snapshot folder alone is not enough either - an interrupted download leaves the JSON files
-    and a `<hash>.incomplete` blob behind - so the test is that `model.bin` inside the snapshot
+    A wrong "yes" sets HF_HUB_OFFLINE=1, and faster-whisper can then never fetch its weights. A
+    snapshot folder alone is not enough - an interrupted download leaves the JSON files and a
+    `<hash>.incomplete` blob behind - so the test is that `model.bin` inside the snapshot
     resolves to a real, non-empty file.
     """
     repo = whisper_model_repo(cfg)
@@ -210,7 +208,7 @@ def model_is_cached(cfg: dict[str, Any]) -> bool:
     Used to decide whether this run needs the network at all, so it has to be engine-aware:
     a cache full of Parakeet weights says nothing about Whisper, and vice versa. For Parakeet
     the check names the exact weight files for the configured precision; for Whisper it looks
-    for that model's own snapshot; for anything else it falls back to the old loose test (any
+    for that model's own snapshot; for anything else it falls back to a loose test (any
     .onnx under models_dir), so a partially downloaded cache still reports True and the hub
     fetches only what is missing.
     """
@@ -237,8 +235,8 @@ def _quiet_hub_logging() -> None:
 
     huggingface_hub talks to the Hub over httpx, and both log every single request at INFO -
     about 80 lines of URLs with long signed tokens - plus an "unauthenticated requests" notice
-    that means nothing here: LocalFlow only ever reads a public model. None of that is the
-    user's business, so it is turned down to WARNING. The download progress bar is untouched.
+    that means nothing here: LocalFlow only ever reads a public model. It is turned down to
+    WARNING. The download progress bar is untouched.
     """
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
@@ -256,10 +254,8 @@ def _quiet_hub_logging() -> None:
 def _setup_hf_cache(cfg: dict[str, Any]) -> None:
     """Point Hugging Face at .\\models and go offline *only once the model is actually there*.
 
-    The launchers used to export HF_HUB_OFFLINE=1 unconditionally, which meant the model could
-    only ever be fetched by the installer's smoke test - install with -SkipSmoke and the app
-    could never download it. Now the offline switch is set here, and only when there is
-    something to be offline with. Setting HF_HUB_OFFLINE yourself still wins.
+    Going offline any earlier would stop the app from downloading the model after an install
+    with -SkipSmoke. Setting HF_HUB_OFFLINE yourself still wins.
     """
     models_dir = resolve_path(cfg["asr"].get("models_dir", "models"))
     models_dir.mkdir(parents=True, exist_ok=True)

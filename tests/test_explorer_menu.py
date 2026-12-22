@@ -66,6 +66,14 @@ def test_moved_install_is_stale_and_repairable(scratch, monkeypatch):
     assert em.status() == "on"
 
 
+@windows_only
+def test_folder_typed_in_another_case_is_the_same_folder(scratch, monkeypatch):
+    em.enable()
+    other = em.command().swapcase()
+    monkeypatch.setattr(em, "command", lambda: other)
+    assert em.status() == "on"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="non-Windows behaviour")
 def test_elsewhere_it_is_simply_off():
     assert em.status() == "off"

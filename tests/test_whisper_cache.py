@@ -1,10 +1,7 @@
-"""Choosing the Whisper engine must not be fatal (0.3.0 BLOCKER).
+"""Choosing the Whisper engine must not be fatal.
 
-`model_is_cached()` only knew about Parakeet: for any other engine it answered "yes" as soon as
-any .onnx file existed under models_dir, which a Parakeet cache always satisfies.
-`_setup_hf_cache()` then set HF_HUB_OFFLINE=1, faster-whisper could never fetch its weights, and
-the app died during model load with LocalEntryNotFoundError / OfflineModeIsEnabled - which the
-user saw as "it closed and never came back".
+If a Parakeet cache counted as a Whisper one, `_setup_hf_cache()` would set HF_HUB_OFFLINE=1 and
+faster-whisper could never fetch its weights (LocalEntryNotFoundError / OfflineModeIsEnabled).
 
 These tests pin the engine-aware cache check, the repo the check looks for, and the download
 size in the one-line message the user gets.
@@ -46,7 +43,7 @@ def put_whisper(models_dir, repo=TURBO_REPO, *, weight_bytes=8 * 1024 * 1024, na
 def put_parakeet(models_dir):
     snap = models_dir / "hub" / "models--istupakov--parakeet-tdt-0.6b-v2-onnx" / "snapshots" / "abc"
     snap.mkdir(parents=True, exist_ok=True)
-    for n in ("encoder-model.onnx", "decoder_joint-model.onnx", "vocab.txt"):
+    for n in ("encoder-model.onnx", "encoder-model.onnx.data", "decoder_joint-model.onnx", "vocab.txt"):
         (snap / n).write_bytes(b"")
 
 
@@ -75,7 +72,7 @@ def test_a_parakeet_cache_is_not_a_whisper_cache(tmp_path):
     assert model_is_cached({"asr": {"engine": "parakeet", "models_dir": str(tmp_path),
                                     "parakeet_quantization": None}}) is True
     assert model_is_cached(cfg(tmp_path)) is False, \
-        "this is the blocker: Parakeet's files must not switch the hub offline for Whisper"
+        "Parakeet's files must not switch the hub offline for Whisper"
 
 
 def test_a_real_whisper_snapshot_is_cached(tmp_path):

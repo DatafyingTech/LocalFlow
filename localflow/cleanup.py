@@ -159,8 +159,7 @@ def spoken_punctuation(text: str) -> str:
     # it already ended lands as "Friday??". Collapse a run of terminal marks to the last one
     # the speaker actually asked for.
     # The ASR also often appends its own mark AFTER the spoken one ("Friday question mark?"
-    # -> "Friday? ?"), which used to come out as "Friday??" once tidy() closed the gap, so a
-    # run may have spaces in it.
+    # -> "Friday? ?"), so a run may have spaces in it.
     def _collapse(m: re.Match[str]) -> str:
         run = re.sub(r"\s+", "", m.group(0))
         return run if run == "..." else run[-1]  # keep a deliberate ellipsis

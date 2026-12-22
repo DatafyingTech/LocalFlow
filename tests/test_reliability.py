@@ -1,16 +1,13 @@
-"""Fast results between fallbacks (stress-test fixes, after 0.3.1).
+"""Fast results between fallbacks.
 
-Each test pins one thing the stress matrix broke on purpose:
-  - a HUNG Ollama (accepts the connection, never answers) cost 3.3-4.0 s on every dictation and
-    60 s per segment for a hands-free speech; now the reply must start within first_token_ms,
-    counted from the start of the cleanup step, and a stall opens a breaker so the next
-    dictation skips the model at no cost until a background probe sees it answer again
-  - ten phone requests at once were served in any order; now first come, first served
-  - a phone request queued behind a long speech waited past its own 30 s read timeout; now a
-    bounded wait and a quick 503 "busy"
-  - a phone that disconnects mid-request no longer leaves a traceback-only trail
-  - a two-minute hands-free speech ran Parakeet out of GPU memory and was lost; long clips are
-    now transcribed in pieces cut at pauses
+What these tests pin:
+  - a HUNG Ollama (accepts the connection, never answers): the reply must start within
+    first_token_ms, counted from the start of the cleanup step, and a stall opens a breaker so
+    the next dictation skips the model at no cost until a background probe sees it answer again
+  - simultaneous phone requests are served first come, first served
+  - a phone request queued behind a long speech gets a bounded wait and a quick 503 "busy"
+  - a phone that disconnects mid-request is logged without a bare traceback
+  - long clips are transcribed in pieces cut at pauses, so they cannot exhaust GPU memory
   - the phone's `last_insert` report (docs/API.md) is logged, stored, and watched for a run of
     clipboard fallbacks
 """
