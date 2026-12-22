@@ -568,9 +568,7 @@ class App:
     def _fail_load(self, reason: str, title: str = "LocalFlow: speech engine") -> None:
         """Record a failed load, tell the user, and stay alive in the error state.
 
-        Before 0.3.1 a failed load left the app running but silent: no reason anywhere the user
-        could see, `ready` stuck False, and --doctor knew nothing about it, so "it closed and
-        never came back" was a fair description of the experience.
+        The reason is shown as a notification and saved for --doctor.
         """
         self.load_error = reason
         try:
@@ -594,7 +592,7 @@ class App:
         """Load the speech engine and start everything that depends on it.
 
         Nothing in here may raise: this runs on the tray's setup thread, and an exception that
-        escapes takes the whole app down with no message (0.3.0, choosing the Whisper engine).
+        escapes takes the whole app down with no message.
         """
         try:
             self._load_models()
@@ -866,8 +864,7 @@ class App:
         res.raw = raw or ""
         res.timings["asr_ms"] = ms_asr
         if ms_asr > SLOW_ASR_MS:
-            # normal is 85-400 ms on a free GPU; the owner's log has spikes of 4,509 and 5,428 ms,
-            # which is something else (a game, a render, another model) holding the card
+            # usually a game, a render or another model holding the card
             log.warning("slow transcription (%.0f ms) — something else may be using the GPU", ms_asr)
         if not raw or not re.search(r"\w", raw):
             # silence / breath noise: the ASR returns nothing (or just punctuation) -> drop quietly
@@ -1279,11 +1276,9 @@ class App:
     def _finish_in_flight(self, timeout: float = 8.0) -> bool:
         """Let the dictation in progress finish before the process goes away.
 
-        Restarting while a phone request was being transcribed used to drop it on the floor: the
-        socket died, the phone got no text and nothing reached history. Now new phone requests
-        get a 503 ("restarting") at once, queued desktop utterances and the one in progress are
-        finished and delivered, and only then does the restart proceed. Bounded, so a wedged
-        pipeline cannot block a restart (that is what restart is for). Returns True if drained.
+        New phone requests get a 503 ("restarting") at once; queued desktop utterances and the
+        one in progress are finished and delivered before the restart proceeds. Bounded, so a
+        wedged pipeline cannot block a restart. Returns True if drained.
         """
         self.restarting = True
         deadline = time.monotonic() + timeout

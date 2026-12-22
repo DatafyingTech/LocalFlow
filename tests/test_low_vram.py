@@ -1,9 +1,8 @@
 """Low VRAM mode: the cache check has to know which weights it is looking for.
 
-`asr.parakeet_quantization: int8` used to be unusable on a fresh machine. `model_is_cached()`
-answered "yes" as soon as ANY .onnx file existed, `_setup_hf_cache()` then set
-HF_HUB_OFFLINE=1, and the int8 weights - different files in the same repo - could never be
-fetched ("cached snapshot ... is incomplete: 2 file(s) are missing"). These tests pin the
+The int8 and full-precision weights are different files in the same repo. If one counted as the
+other, `_setup_hf_cache()` would set HF_HUB_OFFLINE=1 and the missing files could never be fetched
+("cached snapshot ... is incomplete: 2 file(s) are missing"). These tests pin the
 per-quantization file list and the download-size message.
 """
 from __future__ import annotations
@@ -56,12 +55,18 @@ def test_required_files_differ_by_quantization(tmp_path):
     assert "decoder_joint-model.int8.onnx" in PARAKEET_FILES["int8"]
 
 
+def test_full_precision_needs_its_external_weights(tmp_path):
+    """encoder-model.onnx is only the graph; an interrupted download can leave it on its own."""
+    put(tmp_path, *(n for n in PARAKEET_FILES[None] if not n.endswith(".data")))
+    assert model_is_cached(cfg(tmp_path)) is False
+
+
 def test_whisper_does_not_use_the_parakeet_file_list(tmp_path):
     """The Whisper cache is checked by whisper_is_cached(), not by the .onnx file list."""
     assert required_model_files(cfg(tmp_path, engine="whisper")) == ()
     put(tmp_path, "whatever.onnx")
     assert model_is_cached(cfg(tmp_path, engine="whisper")) is False, \
-        "0.3.0 bug: a Parakeet cache answered 'yes' for Whisper, so the download was blocked"
+        "a Parakeet cache must not count as a Whisper one, or the download is blocked"
 
 
 def test_a_genuinely_unknown_engine_still_uses_the_loose_check(tmp_path):

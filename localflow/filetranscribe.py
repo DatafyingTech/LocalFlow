@@ -28,6 +28,9 @@ MIN_PIECE_S = 20.0
 # never cut shorter than this; it may run over MAX_PIECE_S by the same amount instead.
 MIN_TAIL_S = 1.0
 MIN_CLIP_S = 0.1
+# How much shorter than its declared length a recording may turn out before the user is warned.
+MISSING_S = 5.0
+MISSING_SHARE = 0.01
 # FFmpeg's names for the containers behind explorer_menu.EXTENSIONS. Playlist formats (hls, dash,
 # concat) are left out on purpose: they open other files, including \\server\share paths.
 CONTAINERS = "wav,mp3,mov,aac,flac,ogg,asf,aiff,matroska,avi,mpeg,mpegts"
@@ -40,6 +43,39 @@ class TranscribeError(RuntimeError):
 
 
 # ---------------------------------------------------------------- decoding
+def _open(path: Path):
+    import av
+
+    # Old MP3, WAV and AVI tags are often not UTF-8; that must not stop the audio from being read.
+    options = {"format_whitelist": CONTAINERS, "protocol_whitelist": "file"}
+    return av.open(str(path), options=options, metadata_errors="replace")
+
+
+def declared_seconds(path: Path) -> float | None:
+    """How long the file says its first audio track is, or None when it does not say."""
+    import av
+
+    try:
+        with _open(path) as container:
+            stream = container.streams.audio[0]
+            if stream.duration:
+                seconds = float(stream.duration * stream.time_base)
+            elif container.duration:
+                seconds = container.duration / av.time_base
+            else:
+                return None
+            # An MP3 or AAC file without a length header gets a guess from its size and first
+            # bitrate, which is far off for variable bitrates. A real length that no longer fits in
+            # the file is not a guess: the file was cut short.
+            if container.format.name in ("mp3", "aac"):
+                bit_rate = stream.codec_context.bit_rate or 0
+                if seconds * bit_rate / 8 <= path.stat().st_size * 1.01:
+                    return None
+            return seconds
+    except (av.FFmpegError, OSError):
+        return None
+
+
 def decode(path: Path) -> Iterator[np.ndarray]:
     """Yield the first audio track as float32 mono 16 kHz blocks.
 
@@ -48,8 +84,7 @@ def decode(path: Path) -> Iterator[np.ndarray]:
     """
     import av
 
-    options = {"format_whitelist": CONTAINERS, "protocol_whitelist": "file"}
-    with av.open(str(path), options=options) as container:
+    with _open(path) as container:
         if not container.streams.audio:
             raise TranscribeError("This file has no audio track.")
         stream = container.streams.audio[0]
@@ -122,14 +157,21 @@ def load_engine(cfg: dict[str, Any]):
         if asr.model_is_cached(int8):
             cfg = int8
     engine = asr.create_engine(cfg, cpu_only=True)
-    engine.load()
+    try:
+        engine.load()
+    except Exception as e:
+        if "LocalEntryNotFound" in type(e).__name__:
+            raise TranscribeError(
+                "The speech model could not be downloaded. Check your internet connection and try again."
+            ) from e
+        raise
     return engine
 
 
 def transcribe(path: Path, make_engine: Callable[[], Any], progress: Callable[[float], None]) -> tuple[str, str]:
     """Returns (text, warning). `progress` is called with the seconds of audio done so far.
 
-    If decoding breaks off part-way, the text so far is returned with a warning.
+    If decoding or the speech engine breaks off part-way, the text so far is returned with a warning.
     """
     import av
 
@@ -151,8 +193,17 @@ def transcribe(path: Path, make_engine: Callable[[], Any], progress: Callable[[f
         if not paragraphs:
             raise TranscribeError(f"Could not read the audio in this file ({e.strerror}).") from e
         warning = f"The file is damaged after about {clock(done / RATE)}; the transcript stops there."
+    except Exception as e:  # noqa: BLE001 - an hour of finished text is worth more than the traceback
+        if not paragraphs:
+            raise
+        warning = f"Transcription failed after about {clock(done / RATE)} and stops there ({type(e).__name__}: {e})."
     if not paragraphs:
         raise TranscribeError("No speech was found, so no transcript was written.")
+    if not warning:
+        declared = declared_seconds(path)
+        if declared and declared - done / RATE > max(MISSING_S, MISSING_SHARE * declared):
+            warning = (f"Only {clock(done / RATE)} of {clock(declared)} had readable audio. The file may be "
+                       "damaged or incomplete, so check the transcript.")
     return "\n\n".join(paragraphs) + "\n", warning
 
 
@@ -190,11 +241,12 @@ def clock(seconds: float) -> str:
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
-def _message_box(text: str, error: bool) -> None:
+MB_ICONERROR, MB_ICONWARNING, MB_ICONINFORMATION, MB_SETFOREGROUND = 0x10, 0x30, 0x40, 0x10000
+
+
+def _message_box(text: str, icon: int) -> None:
     import ctypes
 
-    MB_ICONERROR, MB_ICONINFORMATION, MB_SETFOREGROUND = 0x10, 0x40, 0x10000
-    icon = MB_ICONERROR if error else MB_ICONINFORMATION
     ctypes.windll.user32.MessageBoxW(None, text, "LocalFlow", icon | MB_SETFOREGROUND)
 
 
@@ -224,10 +276,14 @@ def run(file: str, config_path: str | None = None, dialog: bool = False) -> int:
         message = str(e) if isinstance(e, TranscribeError) else f"{type(e).__name__}: {e}"
         print(f"\n{message}", file=sys.stderr, flush=True)
         if dialog:
-            _message_box(message, error=True)
+            _message_box(message, MB_ICONERROR)
         return 1
-    message = f"Saved: {out}" + (f"\n\n{warning}" if warning else "")
+    message = f"Saved: {out}"
+    if out.parent != source.parent:
+        message += "\n\nThe recording's own folder could not be written to."
+    if warning:
+        message += f"\n\n{warning}"
     print(f"\n{message}", flush=True)
     if dialog:
-        _message_box(message, error=False)
+        _message_box(message, MB_ICONWARNING if warning else MB_ICONINFORMATION)
     return 0

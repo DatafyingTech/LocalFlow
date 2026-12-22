@@ -1,13 +1,8 @@
-"""A cold cleanup model must never make the user wait (0.3.1).
+"""A cold cleanup model must never make the user wait.
 
-From the owner's log, two ways the old policy wasted time and then threw the work away:
-  - `llm 10332 ms (medium, skipped)`, `8530`, `7216`, `6277` - the user waited out the timeout
-    and still got the rules-only text.
-  - `llm 18364 ms (high, used)` for the single word "Okay." - a cold model load, blocking.
-Measured on a free GPU with the model warm, the same calls take 251, 346 and 580 ms.
-
-So: ask Ollama whether the model is resident (a few ms, cached for a second or two), and when it
-is not, warm it in the background and use the rules-only text for this one.
+A cold load takes 7-19 s, against 150-600 ms for a call with the model warm. The policy: ask
+Ollama whether the model is resident (a few ms, cached for a second or two), and when it is not,
+warm it in the background and use the rules-only text for this one.
 """
 from __future__ import annotations
 

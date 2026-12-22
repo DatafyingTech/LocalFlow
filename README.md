@@ -312,23 +312,27 @@ The transcript is a plain `.txt` with the same name, next to the file. An existi
 overwritten; the new one becomes `name (2).txt`. If the folder cannot be written to, the transcript
 goes to `%LOCALAPPDATA%\LocalFlow\transcripts` and the message says so.
 
+If a recording is damaged or was only partly downloaded, you still get the readable part. For most
+formats, including MP4, MOV, MKV, WEBM, M4A, MP3 and FLAC, the message also tells you how much of it
+was readable. A WAV, AVI, OGG, AAC or MPEG file that was cut short usually gives no sign of it.
+
 | | |
 |---|---|
 | **Audio** | WAV, MP3, M4A, AAC, FLAC, OGG, OPUS, WMA, AIFF |
 | **Video** | MP4, M4V, MOV, MKV, AVI, WEBM, WMV, MPEG, MPG, MTS, M2TS, 3GP |
-| **Speed** | On a desktop CPU, 12.5 minutes of audio took about 55 seconds, or 35 with the int8 model |
+| **Speed** | With the default engine on a desktop CPU, 12.5 minutes of audio took about 55 seconds, or 35 with the int8 model |
 | **Needs** | Nothing extra. FFmpeg does not have to be installed |
 
 Good to know:
 
 - **It runs on the CPU**, so you can keep dictating, and a game keeps its video memory. LocalFlow
   itself does not have to be running.
-- **It uses the speech engine you chose**, so it is English-only by default; set `asr.engine: whisper` for other
-  languages.
-  Parakeet's faster int8 model is used if you have it (turning on **Low VRAM mode** once downloads
-  it); otherwise the full-precision one is.
-- **You get what was said, word for word.** No cleanup, summary, speaker names or timestamps. A
-  paragraph break every 20 to 30 seconds marks where the audio was cut for the speech model.
+- **It uses the speech engine you chose**, so it is English-only by default. For another language, set
+  `asr.engine: whisper` and `asr.language` in `config.yaml` ([how](#making-it-yours)).
+- **It can use the faster int8 model.** Turning on **Low VRAM mode** once downloads it, and files use
+  it from then on. It needs about 1.2 GB of free memory (RAM); the full-precision model needs about 3 GB.
+- **You get the raw transcript.** No cleanup, summary, speaker names or timestamps. A paragraph
+  break every 20 to 30 seconds marks where the audio was cut for the speech model.
 - **Only the first audio track** is transcribed.
 - **Nothing is uploaded**, and the transcript is not added to `history.jsonl`.
 
@@ -387,7 +391,8 @@ difference worth knowing: Whisper punctuates for you and drops what it thinks is
 spoken commands LocalFlow understands are eaten before they reach it — on the clips above it
 turned "…by Friday question mark" into "…by Friday?" and swallowed a leading "Um" and a spoken
 "comma". Parakeet transcribes what you actually said and lets the cleanup rules do that work.
-Pick Whisper when you dictate in a language Parakeet does not speak; otherwise stay on the
+Pick Whisper when you dictate in a language Parakeet does not speak, and set `asr.language` to
+its code (`es`, `de`, `fr`…) or to `null` to detect it: the default is `en`. Otherwise stay on the
 default. Changing the engine needs a restart (the menu says so), and the first start on a new
 engine downloads its model: about 1.5 GB for Whisper, about 2.5 GB for Parakeet.
 
@@ -494,7 +499,8 @@ There is nothing in Add/Remove Programs. In this order:
 else, and uninstall Ollama itself from Windows Settings. Python also stays installed; uninstall it
 from Windows Settings if you only added it for LocalFlow. Delete `%LOCALAPPDATA%\LocalFlow` if it
 exists; it holds recordings and transcripts that could not be saved anywhere else. Nothing else of
-LocalFlow's remains: no registry entries and no services.
+LocalFlow's remains except, if you used the right-click menu, a few empty registry keys that do
+nothing.
 
 ---
 

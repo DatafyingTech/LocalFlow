@@ -99,9 +99,52 @@ def test_damaged_middle_is_skipped(tmp_path):
     start = data.index(b"mdat") + 2000
     data[start : start + 4000] = b"\xff" * 4000
     path.write_bytes(data)
-    text, _warning, _engine, seen = run_fake(path)
+    text, warning, _engine, seen = run_fake(path)
     assert text.startswith("piece 1")
     assert seen[-1] > 5
+    assert warning == ""  # a fraction of a second is not worth a warning
+
+
+@pytest.mark.parametrize("name, codec", [("a.mp3", "libmp3lame"), ("a.mkv", "aac"), ("a.flac", "flac"), ("a.aiff", "pcm_s16be")])
+def test_a_file_cut_short_is_reported(tmp_path, name, codec):
+    path = make_media(tmp_path / name, 30.0, codec)
+    assert run_fake(path)[1] == ""
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+    text, warning, _engine, _seen = run_fake(path)
+    assert text.startswith("piece 1")
+    assert "of 0:30 had readable audio" in warning
+
+
+def test_a_guessed_mp3_length_raises_no_false_alarm(tmp_path):
+    av = pytest.importorskip("av")
+    path = tmp_path / "vbr.mp3"
+    rate, seconds = 44100, 30
+    audio = np.random.default_rng(0).standard_normal(rate * seconds).astype(np.float32) * 0.2
+    audio[rate * 5 :] = 0.001  # loud first, then quiet: the first bitrate overstates the size of the rest
+    with av.open(str(path), "w", options={"write_xing": "0"}) as out:
+        stream = out.add_stream("libmp3lame", rate=rate, layout="mono", options={"flags": "+qscale", "global_quality": "472"})
+        for i in range(0, audio.size, 1024):
+            frame = av.AudioFrame.from_ndarray(audio[None, i : i + 1024].copy(), format="fltp", layout="mono")
+            frame.sample_rate = rate
+            frame.pts = i
+            out.mux(stream.encode(frame))
+        out.mux(stream.encode(None))
+    assert ft.declared_seconds(path) is None
+    assert run_fake(path)[1] == ""
+
+
+def test_tags_that_are_not_utf8_do_not_matter(tmp_path):
+    path = make_media(tmp_path / "old.mp3", 2.0, "libmp3lame")
+    tag = b"TAG" + "Café".encode("cp1252").ljust(125, b"\0")
+    body = path.read_bytes()
+    if body[:3] == b"ID3":  # drop the ID3v2 header so the old-style tag is the only one
+        n = 0
+        for b in body[6:10]:
+            n = n << 7 | b
+        body = body[10 + n :]
+    path.write_bytes(body + tag)
+    assert run_fake(path)[0].startswith("piece 1")
 
 
 def test_break_after_some_text_keeps_the_text(tmp_path, monkeypatch):
@@ -116,6 +159,19 @@ def test_break_after_some_text_keeps_the_text(tmp_path, monkeypatch):
     _text, warning, engine, _seen = run_fake(tmp_path / "x.mp3")
     assert sum(engine.sizes) == 65 * ft.RATE
     assert "damaged after about 1:05" in warning
+
+
+def test_engine_failure_after_some_text_keeps_the_text(tmp_path, monkeypatch):
+    class Dies(FakeEngine):
+        def transcribe(self, audio):
+            if len(self.sizes) == 2:
+                raise MemoryError("out of memory")
+            return super().transcribe(audio)
+
+    monkeypatch.setattr(ft, "decode", lambda _p: (np.full(ft.RATE, 0.1, dtype=np.float32) for _ in range(95)))
+    text, warning = ft.transcribe(tmp_path / "x.mp3", Dies, lambda _s: None)
+    assert text == "piece 1\n\npiece 2\n"
+    assert "Transcription failed after about" in warning and "out of memory" in warning
 
 
 @pytest.mark.parametrize("name, codec", [
@@ -239,6 +295,18 @@ def test_run_end_to_end(tmp_path, monkeypatch, capfd):
     assert ft.run(str(source)) == 0
     assert source.with_suffix(".txt").read_text(encoding="utf-8") == "piece 1\n"
     assert Path.cwd() == ft.config.PROJECT_DIR
+
+
+def test_run_says_when_the_transcript_is_elsewhere(tmp_path, monkeypatch, capfd):
+    source = tmp_path / "talk.wav"
+    source.write_bytes(SAMPLE.read_bytes())
+    elsewhere = tmp_path / "fallback" / "talk.txt"
+    monkeypatch.setattr(ft.config, "load", lambda _p: {})
+    monkeypatch.setattr(ft, "transcribe", lambda *_a: ("hi\n", ""))
+    monkeypatch.setattr(ft, "save", lambda *_a: elsewhere)
+    monkeypatch.chdir(tmp_path)
+    assert ft.run(str(source)) == 0
+    assert "could not be written to" in capfd.readouterr().out
 
 
 @pytest.mark.parametrize("seconds, shown", [(0, "0:00"), (65, "1:05"), (3725, "1:02:05")])

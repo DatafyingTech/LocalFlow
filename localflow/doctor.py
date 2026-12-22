@@ -314,8 +314,8 @@ def _c_engine_cache(cfg: dict[str, Any]) -> tuple[str, str]:
 def _c_last_load() -> tuple[str, str]:
     """Did the speech engine load the last time LocalFlow started?
 
-    Since 0.3.1 a failed load no longer takes the app down, so the reason has to be readable
-    afterwards - the user runs --doctor precisely because dictation is not working.
+    A failed load does not take the app down, so the reason has to be readable afterwards - the
+    user runs --doctor precisely because dictation is not working.
     """
     from . import config as cfgmod
 

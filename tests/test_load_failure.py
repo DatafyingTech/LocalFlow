@@ -1,8 +1,6 @@
-"""A speech engine that cannot load must not take the app down (0.3.1 BLOCKER).
+"""A speech engine that cannot load must not take the app down.
 
-0.3.0: the owner picked the Whisper engine, pressed Restart LocalFlow, and "it closed and never
-came back" - no tray icon behaviour that said anything, no reason anywhere, and `--doctor` knew
-nothing about it afterwards. The app has to survive the failure: keep the icon and the dot in
+The app has to survive the failure: keep the icon and the dot in
 the error state, say what went wrong and what to do, answer /v1/health with ready:false plus a
 reason, and record the failure where --doctor can find it.
 """
