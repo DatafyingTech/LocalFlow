@@ -27,6 +27,7 @@ class Engine:
     def ready(self): return True
     def dictation_waiting(self): return False
     def dictating(self): return False
+    def key_held(self): return False
     def partial(self, seg_id, audio): return self._text(audio)
 
     def final(self, seg_id, audio):

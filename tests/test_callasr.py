@@ -17,12 +17,14 @@ class FakeEngine:
     own_thread = False
 
     def __init__(self):
+        self.held = False
         self.calls, self.is_ready, self.waiting, self.recording, self.fail = [], True, False, False, 0
 
     def prepare(self): pass
     def ready(self): return self.is_ready
     def dictation_waiting(self): return self.waiting
     def dictating(self): return self.recording
+    def key_held(self): return self.held
 
     def partial(self, seg_id, audio):
         self.calls.append(("partial", seg_id))
@@ -87,6 +89,19 @@ def test_a_waiting_dictation_goes_first(decoder):
     assert not decoder._step() and decoder.engine.calls == []
     decoder.engine.waiting = False
     assert decoder._step()
+
+
+def test_a_segment_waits_for_the_dictation_key_but_not_for_ever(decoder, monkeypatch):
+    monkeypatch.setattr(callasr, "KEY_WAIT_S", 8.0)
+    decoder.put(decoder.call, seg("a"))
+    decoder._clock.now += 5
+    decoder.put(decoder.call, seg("b"))
+    decoder.engine.held = True
+    assert not decoder._step()
+    decoder._clock.now += 4  # "a" has waited 9 s, "b" 4 s
+    assert decoder._step() and not decoder._step()
+    decoder.engine.held = False
+    assert decoder._step() and [d[0] for d in decoder.call.done] == ["a", "b"]
 
 
 def test_segments_wait_until_the_engine_is_loaded(decoder):

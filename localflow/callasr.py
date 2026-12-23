@@ -24,6 +24,7 @@ LIVE_SHARE = 3  # live text rests this many times as long as it took, so it uses
 LIVE_PEAK = 0.5  # quiet speech is raised to this for the streaming model, which misses words otherwise
 ENGINE_RETRY_S = 60.0
 MAX_TRIES = 3  # a segment that fails this often is skipped, so that the rest is not held up
+KEY_WAIT_S = 10.0  # a finished segment waits this long for the dictation key to be released
 MAX_WAITING_S = 30 * 60.0  # undecoded audio kept per side (about 58 MB)
 
 
@@ -34,6 +35,7 @@ class CallEngine(Protocol):
     def ready(self) -> bool: ...
     def dictation_waiting(self) -> bool: ...
     def dictating(self) -> bool: ...
+    def key_held(self) -> bool: ...  # a dictation will need the engine in a moment
     def partial(self, seg_id: str, audio: np.ndarray) -> str: ...  # the whole segment so far; it only grows
     def final(self, seg_id: str, audio: np.ndarray) -> str: ...
 
@@ -57,6 +59,9 @@ class SharedEngine:
 
     def dictating(self) -> bool:
         return self._app.state in ("listening", "handsfree")
+
+    def key_held(self) -> bool:
+        return self._app.state == "listening"
 
     def partial(self, seg_id: str, audio: np.ndarray) -> str:
         return self._app._transcribe(audio)
@@ -139,7 +144,7 @@ class Decoder:
         self._interval = live_interval_s
         self._clock = clock
         self._cond = threading.Condition()
-        self._queue: collections.deque[tuple[Any, Segment]] = collections.deque()
+        self._queue: collections.deque[tuple[Any, Segment, float]] = collections.deque()  # with the time it came
         self._live: Any = None  # the call being recorded
         self._thread: threading.Thread | None = None
         self._live_thread: threading.Thread | None = None
@@ -168,9 +173,9 @@ class Decoder:
     def put(self, call: Any, segment: Segment) -> None:
         """Queue a finished segment. When too much is waiting, the oldest is given up."""
         with self._cond:
-            self._queue.append((call, segment))
+            self._queue.append((call, segment, self._clock()))
             same = [j for j in self._queue if j[0] is call and j[1].kind == segment.kind]
-            waiting = sum(s.audio.size for _, s in same)
+            waiting = sum(s.audio.size for _, s, _ in same)
             while waiting > MAX_WAITING_S * RATE and len(same) > 1:
                 oldest = same.pop(0)
                 self._queue.remove(oldest)
@@ -181,7 +186,7 @@ class Decoder:
     def oldest_waiting(self, call: Any) -> float | None:
         """End time of the oldest segment of this call that is not decoded yet."""
         with self._cond:
-            return next((s.t1 for c, s in self._queue if c is call), None)
+            return next((s.t1 for c, s, _ in self._queue if c is call), None)
 
     def abandon(self, call: Any) -> float:
         """Forget what this call still has waiting. Returns its length in seconds."""
@@ -189,7 +194,7 @@ class Decoder:
             mine = [j for j in self._queue if j[0] is call]
             for job in mine:
                 self._queue.remove(job)
-            return sum(s.audio.size for _, s in mine) / RATE
+            return sum(s.audio.size for _, s, _ in mine) / RATE
 
     # -------------------------------------------------------------- decode thread
     def _loop(self) -> None:
@@ -210,8 +215,10 @@ class Decoder:
         if not self.engine.ready() or self.engine.dictation_waiting():
             return False
         with self._cond:
-            waiting = bool(self._queue)
-        if waiting:
+            came = self._queue[0][2] if self._queue else None
+        if came is not None:
+            if self.engine.key_held() and self._clock() - came < KEY_WAIT_S:
+                return False
             return self._clock() >= self._retry_at and self._final()
         if self.engine.own_thread or self.engine.dictating():
             return False
@@ -219,7 +226,7 @@ class Decoder:
 
     def _final(self) -> bool:
         with self._cond:
-            call, seg = self._queue.popleft()
+            job = call, seg, _ = self._queue.popleft()
         t = self._clock()
         try:
             text = self.engine.final(seg.id, seg.audio.astype(np.float32) / 32767)
@@ -232,7 +239,7 @@ class Decoder:
                 call.give_up(seg, "speech recognition failed")
                 return True
             with self._cond:
-                self._queue.appendleft((call, seg))
+                self._queue.appendleft(job)
             self._retry_at = self._clock() + ENGINE_RETRY_S
             return False
         self._failures = 0
