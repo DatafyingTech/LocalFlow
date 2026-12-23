@@ -69,10 +69,29 @@ class NetworkErrorTest {
     }
 
     @Test
-    fun `only timeouts keep the audio for a retry`() {
-        val timeout = ApiClient.ApiException(ApiClient.Kind.TIMEOUT, "busy")
-        val refused = ApiClient.ApiException(ApiClient.Kind.REFUSED, ApiClient.MSG_REFUSED)
-        assertEquals(true, timeout.retryable)
-        assertEquals(false, refused.retryable)
+    fun `the audio is kept whenever sending it again may work`() {
+        val lost = ApiClient.Kind.entries.filterNot { ApiClient.ApiException(it, "x").retryable }
+        assertEquals(listOf(ApiClient.Kind.SERVER, ApiClient.Kind.BAD_URL), lost)
+    }
+
+    @Test
+    fun `a 503 says which of its reasons it is`() {
+        val busy = "busy: the PC is still working on another dictation (waited 15 s); keep the audio and retry"
+        assertEquals("PC busy, tap to retry", ApiClient.messageForUnavailable(busy))
+        assertEquals("PC is warming up / paused", ApiClient.messageForUnavailable("models not loaded yet"))
+        assertEquals("PC is warming up / paused", ApiClient.messageForUnavailable(""))
+        assertEquals(ApiClient.MSG_PAUSED, ApiClient.messageForUnavailable("engine paused (Resume from the tray)"))
+        val restarting = "LocalFlow is restarting; try again in a few seconds"
+        assertEquals(restarting, ApiClient.messageForUnavailable(restarting))
+    }
+
+    @Test
+    fun `the answer to warm tells what the dot shows at rest`() {
+        assertEquals(ApiClient.PcState.READY, ApiClient.pcState(200, ""))
+        assertEquals(ApiClient.PcState.LOADING, ApiClient.pcState(503, "PC is not ready yet"))
+        assertEquals(ApiClient.PcState.PAUSED, ApiClient.pcState(503, "PC is paused (Pause (free GPU) in the tray menu)"))
+        assertEquals(null, ApiClient.pcState(503, "CUDA DLL missing"))
+        assertEquals(null, ApiClient.pcState(401, "missing or wrong token"))
+        assertEquals(null, ApiClient.pcState(404, "not found"))
     }
 }

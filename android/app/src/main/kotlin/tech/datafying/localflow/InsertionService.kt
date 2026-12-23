@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -72,11 +73,11 @@ class InsertionService : AccessibilityService() {
 
         /** True when the user has switched the service on in Settings > Accessibility. */
         fun isEnabled(context: Context): Boolean {
-            val id = "${context.packageName}/${InsertionService::class.java.name}"
+            val me = ComponentName(context, InsertionService::class.java)
             val enabled = SysSettings.Secure.getString(
                 context.contentResolver, SysSettings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
             ) ?: return false
-            return enabled.split(':').any { it.equals(id, ignoreCase = true) }
+            return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
         }
 
         /** Adds one line to Recent insertions on the setup screen. */

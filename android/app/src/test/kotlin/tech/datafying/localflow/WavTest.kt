@@ -41,6 +41,18 @@ class WavTest {
     }
 
     @Test
+    fun aGrowingBufferIsTheSameFile() {
+        val pcm = ByteArray(700_000) { (it % 251).toByte() }
+        val out = WavBuffer()
+        for (from in pcm.indices step 640) out.write(pcm, from, minOf(640, pcm.size - from))
+        assertEquals(pcm.size, out.pcmSize)
+        assertEquals(pcm.size / 32_000f, out.seconds, 1e-3f)
+        out.close()
+        out.write(pcm, 0, 640)                                 // too late, must not end up in the file
+        assertArrayEquals(Wav.build(pcm), out.bytes.copyOf(out.size()))
+    }
+
+    @Test
     fun durationMatchesSampleMath() {
         assertEquals(1f, Wav.durationSeconds(32_000), 1e-6f)
         assertEquals(0.25f, Wav.durationSeconds(8_000), 1e-6f)

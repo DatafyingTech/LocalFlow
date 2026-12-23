@@ -1,233 +1,313 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:layout_height="match_parent">
 
-    <LinearLayout
+    <ScrollView
+        android:id="@+id/scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:fillViewport="true">
 
         <LinearLayout
-            android:id="@+id/connectionCard"
+            android:id="@+id/content"
+            android:focusableInTouchMode="true"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="8dp">
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="24dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/section_pc"
-            android:textStyle="bold"
-            android:textSize="18sp" />
+            <!-- How things are, and the one switch that matters -->
+            <tech.datafying.localflow.DotView
+                android:id="@+id/statusDot"
+                android:layout_width="124dp"
+                android:layout_height="124dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="20dp"
+                android:importantForAccessibility="no" />
 
-        <EditText
-            android:id="@+id/serverUrl"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/hint_url"
-            android:inputType="textUri"
-            android:importantForAutofill="no"
-            android:singleLine="true" />
-
-        <TextView
-            android:id="@+id/urlHint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="6dp"
-            android:textSize="13sp"
-            android:text="@string/url_blank_hint" />
-
-        <EditText
-            android:id="@+id/token"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/hint_token"
-            android:inputType="textVisiblePassword|textNoSuggestions"
-            android:importantForAutofill="no"
-            android:singleLine="true" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/pasteSetup"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/btn_paste_setup" />
-
-            <Button
-                android:id="@+id/testConnection"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/btn_test" />
-        </LinearLayout>
-
-        <Button
-            android:id="@+id/diagnose"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/btn_diagnose" />
-
-        <TextView
-            android:id="@+id/connectionStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp"
-            android:text="@string/status_not_tested" />
-
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/section_permissions"
-            android:textStyle="bold"
-            android:textSize="18sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="6dp"
-            android:text="@string/permissions_help" />
-
-        <LinearLayout style="@style/PermRow">
-            <TextView android:id="@+id/permMicText" style="@style/PermText" />
-            <Button android:id="@+id/permMicBtn" style="@style/PermBtn" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/PermRow">
-            <TextView android:id="@+id/permOverlayText" style="@style/PermText" />
-            <Button android:id="@+id/permOverlayBtn" style="@style/PermBtn" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/PermRow">
-            <TextView android:id="@+id/permAccessText" style="@style/PermText" />
-            <Button android:id="@+id/permAccessBtn" style="@style/PermBtn" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/PermRow">
-            <TextView android:id="@+id/permNotifText" style="@style/PermText" />
-            <Button android:id="@+id/permNotifBtn" style="@style/PermBtn" />
-        </LinearLayout>
-
-        <LinearLayout style="@style/PermRow">
-            <TextView android:id="@+id/permBatteryText" style="@style/PermText" />
-            <Button android:id="@+id/permBatteryBtn" style="@style/PermBtn" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="16dp"
-            android:text="@string/section_dot"
-            android:textStyle="bold"
-            android:textSize="18sp" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/showDot"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingVertical="10dp"
-            android:text="@string/switch_show_dot" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/showOnlyWhenTyping"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingVertical="10dp"
-            android:text="@string/switch_show_only_when_typing" />
-
-        <TextView
-            android:id="@+id/showOnlyNote"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="6dp"
-            android:textSize="13sp"
-            android:visibility="gone"
-            android:text="@string/show_only_needs_service" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/pressEnter"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingVertical="10dp"
-            android:text="@string/switch_press_enter" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/haptics"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingVertical="10dp"
-            android:text="@string/switch_haptics" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/sounds"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingVertical="10dp"
-            android:text="@string/switch_sounds" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="16dp"
-            android:text="@string/section_typing"
-            android:textStyle="bold"
-            android:textSize="18sp" />
-
-        <Button
-            android:id="@+id/testTyping"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/btn_test_typing" />
-
-        <TextView
-            android:id="@+id/testTypingText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="6dp"
-            android:visibility="gone"
-            android:text="@string/test_typing_text" />
-
-        <LinearLayout style="@style/PermRow">
             <TextView
-                style="@style/PermText"
-                android:text="@string/recent_insertions_title"
-                android:textStyle="bold" />
-            <Button android:id="@+id/clearInsertions" style="@style/PermBtn" android:text="@string/btn_clear" />
+                android:id="@+id/statusTitle"
+                style="@style/Line"
+                android:accessibilityLiveRegion="polite"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_horizontal"
+                android:textSize="26sp" />
+
+            <TextView
+                android:id="@+id/statusDetail"
+                style="@style/Line.Soft"
+                android:layout_marginBottom="20dp"
+                android:breakStrategy="balanced"
+                android:gravity="center_horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="4dp"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                style="@style/Card"
+                android:paddingVertical="8dp">
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/showDot"
+                    style="@style/Choice"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/switch_show_dot"
+                    android:textSize="18sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/connectionCard"
+                style="@style/Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView style="@style/Line.Heading" android:text="@string/section_pc" />
+
+                        <TextView
+                            android:id="@+id/connectionStatus"
+                            style="@style/Line.Soft"
+                            android:paddingTop="4dp"
+                            android:text="@string/status_not_tested" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/connectionToggle"
+                        style="@style/Press.Quiet"
+                        android:layout_marginEnd="-16dp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/connectionBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/urlHint"
+                        style="@style/Line.Soft"
+                        android:paddingTop="12dp"
+                        android:text="@string/url_blank_hint"
+                        android:textColor="@color/text" />
+
+                    <TextView style="@style/Line.Label" android:labelFor="@id/serverUrl" android:text="@string/label_url" />
+
+                    <EditText
+                        android:id="@+id/serverUrl"
+                        style="@style/Field"
+                        android:hint="@string/hint_url"
+                        android:inputType="textUri" />
+
+                    <TextView style="@style/Line.Label" android:labelFor="@id/token" android:text="@string/label_token" />
+
+                    <EditText
+                        android:id="@+id/token"
+                        style="@style/Field"
+                        android:hint="@string/hint_token"
+                        android:inputType="textVisiblePassword|textNoSuggestions" />
+
+                    <Button
+                        android:id="@+id/pasteSetup"
+                        style="@style/Press.Filled"
+                        android:layout_marginTop="20dp"
+                        android:text="@string/btn_paste_setup" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:baselineAligned="false">
+
+                        <Button
+                            android:id="@+id/testConnection"
+                            style="@style/Press.Tonal"
+                            android:layout_width="0dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/btn_test" />
+
+                        <Button
+                            android:id="@+id/diagnose"
+                            style="@style/Press.Tonal"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:text="@string/btn_diagnose" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout style="@style/Card">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView style="@style/Line.Heading" android:text="@string/section_permissions" />
+
+                        <TextView
+                            android:id="@+id/permissionsSummary"
+                            style="@style/Line.Soft"
+                            android:paddingTop="4dp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/permissionsToggle"
+                        style="@style/Press.Quiet"
+                        android:layout_marginEnd="-16dp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/permissionRows"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingTop="8dp">
+
+                <include android:id="@+id/permMic" layout="@layout/row_permission" />
+
+                <include android:id="@+id/permOverlay" layout="@layout/row_permission" />
+
+                <include android:id="@+id/permAccess" layout="@layout/row_permission" />
+
+                <include android:id="@+id/permNotif" layout="@layout/row_permission" />
+
+                <include android:id="@+id/permBattery" layout="@layout/row_permission" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout style="@style/Card">
+
+                <TextView style="@style/Line.Heading" android:layout_marginBottom="4dp" android:text="@string/section_dot" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/showOnlyWhenTyping"
+                style="@style/Choice"
+                android:text="@string/switch_show_only_when_typing" />
+
+                <TextView
+                    android:id="@+id/showOnlyNote"
+                    style="@style/Line.Soft"
+                    android:paddingBottom="8dp"
+                    android:text="@string/show_only_needs_service"
+                    android:visibility="gone" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/pressEnter"
+                style="@style/Choice"
+                android:text="@string/switch_press_enter" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/haptics"
+                style="@style/Choice"
+                android:text="@string/switch_haptics" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/sounds"
+                style="@style/Choice"
+                android:text="@string/switch_sounds" />
+
+            </LinearLayout>
+
+            <LinearLayout style="@style/Card">
+
+                <TextView style="@style/Line.Heading" android:text="@string/section_typing" />
+
+                <TextView
+                    android:id="@+id/testTypingText"
+                    style="@style/Line.Soft"
+                    android:paddingTop="8dp"
+                    android:text="@string/test_typing_text"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/testTyping"
+                    style="@style/Press.Tonal"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/btn_test_typing" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        style="@style/Line"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:text="@string/recent_insertions_title" />
+
+                    <Button
+                        android:id="@+id/clearInsertions"
+                        style="@style/Press.Quiet"
+                        android:layout_marginEnd="-16dp"
+                        android:text="@string/btn_clear" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/recentEmpty"
+                    style="@style/Line.Soft"
+                    android:text="@string/recent_insertions_empty" />
+
+                <LinearLayout
+                    android:id="@+id/recentInsertions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Card">
+
+                <TextView style="@style/Line.Heading" android:text="@string/section_how" />
+
+                <TextView
+                    style="@style/Line.Soft"
+                    android:paddingTop="8dp"
+                    android:text="@string/how_to" />
+
+                <LinearLayout
+                    android:id="@+id/legend"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingTop="12dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/versionText"
+                style="@style/Line.Soft"
+                android:gravity="center_horizontal"
+                android:paddingTop="8dp"
+                android:textSize="13sp" />
         </LinearLayout>
+    </ScrollView>
 
-        <TextView
-            android:id="@+id/recentInsertions"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:textSize="12sp"
-            android:textIsSelectable="true"
-            android:text="@string/recent_insertions_empty" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="16dp"
-            android:textSize="13sp"
-            android:text="@string/how_to" />
-
-        <TextView
-            android:id="@+id/versionText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="16dp"
-            android:textSize="12sp"
-            android:alpha="0.6" />
-    </LinearLayout>
-</ScrollView>
+    <!-- keeps what scrolls under the status bar from mixing with it -->
+    <View
+        android:id="@+id/statusBarScrim"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:background="@color/page_scrim" />
+</FrameLayout>

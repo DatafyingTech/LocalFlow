@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.LocalFlow" parent="Theme.AppCompat.DayNight">
-        <item name="colorPrimary">@color/dot_bg</item>
-        <item name="colorPrimaryDark">@color/icon_bg</item>
-        <item name="colorAccent">@color/dot_processing</item>
+    <style name="Theme.LocalFlow" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/face_bottom</item>
+        <item name="colorPrimaryDark">@color/face_bottom</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/text_soft</item>
+        <item name="android:textColorHint">@color/text_soft</item>
+        <item name="android:colorForeground">@color/text</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 </resources>
