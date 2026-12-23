@@ -441,3 +441,37 @@ def test_503_carries_the_restarting_reason(server):
         assert code == 503 and "restarting" in body["error"]
     finally:
         s.stop()
+
+
+# ---------------------------------------------------------------- when the model is asked, and where lines break
+def test_text_that_is_already_clean_is_not_sent_to_the_model():
+    spy = _LLMSpy(open_=False)
+    app = _bare_app(spy, "The plumber comes tomorrow, so please leave the door open.")
+    res = app.run_pipeline(np.ones(16000, np.float32) * 0.1)
+    assert spy.calls == 0 and res.llm_used is False
+    assert res.text == "The plumber comes tomorrow, so please leave the door open."
+
+
+def test_lists_look_the_same_with_and_without_the_model():
+    said = "I need to get milk, eggs, and bread."
+    for open_ in (True, False):
+        app = _bare_app(_LLMSpy(open_=open_), said)
+        assert app.run_pipeline(np.ones(16000, np.float32) * 0.1).text == "I need to get:\n- Milk\n- Eggs\n- Bread"
+
+
+@pytest.mark.parametrize("method, process, breaks", [
+    ("paste", "notepad.exe", True), ("paste", "WindowsTerminal.exe", False), ("scancode", "game.exe", False), ("type", "notepad.exe", False),
+])
+def test_no_line_breaks_for_terminals_and_typed_text(monkeypatch, tmp_path, method, process, breaks):
+    app = _bare_app(_LLMSpy(open_=True), "I need to get milk, eggs, and bread.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent = []
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: method)
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(process=process))
+    monkeypatch.setattr(lf.inject, "inject", lambda text, **k: sent.append(text) or True)
+    app.handsfree = False
+    app.recorder.recording = False
+    app._process(np.ones(16000, np.float32) * 0.1)
+    assert ("\n" in sent[0]) is breaks

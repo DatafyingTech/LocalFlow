@@ -37,7 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from localflow import cleanup, inject, llm, ui  # noqa: E402
+from localflow import cleanup, guard, inject, llm, ui  # noqa: E402
 from localflow import config as cfgmod  # noqa: E402
 from localflow.asr import create_engine  # noqa: E402
 from tests.smoke_asr import make_tts_wav, read_wav  # noqa: E402
@@ -345,22 +345,18 @@ def worker(stage, dot, dot_hwnd, engine, ollama, cfg, args, done):
             ms_asr = (time.perf_counter() - t) * 1000
 
             t = time.perf_counter()
-            res = cleanup.clean(raw, ccfg, defer_lists=use_llm_cfg, defer_backtrack=use_llm_cfg)
+            res = cleanup.clean(raw, ccfg, arrange=False)
             ms_rules = (time.perf_counter() - t) * 1000
             text, ms_llm, used = res.text, 0.0, False
-            if text and use_llm_cfg and not res.snippet_fired:
+            if use_llm_cfg and not res.snippet_fired and guard.needs_model(text, ccfg.get("backtrack_strong") or []):
                 out = ollama.cleanup(text, level)
                 ms_llm, used = out.ms, out.used
                 if used:
                     text = cleanup.post_llm(out.text, ccfg)
                 else:
                     print(f"  LLM not used: {out.reason}")
-            if use_llm_cfg and not used and text:
-                t2 = time.perf_counter()
-                text, _ = cleanup.apply_backtrack(text, ccfg)
-                ms_rules += (time.perf_counter() - t2) * 1000
-            if use_llm_cfg and text and not res.snippet_fired and ccfg.get("auto_lists", True):
-                text, _ = cleanup.auto_list(text, ccfg.get("list_leadins"))
+            if text and not res.snippet_fired:
+                text, _ = cleanup.finish(text, ccfg)
             total = ms_asr + ms_rules + ms_llm
 
             print(f"\nscene {i + 1}")

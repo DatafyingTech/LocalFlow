@@ -103,6 +103,7 @@ DEFAULTS: dict[str, Any] = {
         "enabled": "auto",
         "host": "http://127.0.0.1:11434",
         "model": "gemma3:4b",  # benchmarked: 265-660 ms medium on 10-40 words; qwen3 reasons inline
+        "prompt_style": "examples",  # examples | instruction | bare: how `model` wants to be asked (prompts.py)
         "polish_model": "gemma3:4b",  # same model: two resident models spill out of VRAM with Parakeet
         # Skip the cleanup call outright when Ollama says the model is not in VRAM, start a
         # background warm, and let the NEXT dictation have it. Cold, one call costs 7-19 s;
@@ -116,7 +117,7 @@ DEFAULTS: dict[str, Any] = {
         "timeout_max_ms": 20000,  # ... up to this cap
         "polish_timeout_ms": 20000,
         "handsfree_timeout_ms": 60000,  # a long speech gets a long timeout; correctness over speed
-        "num_ctx": 4096,  # model context; the largest request the app can send is ~1,875 tokens
+        "num_ctx": 4096,  # model context; the largest request the app can send is ~2,250 tokens
         "segment_words": 400,  # long texts are cleaned in sentence-aligned segments of about this size
         # start Ollama ourselves when a probe finds it down and its own startup entry did not fire
         # (local hosts only; at most 3 attempts per session, 5 minutes apart)

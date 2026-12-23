@@ -1,0 +1,283 @@
+"""Spoken punctuation and symbols: "comma", "question mark", "new paragraph", "at sign", ...
+
+Most of these are also ordinary words ("the dash on my car", "the loan period", "a new line of
+products"), so each one is judged by the words around it. In doubt it stays a word.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .words import DETERMINERS, LOOSE_DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, VERBS, is_abbreviation, is_number, plain
+
+# (phrase, symbol, mode). The mode is the spacing around the symbol:
+#   punct   attach to previous word, space after      ("hello comma world" -> "hello, world")
+#   newline replace with line break(s)
+#   prev    attach to previous word                    ("fifty percent sign" -> "fifty%")
+#   next    attach to next word                        ("hashtag win" -> "#win")
+#   join    no spaces either side                      ("and slash or" -> "and/or")
+#   spaced  spaces both sides                          ("a dash b" -> "a - b")
+SPOKEN_PUNCT: list[tuple[str, str, str]] = [
+    ("start a new paragraph", "\n\n", "newline"),
+    ("new paragraph", "\n\n", "newline"),
+    ("next paragraph", "\n\n", "newline"),
+    ("new line", "\n", "newline"),
+    ("next line", "\n", "newline"),
+    ("line break", "\n", "newline"),
+    ("question mark", "?", "punct"),
+    ("exclamation point", "!", "punct"),
+    ("exclamation mark", "!", "punct"),
+    ("full stop", ".", "punct"),
+    ("period", ".", "punct"),
+    ("comma", ",", "punct"),
+    ("semicolon", ";", "punct"),
+    ("semi colon", ";", "punct"),
+    ("colon", ":", "punct"),
+    ("ellipsis", "...", "punct"),
+    ("dot dot dot", "...", "punct"),
+    ("em dash", "\u2014", "spaced"),
+    ("en dash", "\u2013", "spaced"),
+    ("hyphen", "-", "join"),
+    ("dash", "-", "spaced"),
+    ("open quote", '"', "next"),
+    ("close quote", '"', "prev"),
+    ("end quote", '"', "prev"),
+    ("open paren", "(", "next"),
+    ("open parenthesis", "(", "next"),
+    ("close paren", ")", "prev"),
+    ("close parenthesis", ")", "prev"),
+    ("open bracket", "[", "next"),
+    ("close bracket", "]", "prev"),
+    ("ampersand", "&", "spaced"),
+    ("percent sign", "%", "prev"),
+    ("at sign", "@", "join"),
+    ("at symbol", "@", "join"),
+    ("hashtag", "#", "next"),
+    ("hash sign", "#", "next"),
+    ("pound sign", "#", "next"),
+    ("dollar sign", "$", "next"),
+    ("asterisk", "*", "spaced"),
+    ("plus sign", "+", "spaced"),
+    ("equals sign", "=", "spaced"),
+    ("forward slash", "/", "join"),
+    ("slash", "/", "join"),
+    ("backslash", "\\", "join"),
+    ("underscore", "_", "join"),
+    ("trademark", "\u2122", "prev"),
+]
+_BY_PHRASE = {p: (s, m) for p, s, m in SPOKEN_PUNCT}
+_ALL = re.compile(
+    r"(?<![\w'’-])(?:" + "|".join(r"[\s,]+".join(p.split()) for p, _, _ in sorted(SPOKEN_PUNCT, key=lambda x: -len(x[0])))
+    + r")(?![\w'’-])", re.IGNORECASE)
+
+_ABOUT_THE_WORD = {"word", "words", "say", "says", "saying", "letter", "symbol", "character", "insert", "missing", "extra",
+                   "oxford", "serial", "inverted", "trailing", "leading", "double", "optional", "without"}
+_THING_AFTER = {"key", "keys", "button", "symbol", "symbols", "character", "characters", "separator", "separators", "escapes"}
+_ADJECTIVES = {"long", "short", "brief", "same", "entire", "whole", "certain", "specific", "given", "initial", "early", "late",
+               "longer", "shorter", "difficult", "busy", "quiet", "dry", "first", "second", "third", "last", "next", "previous",
+               "other", "final", "only", "single", "limited", "extended", "new", "old", "little", "small", "big", "red", "thin"}
+_PERIOD_OF = {"trial", "grace", "notice", "waiting", "pay", "rental", "billing", "probation", "probationary", "transition",
+              "holiday", "loan", "cooling", "cooldown", "payback", "warranty", "growth", "reporting", "incubation", "blackout",
+              "vesting", "retention", "contract", "enrollment", "refund", "return", "booking", "accounting", "time", "class",
+              "lunch", "adjustment", "evaluation", "observation", "recovery", "repayment", "contribution", "menstrual"}
+_UNITS = {"second", "minute", "hour", "day", "week", "month", "quarter", "year"}
+_PERIOD_NEXT = {"of", "between", "from", "during", "when", "where", "is", "was", "has", "had", "ended", "ends", "end", "starts",
+                "started", "begins", "began", "covers", "runs", "lasts", "lasted", "piece", "pieces", "drama", "costume", "pain",
+                "pains", "cramps", "tracker", "will", "expires", "expired", "or"}
+_WORD_USES: dict[str, tuple[set[str], set[str]]] = {  # phrase: (words before, words after) that make it an ordinary word
+    "comma": (set(), {"separated", "delimited", "splice", "splices"}),
+    "colon": ({"transverse", "sigmoid", "ascending", "descending", "irritable"},
+              {"cancer", "cleanse", "surgery", "polyp", "polyps", "infection", "screening", "health", "issues", "problems"}),
+    "dash": ({"to", "meter", "yard", "mad", "quick", "let's"} | MODALS | PRONOUNS,
+             {"of", "cam", "cams", "board", "boards", "light", "lights", "out", "off", "through", "across"}),
+    "hyphen": (set(), {"between", "in"}),
+    "slash": ({"to"} | MODALS | PRONOUNS, {"the", "prices", "price", "costs", "our", "their", "his", "her", "its", "marks",
+                                           "budgets", "commands", "command", "spending"}),
+    "underscore": ({"to"} | MODALS | PRONOUNS, {"the", "how", "that", "why", "our", "this", "these", "its", "their", "his",
+                                                "her", "my", "as"}),
+    "trademark": (set(), {"law", "laws", "infringement", "office", "application", "registration", "attorney", "dispute", "claim",
+                          "filing", "search", "lawyer", "and", "is", "was", "for", "in", "on"}),
+    "ellipsis": (set(), {"is", "in"}),
+}
+_LINE_NEXT = {"of", "item", "items", "manager", "cook", "is", "was", "are", "has", "will", "should", "needs", "says", "talks",
+              "covers", "explains", "describes", "starts", "begins", "ends", "looks", "reads"}
+_DOMAIN = r"(?:com|org|net|edu|gov|io|co|ai|app|dev|us|uk|ca|de|tech|info|biz)"
+
+
+@dataclass
+class _Hit:
+    start: int
+    end: int
+    phrase: str
+    symbol: str
+    mode: str
+
+
+def _before(text: str, pos: int, n: int = 4) -> list[str]:
+    """Up to n words directly before `pos`, nearest first, with no punctuation in between."""
+    m = re.search(r"((?:[\w'’.-]+[ \t]+)*)$", text[:pos])
+    words = [w for w in (m.group(1).split() if m else [])]
+    out: list[str] = []
+    for w in reversed(words):
+        if w[-1] in ".-" and not is_abbreviation(w, len(w) - 1):
+            break
+        out.append(w)
+        if len(out) == n:
+            break
+    return out
+
+
+def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | None) -> bool:
+    prev = [plain(w) for w in _before(text, h.start)]
+    p1, p2 = (prev + ["", ""])[:2]
+    m = re.match(r"[ \t]+([\w'’-]+)", text[h.end:])
+    nxt_raw = m.group(1) if m else ""
+    nxt = plain(nxt_raw)
+    rest = text[h.end:]
+    another = next_starts is not None and not re.search(r"\w", text[h.end: next_starts])
+    ends_here = another or not re.search(r"\w", rest) or bool(re.match(r"[ \t]*[.!?\n]", rest))
+    if prev_ends is not None and not re.search(r"\w", text[prev_ends: h.start]):
+        return True  # right after another spoken mark
+    if h.phrase == "start a new paragraph":
+        return p1 not in {"to", "you", "i", "we", "they"} | MODALS
+    if h.phrase == "colon" and p1 == "semi":
+        return False
+    single = len(nxt_raw) == 1 and h.mode in ("spaced", "join", "punct")
+    if p1 in _ABOUT_THE_WORD or nxt in _THING_AFTER:
+        return False
+    if p1 == "one" and p2 in {"least", "exactly", "only", "just", "than", "with", "the", "most"}:
+        return False
+    if p1 in DETERMINERS:
+        if single:
+            return True  # "a dash b"
+        return p1 in LOOSE_DETERMINERS and ends_here and p2 not in PREPOSITIONS and h.mode != "newline"
+    if p1 == "no" and p2:
+        return ends_here and p2 not in {"is", "was", "with", "has", "have", "are", "there's", "had"}
+    if p1 in _ADJECTIVES and any(p in DETERMINERS for p in prev[1:4]) and not another and (h.phrase != "period" or p1 != "final"):
+        return False
+    if h.mode == "newline":
+        return nxt not in _LINE_NEXT and p1 not in {"to", "of"}
+    if h.phrase == "period":
+        return _period(text, h, prev, _before(text, h.start), nxt, another)
+    if h.phrase == "full stop":
+        return p1 not in {"to", "a"}
+    before, after = _WORD_USES.get(h.phrase, (set(), set()))
+    if p1 in before or nxt in after or (before & PRONOUNS and re.search(r"'(?:d|ll)$", p1)):
+        return False
+    if h.phrase in ("dash", "hyphen", "at sign", "at symbol") and not nxt and not another:
+        return False  # nothing follows it
+    if h.phrase == "trademark":
+        first = _before(text, h.start, 1)
+        return bool(first and first[0][0].isupper() and not first[0].isupper())
+    return True
+
+
+def _period(text: str, h: _Hit, prev: list[str], raw: list[str], nxt: str, another: bool) -> bool:
+    p1 = prev[0] if prev else ""
+    if p1 == "period":
+        return True  # "the end of the trial period period"
+    if p1 in _PERIOD_OF:
+        return False
+    if p1 in _UNITS and len(prev) > 1 and is_number(prev[1]) and prev[1] not in ("one", "1"):
+        return False  # "a 30 day period"
+    if p1 and "-" in p1 and p1.rsplit("-", 1)[-1] in _UNITS:
+        return False
+    if nxt in _PERIOD_NEXT:
+        return False
+    if len(prev) > 1 and prev[1] in DETERMINERS and raw[0][0].isupper() and not raw[0].isupper() and not another and nxt:
+        return False  # "the Edo period was ..."
+    if nxt in PREPOSITIONS and any(p in DETERMINERS for p in prev[1:3]) and re.search(r"[A-Z]", text[:h.start]):
+        return nxt not in ("in", "for", "after", "before", "to")
+    return True
+
+
+def _hits(text: str) -> list[_Hit]:
+    found = []
+    for m in _ALL.finditer(text):
+        phrase = " ".join(re.split(r"[\s,]+", m.group(0).lower()))
+        symbol, mode = _BY_PHRASE[phrase]
+        found.append(_Hit(m.start(), m.end(), phrase, symbol, mode))
+    out: list[_Hit] = []
+    for i, h in enumerate(found):
+        if _is_command(text, h, found[i + 1].start if i + 1 < len(found) else None, out[-1].end if out else None):
+            out.append(h)
+    # a quote or bracket that is never closed, or closed but never opened, was not meant as one
+    for open_, close in ((("open quote",), ("close quote", "end quote")),):
+        opened = sum(h.phrase in open_ for h in out)
+        if "end quote" in [h.phrase for h in out] and not opened:
+            out = [h for h in out if h.phrase != "end quote"]
+    return out
+
+
+def spoken_punctuation(text: str) -> str:
+    # the speech model sometimes glues the command to the address: "bob at signexample.com"
+    text = re.sub(rf"\bat sign(?=[\w-]+\.{_DOMAIN}\b)", "at sign ", text, flags=re.IGNORECASE)
+    hits = _hits(text)
+    if hits:
+        text = _build(text, hits)
+    text = re.sub(r"(?<![\w.])www dot (?=\w)", "www.", text, flags=re.IGNORECASE)
+    text = re.sub(rf"((?:@|www\.)[\w.-]*\w) dot (?={_DOMAIN}\b)", r"\1.", text)
+    return re.sub(r"(?<![\w'’-])(?!(?:the|a|an|this|that|use|in|on|of|to|and|or|with|for|is)\b)([\w-]+) dot (?=(?:com|org|edu|gov)\b(?! (?:bubble|boom|era)))",
+                  r"\1.", text)
+
+
+def _build(text: str, hits: list[_Hit]) -> str:
+    out = ""
+    kept = 0  # text up to here ends with a mark the speaker asked for
+    pos = 0
+
+    def trim(chars: str) -> None:
+        nonlocal out
+        while len(out) > kept and out[-1] in chars:
+            if out[-1] == "." and is_abbreviation(out, len(out) - 1):
+                break
+            out = out[:-1]
+
+    for h in hits:
+        out += text[pos: h.start]
+        rest = text[h.end:]
+        if h.mode == "newline":
+            trim(" \t,")
+            line = out[out.rfind("\n") + 1:]
+            if h.symbol == "\n\n" and len(line.split()) >= 5 and line[-1:].isalnum() and re.search(r"[.!?]", text) \
+                    and not re.match(r"dear\b", line, re.IGNORECASE):
+                out += "."
+            out += h.symbol
+            pos = h.end + re.match(r"[ \t]*(?:[.,!?;:](?!\w))*[ \t]*", rest).end()
+        elif h.mode == "punct":
+            trim(" \t,.;:!?")
+            if out.rstrip(" \t") and not out.endswith("\n"):
+                if out[-1] in ".,;:!?" and not is_abbreviation(out, len(out) - 1):
+                    out = out[:-1]  # two spoken marks in a row: the last one counts
+                elif out[-1] == "." and h.symbol == ".":
+                    out = out[:-1]
+                out += h.symbol
+            pos = h.end + re.match(r"(?:[ \t]*[.,!?;:](?!\w))*[ \t]*", rest).end()
+            kept = len(out)
+            if pos < len(text):
+                out += " "
+        elif h.mode == "prev":
+            trim(" \t," if h.symbol in "%\u2122" else " \t,.")
+            out += h.symbol
+            pos = h.end + re.match(r"[ \t,]*", rest).end()
+            if pos < len(text) and text[pos] not in ".!?;:\n":
+                out += " "
+        elif h.mode == "next":
+            trim(" \t,")
+            out += (" " if out and not out.endswith(("\n", "(", '"', "[")) else "") + h.symbol
+            pos = h.end + re.match(r"[ \t,.]*", rest).end()
+        elif h.mode == "join":
+            trim(" \t,")
+            pos = h.end + re.match(r"[ \t,]*", rest).end()
+            last = plain((re.search(r"[\w'-]+$", out) or [""])[0])
+            alone = h.symbol == "@" and not re.match(rf"[\w.-]*\w(?:\.| dot ){_DOMAIN}\b", text[pos:], re.IGNORECASE)
+            if h.symbol == "/" and last in {"type", "run", "use", "command", "enter"}:
+                alone = True
+            out += (" " if alone and out and not out.endswith("\n") else "") + h.symbol
+        else:
+            trim(" \t,")
+            pos = h.end + re.match(r"[ \t,]*", rest).end()
+            tight = h.phrase == "dash" and re.search(r"\d$", out) and re.match(r"\d", text[pos:])
+            begins = not out or out.endswith("\n")
+            out += h.symbol if tight else ("" if begins else " ") + h.symbol + " "
+    return out + text[pos:]

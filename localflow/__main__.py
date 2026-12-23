@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, explorer_menu, gpu, inject, llm, modelfetch, winfocus
+from . import autostart, cleanup, config, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, winfocus
 from .llmtrial import LlmTrial
 from .asr import (PARAKEET_MODEL, CudaNotActiveError, create_engine, download_size, model_is_cached,
                   parakeet_quantization)
@@ -989,14 +989,16 @@ class App:
             log.debug("long clip transcribed in %d pieces of up to %.0f s", len(pieces), max_s)
             return " ".join(t for t in texts if t)
 
-    def run_pipeline(self, audio, *, mode: str = "ptt", level_override: str | None = None, app_title: str = "") -> PipelineResult:
+    def run_pipeline(self, audio, *, mode: str = "ptt", level_override: str | None = None, app_title: str = "",
+                     line_breaks: bool = True) -> PipelineResult:
         """Audio -> text, with no side effects (no state change, injection, history or log line).
 
         mode: "ptt" (one phrase, cleaned at cleanup.level / per_app for `app_title`),
               "polish" (the polish hotkey: llm.polish at level high),
               "handsfree" (a whole speech: llm.cleanup_long at cleanup.handsfree_level, in
-              sentence-aligned segments with the rules Backtrack as per-segment fallback).
-        `level_override` replaces the mode's level. Raises ASRError if the engine fails.
+              sentence-aligned segments).
+        `level_override` replaces the mode's level. `line_breaks=False`: the text goes to a place where
+        a line break does harm, so lists and letters stay in one line. Raises ASRError if the engine fails.
         """
         t0 = time.perf_counter()
         ccfg = self.cfg["cleanup"]
@@ -1038,19 +1040,18 @@ class App:
         else:
             level = self._level_for_window(app_title)
         res.level = level
-        # breaker open = the model stalled within the last llm.breaker_s: skip it outright (the full
-        # rules pass, Backtrack and lists included, runs below) instead of waiting for it again
-        use_llm = level != "none" and self.llm_ok and not _breaker_open(self.llm)
+        # the rules need no model: spoken punctuation, clear corrections, and at the end the layout
         t = time.perf_counter()
-        # with the LLM on, self-corrections (Backtrack) and list formatting are left to the model;
-        # the rules versions run afterwards only if the LLM fails or times out
-        cr = cleanup.clean(raw, ccfg, defer_lists=use_llm, defer_backtrack=use_llm)
+        cr = cleanup.clean(raw, ccfg, arrange=False)
         ms_rules = (time.perf_counter() - t) * 1000
         text = cr.text
         res.press_enter, res.snippet_fired = cr.press_enter, cr.snippet_fired
 
+        # Text that is already clean is not sent to the model: that saves the wait, and nothing can go
+        # wrong with it. Breaker open = the model stalled within the last llm.breaker_s: skip it too.
         ms_llm, used = 0.0, False
-        if text and use_llm and not cr.snippet_fired:
+        if text and level != "none" and self.llm_ok and not cr.snippet_fired and (
+                polish or guard.needs_model(text, ccfg.get("backtrack_strong") or [])) and not _breaker_open(self.llm):
             t_llm = time.perf_counter()  # every cleanup bound counts from here, /api/ps included
             # A cold model costs 7-19 s and a contended one usually runs out the timeout and is
             # thrown away anyway, so ask first (a few ms) and skip rather than make the user
@@ -1063,32 +1064,25 @@ class App:
                 out = llm.LLMResult(text, False, 0.0, "cold: model not loaded")
             elif _breaker_open(self.llm):  # /api/ps itself just stalled
                 out = llm.LLMResult(text, False, (time.perf_counter() - t_llm) * 1000, "stalled: no answer to /api/ps")
-            elif whole_speech:
-                out = self.llm.cleanup_long(text, level, fallback=lambda s: cleanup.apply_backtrack(s, ccfg)[0],
-                                            started=t_llm)
             elif polish:
                 out = self.llm.polish(text)
+            elif whole_speech:
+                out = self.llm.cleanup_long(text, level, started=t_llm)
             else:
                 out = self.llm.cleanup(text, level, started=t_llm)
             ms_llm, used = out.ms, out.used
             if out.used:
-                text = cleanup.post_llm(out.text, ccfg)
+                text = cleanup.post_llm(out.text, ccfg, text)
             else:
-                log.info("LLM not used (%s); applying rules Backtrack fallback", out.reason)
+                log.info("LLM not used (%s); the text keeps what the rules made of it", out.reason)
                 if llm.looks_unreachable(out.reason):
                     # Ollama went away mid-session (crash, sign-out, service restart): stop
                     # pretending it is there and let the monitor watch for its return
                     self.llm_mon.mark_down(out.reason)
-        if use_llm and not used and text:
-            t2 = time.perf_counter()
-            text, n_bt = cleanup.apply_backtrack(text, ccfg)
-            ms_rules += (time.perf_counter() - t2) * 1000
-            if n_bt:
-                log.debug("rules Backtrack fallback removed %d clause(s)", n_bt)
-        if use_llm and text and not cr.snippet_fired and ccfg.get("auto_lists", True):
-            # rules-based list formatting: the LLM fallback path, or an LLM output that left a
-            # clear enumeration inline (auto_list never touches text that already has bullets)
-            text, _ = cleanup.auto_list(text, ccfg.get("list_leadins"))
+        if text and not cr.snippet_fired:
+            t = time.perf_counter()
+            text, _ = cleanup.finish(text, ccfg, app=app_title, line_breaks=line_breaks)
+            ms_rules += (time.perf_counter() - t) * 1000
 
         res.text, res.llm_used = text, used
         res.timings.update(asr_ms=ms_asr, rules_ms=ms_rules, llm_ms=ms_llm, total_ms=(time.perf_counter() - t0) * 1000)
@@ -1116,8 +1110,16 @@ class App:
             mode, level_override = "polish", None
         else:
             mode, level_override = "ptt", None
+
+        def insert_method() -> str:
+            return inject.resolve_method(icfg.get("method", "auto"), icfg.get("type_apps"),
+                                         force_scancode=bool(icfg.get("force_scancode", False)))
+
+        # typed text presses Enter at a line break, and a terminal runs every pasted line
+        one_line = insert_method() != "paste" or layout.destination(winfocus.foreground().process) == "terminal"
         try:
-            res = self.run_pipeline(audio, mode=mode, level_override=level_override, app_title=title)
+            res = self.run_pipeline(audio, mode=mode, level_override=level_override, app_title=title,
+                                    line_breaks=not one_line)
         except ASRError:
             log.exception("ASR failed")
             self._after_state(ok=False)
@@ -1137,9 +1139,7 @@ class App:
         text, raw, level, used = res.text, res.raw, res.level, res.llm_used
         ms_asr, ms_rules, ms_llm = res.timings["asr_ms"], res.timings["rules_ms"], res.timings["llm_ms"]
 
-        method = inject.resolve_method(
-            icfg.get("method", "auto"), icfg.get("type_apps"), force_scancode=bool(icfg.get("force_scancode", False))
-        )
+        method = insert_method()
         trailing = bool(icfg.get("handsfree_trailing_space", True)) if from_handsfree else bool(icfg.get("trailing_space", False))
         t = time.perf_counter()
         pasted = inject.inject(

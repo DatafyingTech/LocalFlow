@@ -1,0 +1,394 @@
+"""Spoken self-corrections, resolved by rules: "on Tuesday, no, Wednesday" -> "on Wednesday".
+
+Only the words that the correction replaces are cut, and only when it is clear which ones they are:
+the new words are of the same kind as the old ones (two weekdays, two numbers, two names), or they
+start again with a word that was said just before ("to Mark, no wait, to Sarah"). "Scratch that" is
+an order to delete, so without such a match it removes the sentence before it. Anything else stays
+as it was said: a correction left in the text is harmless, a deleted sentence is not.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Iterable
+
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, KINDS, MODALS, MONTHS, PREPOSITIONS,
+                    PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
+
+ERASE, STRONG, WEAK = 3, 2, 1  # an order to delete, a clear correction, an everyday word that may be one
+
+_ERASE = {"scratch that", "strike that", "let me rephrase", "let me rephrase that", "delete that"}
+_CONFIGURED = {
+    "no no wait": STRONG, "no wait": STRONG, "wait no": STRONG, "no no": STRONG, "oops": STRONG,
+    "i meant to say": STRONG, "i mean to say": STRONG, "i meant": STRONG, "correction": STRONG,
+    "i mean": WEAK, "actually": WEAK,
+}
+_BUILT_IN = {
+    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "rather": WEAK, "make that": STRONG,
+    "make it": WEAK, "no make that": STRONG, "no make it": STRONG, "i'm sorry": WEAK, "excuse me": WEAK, "oh": WEAK,
+}
+_GAP = r"[\s,.!;:\u2013\u2014-]*"
+# "scratch that itch", "scratch that off the list", "you can scratch that"
+_ERASE_NOT_BEFORE = {"off", "itch", "idea", "one", "part", "from", "surface", "plan", "for", "line", "word", "item"}
+_ERASE_NOT_AFTER = MODALS | {"to", "i", "we", "you", "they", "please", "and", "or", "just", "i'll", "we'll", "let's", "i'd",
+                             "would", "should", "can", "said", "say", "says", "not"}
+_REACTIONS = {"really", "seriously", "wow", "honestly", "thanks", "sorry", "sure", "maybe", "right", "way", "problem",
+              "worries", "idea", "doubt", "need", "longer", "matter", "later", "never", "always", "everything", "nothing"}
+
+
+@dataclass
+class _Cue:
+    start: int
+    end: int
+    strength: int
+    phrases: tuple[str, ...]
+
+
+def _phrase(p: str) -> str:
+    return r"[\s,]+".join(re.escape(w) for w in p.split())
+
+
+def _strengths(strong: Iterable[str], weak: Iterable[str]) -> dict[str, int]:
+    out = dict(_BUILT_IN)
+    for p in strong:
+        key = " ".join(str(p).lower().split())
+        if key:
+            out[key] = ERASE if key in _ERASE else _CONFIGURED.get(key, ERASE)  # a phrase of the user's own: delete
+    for p in weak:
+        key = " ".join(str(p).lower().split())
+        if key:
+            out[key] = WEAK
+    return out
+
+
+def _pattern(strengths: dict[str, int]) -> re.Pattern[str]:
+    alt = "|".join(_phrase(p) for p in sorted(strengths, key=lambda p: (-len(p.split()), -len(p))))
+    return re.compile(rf"(?<![\w'’-])(?:{alt})(?![\w'’-])", re.IGNORECASE)
+
+
+def _next_cue(text: str, pos: int, pat: re.Pattern[str], strengths: dict[str, int]) -> _Cue | None:
+    """The next cue, with directly following ones joined to it ("no, no, wait. I meant to say")."""
+    m = pat.search(text, pos)
+    if not m:
+        return None
+    end, phrases = m.end(), [" ".join(re.split(r"[\s,]+", m.group(0).lower()))]
+    while True:
+        m2 = pat.match(text, re.compile(_GAP).match(text, end).end())
+        if not m2:
+            break
+        end = m2.end()
+        phrases.append(" ".join(re.split(r"[\s,]+", m2.group(0).lower())))
+    strength = max(strengths.get(p, WEAK) for p in phrases)
+    if strength == WEAK and phrases.count("no") >= 2:
+        strength = STRONG
+    return _Cue(m.start(), end, strength, tuple(phrases))
+
+
+class _Tok:
+    __slots__ = ("start", "end", "raw", "low")
+
+    def __init__(self, m: re.Match[str], base: int):
+        self.start, self.end, self.raw = base + m.start(), base + m.end(), m.group(0)
+        self.low = plain(self.raw)
+
+
+def _tokens(text: str, start: int, end: int) -> list[_Tok]:
+    return [_Tok(m, start) for m in WORD.finditer(text[start:end])]
+
+
+def _kind(t: _Tok) -> str:
+    if is_number(t.raw):
+        return "number"
+    if re.fullmatch(r"\d+(?:st|nd|rd|th)", t.low):
+        return "ordinal"
+    for kind, words in KINDS.items():
+        if t.low in words and not (kind == "month" and t.low in ("may", "march") and not t.raw[0].isupper()):
+            return "number" if kind == "clock" else kind
+    return ""
+
+
+def _is_name(t: _Tok) -> bool:
+    return (t.raw[0].isupper() and not t.raw.isupper() and t.low not in FUNCTION_WORDS and t.low not in WEEKDAYS
+            and t.low not in MONTHS)
+
+
+def _name_run(toks: list[_Tok], i: int, text: str, step: int) -> int:
+    """How many words next to toks[i] (itself included) belong to the same name, going by `step`."""
+    n = 1
+    while 0 <= i + step * n < len(toks):
+        a, b = toks[i + step * (n - 1)], toks[i + step * n]
+        between = text[min(a.end, b.end): max(a.start, b.start)]
+        titled = b.low in TITLES or a.low in TITLES
+        if not (_is_name(b) and (not between.strip() or (titled and between.strip() == "."))):
+            break
+        n += 1
+    return n
+
+
+def _sentence_start(text: str, pos: int, back: int = 0) -> int:
+    """Start of the sentence that ends at or runs up to `pos` (`back` = that many sentences earlier)."""
+    head = text[:pos].rstrip(" ,;:-\u2013\u2014")
+    starts = [0] + [e for e in sentence_ends(head) if e < len(head)]
+    nl = head.rfind("\n") + 1
+    start = starts[max(0, len(starts) - 1 - back)]
+    start = max(start, nl) if back == 0 else max(start, head.rfind("\n\n") + 1)
+    while start < len(text) and text[start].isspace():
+        start += 1
+    return start
+
+
+def _chunk(b: list[_Tok], text: str) -> list[_Tok]:
+    """The words after the cue up to the first comma, stop or "and"."""
+    out: list[_Tok] = []
+    for i, t in enumerate(b):
+        if i and (re.search(r"[,.;:!?\n]", text[b[i - 1].end: t.start]) or t.low in ("and", "but", "or", "so", "because")):
+            break
+        out.append(t)
+    return out
+
+
+def _joined(text: str, cut: int, new: int, new_end: int, kept: str, *, in_list: bool, set_off: bool) -> str:
+    """text[:cut] + the new words + `kept` + the rest, with the comma that closed the correction removed."""
+    head, fresh, rest = text[:cut], text[new:new_end], text[new_end:]
+    if set_off and not in_list and re.match(r",\s+(?!(?:and|but|or|so|which|who|because|then)\b)\w", rest):
+        rest = rest[1:]
+    begins = not head.strip() or head.rstrip()[-1] in ".!?\n"
+    if begins:
+        fresh = upper_first(fresh)
+    out = head + fresh
+    if kept:
+        out += " " + kept.strip(" ,")
+    return out + rest
+
+
+def _resolve(text: str, cue: _Cue) -> str | None:
+    """The text with this correction carried out, or None when it is not clear what it replaces."""
+    after = re.compile(_GAP).match(text, cue.end).end()
+    before = text[: cue.start].rstrip()
+    mark = before[-1] if before and before[-1] in ",.;:!?-\u2013\u2014" else ""
+    follow = text[cue.end: after]
+    set_off = bool(mark) and mark not in "?!"
+    if mark == "?" and cue.strength < ERASE:
+        return None  # a question and its answer
+    a_start = _sentence_start(text, cue.start)
+    a = _tokens(text, a_start, cue.start)
+    ends = [e for e in sentence_ends(text) if e > after]
+    b_end = ends[0] if ends else len(text)
+    b = _tokens(text, after, b_end) if after < len(text) else []
+    last_prev = a[-1].low if a and not mark else ""
+    first_next = b[0].low if b else ""
+    ordered = cue.strength == ERASE
+    if ordered and "let me rephrase" not in cue.phrases:
+        if last_prev in _ERASE_NOT_AFTER or (first_next in _ERASE_NOT_BEFORE and not follow.strip(" ")):
+            return None
+    if not a and cue.start > 0 and not ordered:
+        return None
+    if cue.phrases == ("no",) and re.match(r"\.\s*\d", text[cue.end:]):
+        return None  # "volume 3, no. 2"
+    if cue.phrases[-1] in ("wait", "oh", "hold on", "excuse me") and len(cue.phrases) == 1 and not follow.strip():
+        return None  # "wait 10 seconds"
+    if cue.phrases == ("correction",) and not (set_off and (follow.strip() or (b and _kind(b[0])))):
+        return None
+    in_list = text[a_start: cue.start].count(",") >= 2
+    fresh_sentence = mark in (".", "!") or bool(re.search(r"[.!]", text[cue.start: after]))
+
+    def join(cut: int, new_end: int, kept: str = "", new: int = after) -> str:
+        return _joined(text, cut, new, new_end, kept, in_list=in_list, set_off=set_off)
+
+    if b and a:
+        found = _same_start(text, cue, a, b, set_off, mark, join) or _same_kind(text, cue, a, b, set_off, fresh_sentence, join)
+        if found is not None:
+            return found
+    if b and cue.strength >= STRONG and b[0].low in VERBS:
+        # "Send a report to Mark. [...] I meant to say send it to Sarah": back to the sentence with that verb
+        for back in (1, 2):
+            s = _sentence_start(text, cue.start, back)
+            old = _tokens(text, s, cue.start)
+            if s < a_start and old and old[0].low == b[0].low and len(old) <= 20:
+                return text[:s] + upper_first(text[after:])
+    if ordered and len(a) <= 25:
+        if not b:
+            return text[:a_start].rstrip()
+        if len(b) >= 3 or fresh_sentence:
+            return text[:a_start] + upper_first(text[after:])
+    return None
+
+
+def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
+    """The new words start with a word (or two) that was said just before."""
+    if cue.strength == WEAK and mark != ",":
+        return None
+    if cue.strength == STRONG and not (set_off or b[0].low in VERBS or re.search(r"[,.!]", text[cue.start: b[0].start])):
+        return None  # "there is no wait at the desk"
+    first = b[0].low
+    i = max((k for k, t in enumerate(a) if t.low == first), default=-1)
+    if i < 0:
+        return None
+    same = 1
+    while i + same < len(a) and same < len(b) and a[i + same].low == b[same].low:
+        same += 1
+    for k in range(i - 1, -1, -1):  # an earlier place that matches longer ("this is ... this is the final test")
+        n = 0
+        while k + n < len(a) and n < len(b) and a[k + n].low == b[n].low:
+            n += 1
+        if n > same:
+            i, same = k, n
+    old, chunk = a[i:], _chunk(b, text)
+    if first in PREPOSITIONS or first in DETERMINERS:
+        if cue.phrases == ("actually",):
+            return None  # "I live in Ohio, actually in Dayton"
+        if len(old) > (8 if cue.strength == ERASE else 6) or len(chunk) > 6:
+            return None
+        if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in chunk) and cue.strength < ERASE:
+            return None
+        # what follows the replaced phrase stays: "to Mark on Friday, no wait, to Sarah"
+        cut = len(old)
+        for k in range(1, len(old)):
+            if old[k].low == chunk[-1].low and k + 1 < len(old) and len(chunk) > 1:
+                cut = k + 1
+                break
+            if old[k].low in PREPOSITIONS or old[k].low in AUXILIARIES:
+                cut = k
+                break
+        rest = old[cut:]
+        if rest:
+            again = [t.low for t in b[len(chunk) if len(chunk) < len(b) else 0:]]
+            if rest[0].low in [t.low for t in chunk[1:]] or rest[0].low in again[:4]:
+                rest = []  # said again as well
+        if not rest:
+            if len(chunk) > len(old) + 3:
+                return None
+            return join(old[0].start, b[0].start, new=b[0].start)
+        end = chunk[-1].end
+        for k in range(1, len(chunk)):
+            if chunk[k].low in PREPOSITIONS:
+                end = chunk[k - 1].end
+                break
+        return join(old[0].start, end, text[rest[0].start: rest[-1].end], new=b[0].start)
+    if first in VERBS or (first not in FUNCTION_WORDS and first not in _REACTIONS and not _kind(b[0])
+                          and not (b[0].raw[0].isupper() and cue.strength == WEAK)):
+        clause = i == 0 or re.search(r"[,;:]\s*$|\band\s+$", text[: a[i].start]) is not None
+        if cue.strength == WEAK and not (clause and len(old) <= 6):
+            return None
+        if len(old) > 12 or (cue.strength == STRONG and not clause and same < 2 and len(old) > 6):
+            return None
+        return join(old[0].start, b[0].start, new=b[0].start)
+    need = 1 if cue.strength == ERASE else (2 if cue.strength == STRONG and mark != "." else 3)
+    if cue.strength == STRONG and first == "let's":
+        need = 1
+    if same >= need and len(old) <= 14 and first not in CONJUNCTIONS:
+        return join(old[0].start, b[0].start, new=b[0].start)
+    return None
+
+
+def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
+    """The new word is of the same kind as one said just before: two weekdays, two numbers, two names."""
+    new, skip = b[0], 0
+    if cue.phrases == ("actually",) and new.low in PREPOSITIONS:
+        return None
+    if new.low in ("on", "at", "in", "to", "the", "for", "by", "it's", "its", "that's", "is") and len(b) > 1:
+        new, skip = b[1], 1  # "in Dayton, I mean to Toledo" keeps the old "in"
+        if new.low in FUNCTION_WORDS:
+            return None
+    touching = not set_off and not re.search(r"\w", text[a[-1].end: cue.start])
+    kind = _kind(new)
+    end_of_new = new.end
+    if kind:
+        if fresh_sentence and cue.strength == WEAK and len(b) > 5:
+            return None  # "It is Tuesday. No, Wednesday is better for me and for everybody else"
+        i = max((k for k, t in enumerate(a) if _kind(t) == kind), default=-1)
+        if i < 0 or len(a) - 1 - i > 5:
+            return None
+        if touching and i != len(a) - 1:
+            return None  # "he said no, Wednesday works better"
+        if kind in ("yes or no", "state", "way", "order") and i != len(a) - 1:
+            return None
+        if kind == "number":
+            while i > 0 and _kind(a[i - 1]) == "number" and not text[a[i - 1].end: a[i].start].strip():
+                i -= 1  # "twenty five"
+            k = skip + 1
+            while k < len(b) and _kind(b[k]) == "number" and not text[b[k - 1].end: b[k].start].strip():
+                end_of_new = b[k].end
+                k += 1
+        old_end = i
+        if kind == "number":
+            while old_end + 1 < len(a) and _kind(a[old_end + 1]) == "number" and not text[a[old_end].end: a[old_end + 1].start].strip():
+                old_end += 1
+    else:
+        if touching or not _is_name(new) or new.low in VERBS or new.low in _REACTIONS:
+            return None
+        if fresh_sentence and (len(b) > 3 or cue.strength == WEAK and len(b) > 2):
+            return None  # its capital may only be the start of a sentence
+        old_end = max((k for k, t in enumerate(a) if _is_name(t) and (k or len(a) <= 2)), default=-1)
+        if old_end < 0 or len(a) - 1 - old_end > 4 or (touching and old_end != len(a) - 1):
+            return None
+        n = _name_run(a, old_end, text, -1)
+        i = old_end - n + 1
+        if i == 0 and n > 1 and a[0].low in VERBS:
+            i = 1
+        end_of_new = b[skip + _name_run(b, skip, text, 1) - 1].end
+    left = a[old_end + 1:]
+    if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in CONJUNCTIONS for t in left):
+        return None
+    if cue.strength == WEAK and "actually" in cue.phrases and not set_off:
+        return None
+    follows = [t.low for t in b if t.start >= end_of_new][: len(left) + 2]
+    said_again = left and (left[0].low in follows or (_kind(left[-1]) and any(_kind(t) == _kind(left[-1]) for t in b[skip + 1:])))
+    kept = "" if not left or said_again else text[left[0].start: left[-1].end]
+    if new.raw[0].isdigit() and text[a[i].start] in "$€£":
+        return join(a[i].start + 1, end_of_new, kept, new=new.start)
+    return join(a[i].start, end_of_new, kept, new=new.start)
+
+
+def _one_word(text: str, cue: _Cue) -> str | None:
+    """ "buy apples, no wait, oranges": one plain word for the last one."""
+    before = text[: cue.start].rstrip()
+    if cue.strength < STRONG or not before or before[-1] != ",":
+        return None
+    after = re.compile(_GAP).match(text, cue.end).end()
+    a = _tokens(text, _sentence_start(text, cue.start), cue.start)
+    ends = [e for e in sentence_ends(text) if e > after]
+    chunk = _chunk(_tokens(text, after, ends[0] if ends else len(text)), text)
+    if not a or len(chunk) != 1:
+        return None
+    old, new = a[-1], chunk[0]
+    if any(t.low in FUNCTION_WORDS or t.low in _REACTIONS or not t.raw.islower() or _kind(t) for t in (old, new)):
+        return None
+    if old.low.endswith("s") != new.low.endswith("s") and cue.strength < ERASE:
+        return None
+    return _joined(text, old.start, new.start, new.end, "", in_list=text[a[0].start: cue.start].count(",") >= 2, set_off=True)
+
+
+def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str, int]:
+    """Carry out the clear corrections. Returns (text, how many)."""
+    strengths = _strengths(strong, weak)
+    pat = _pattern(strengths)
+    n = pos = 0
+    for _ in range(200):
+        cue = _next_cue(text, pos, pat, strengths)
+        if cue is None:
+            break
+        new = _one_word(text, cue) or _resolve(text, cue)
+        if new is None:
+            pos = cue.end
+            continue
+        keep = 0  # continue right after the part that did not change
+        for x, y in zip(text, new):
+            if x != y:
+                break
+            keep += 1
+        pos, text = keep, new
+        n += 1
+    return text, n
+
+
+_LEFT = re.compile(
+    r"(?<![\w'’-])(?:scratch that|strike that|delete that|no,? wait|wait,? no|no,? no|oops|i meant|i mean(?: to say)?|or rather|"
+    r"let me rephrase|make that)(?![\w'’-])|[,.] (?:no|sorry|wait|actually|correction|rather)\b,?", re.IGNORECASE)
+
+
+def left_over(text: str, extra: Iterable[str] = ()) -> bool:
+    """Does the text still hold something that sounds like a self-correction?"""
+    if _LEFT.search(text):
+        return True
+    return any(re.search(rf"(?<![\w'’-]){_phrase(str(p))}(?![\w'’-])", text, re.IGNORECASE) for p in extra if p)

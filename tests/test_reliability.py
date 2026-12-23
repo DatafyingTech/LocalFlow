@@ -219,7 +219,7 @@ def test_warmup_ignores_the_breaker_and_the_first_token_bound(monkeypatch):
         from localflow.llm import LLMResult
         return LLMResult(text, True, 1.0, "ok")
 
-    monkeypatch.setattr(c, "cleanup", fake_cleanup)
+    monkeypatch.setattr(c, "_ask", fake_cleanup)
     c.warmup()
     assert seen["bypass_breaker"] is True and seen["first_token_s"] >= 60
 

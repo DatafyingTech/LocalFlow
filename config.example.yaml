@@ -61,14 +61,12 @@ asr:
 cleanup:
   # LLM level: none | light | medium | high. The rules below always run (~1 ms) and work
   # with no LLM installed at all.
-  #   none   - rules only, lowest latency
-  #   light  - fillers, punctuation, self-corrections; no rephrasing
-  #   medium - plus grammar and light restructuring (recommended)
-  #   high   - rewrite for clarity and brevity
+  #   none   - rules only, lowest latency. The rules already lay out lists, letters, e-mails and
+  #            paragraphs, and resolve clear corrections such as "Tuesday, no, Wednesday".
+  #   light, medium, high - the model also cleans the sentences that the rules cannot. Only safe
+  #            edits are used: punctuation, fillers, stutters, corrections. It never adds a word.
   level: medium
-  # Level used for a whole hands-free speech (same enhanced pass as the polish hotkey). "high"
-  # handles spoken corrections best but will also tidy away throwaway asides and repeated content;
-  # use "medium" to keep your wording closer to what you said, or "none" for a raw transcript.
+  # Level used for a whole hands-free speech; "none" = rules only.
   handsfree_level: high
   rules: true                   # false = completely raw ASR output
   spoken_punctuation: true      # "comma", "period", "new line", "at sign", ...
@@ -76,7 +74,9 @@ cleanup:
   fillers: [um, umm, uh, uhm, uhh, erm, er, hmm, hm, mhm, ah]
   filler_phrases: []            # e.g. ["you know", "sort of"]
   collapse_repeats: true        # "the the" -> "the"
-  backtrack: true               # spoken self-corrections drop the previous clause
+  backtrack: true               # "Tuesday, no, Wednesday" -> "Wednesday". Only the replaced words are
+                                #   cut, and only when it is clear which ones; "scratch that" also
+                                #   deletes a whole sentence. Your own phrases below act like it.
   backtrack_strong:
     - scratch that
     - strike that
@@ -90,9 +90,10 @@ cleanup:
     - I meant
     - let me rephrase
     - correction
-  backtrack_weak: [i mean, actually]   # only when they begin a comma-clause
+  backtrack_weak: [i mean, actually]   # everyday words: only for the same kind of word (day, number, name)
   press_enter_phrases: [press enter, hit enter]  # the ONLY way Enter is ever pressed
-  auto_lists: true              # 3+ spoken items after a lead-in become a bulleted list
+  auto_lists: true              # "I need to get milk, eggs and bread", "step one ... step two" and
+                                #   "bullet point ..." become lists
   list_leadins:
     - I need to get
     - I need to buy
@@ -133,6 +134,9 @@ llm:
                                 # true  = always; false = never contact Ollama
   host: http://127.0.0.1:11434
   model: gemma3:4b              # ollama pull gemma3:4b
+  prompt_style: examples        # how the model is asked: examples = a general chat model;
+                                #   instruction = one plain instruction, for a small model;
+                                #   bare = only the text, for a model trained to clean dictation
   polish_model: gemma3:4b       # keep one resident model; a 12B next to Parakeet spills out of VRAM
   skip_when_cold: true          # before each cleanup call, ask Ollama whether the model is in
                                 #   VRAM (a few ms). If it is not, do not wait for it: paste the
@@ -149,10 +153,9 @@ llm:
                                 #   purpose: a long speech is worth waiting for, and a segment that
                                 #   does time out falls back to the rules cleanup on its own.
   num_ctx: 4096                 # model context window. The largest request LocalFlow can ever send
-                                #   is one full segment at level high: 835 prompt tokens plus at
-                                #   most 1,040 of output = 1,875, so 4096 leaves over 2x headroom
-                                #   and keeps gemma3:4b at 3,832 MB instead of 4,060 MB. Only raise
-                                #   it if you raise segment_words below.
+                                #   is one full segment of segment_words, about 2,250 tokens with
+                                #   the answer. A larger window only costs graphics memory. Raise it
+                                #   if you raise segment_words below.
   segment_words: 400            # a long text is cleaned in sentence-aligned segments of about this
                                 #   many words, then joined. Lower it if the model is short on
                                 #   context; a segment that fails only affects itself.
