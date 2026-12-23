@@ -373,13 +373,19 @@ class App:
     def _notes_entry(self) -> list:
         """The same as the button beside the dot."""
         state = self.calls.notes_state
+        if not state:
+            return []
         if state == "there":
             return [("cmd", "Open last call notes", self.call_notes)]
         if state == "writing":
             return [("label", "Writing the notes for the last call")]
         if self.notes_setup.running:
-            return [("cmd", f"Setting up call notes ({100 * self.notes_setup.done // self.notes_setup.total} %)", self.call_notes)]
-        return [("cmd", "Write notes for the last call", self.call_notes)] if state else []
+            return [self._setup_item()]
+        return [("cmd", "Write notes for the last call", self.call_notes)]
+
+    def _setup_item(self) -> tuple:
+        s = self.notes_setup
+        return ("cmd", f"Setting up call notes ({100 * s.done // s.total} %)" if s.running else "Set up call notes...", self.set_up_notes)
 
     def _notes_items(self) -> list:
         ccfg = self.cfg["call"]
@@ -387,7 +393,7 @@ class App:
             items = [("check", "Write notes after each call", lambda: ccfg.get("notes") is not False, self.toggle_notes),
                      ("check", "Open them when they are ready", lambda: bool(ccfg.get("notes_open_when_done")), self.toggle_notes_open)]
         else:
-            items = [("cmd", "Set up call notes...", self.set_up_notes)]
+            items = [self._setup_item()]
         items.append(("cmd", "Your name for e-mails...", self.ask_names))
         size = notesmodel.on_disk()
         if size and not self.notes_setup.running:

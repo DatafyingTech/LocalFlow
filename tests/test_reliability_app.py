@@ -511,7 +511,7 @@ def _cleanup_menu(app):
     app.handsfree = app.paused = False
     app.state, app._autostart_on = "idle", False
     app.pill = types.SimpleNamespace(enabled=True)
-    app.calls = types.SimpleNamespace(active=False, unsaved=False, open_folder=None)
+    app.calls = types.SimpleNamespace(active=False, unsaved=False, open_folder=None, notes_state="")
     app._llm_off = lambda: ""
     return next(i[2] for i in app.menu_spec() if i[0] == "menu" and i[1] == "Clean up what I say")
 

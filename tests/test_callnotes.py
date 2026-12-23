@@ -5,8 +5,10 @@ import time
 
 import pytest
 
-from localflow import callname, callnotes, config, notesmodel
-from localflow.notesmodel import Draft
+pytest.importorskip("numpy")
+
+from localflow import callname, callnotes, config, notesmodel  # noqa: E402
+from localflow.notesmodel import Draft  # noqa: E402
 
 CALL = """Call transcript
 2026-12-23, 13:05 to 13:09 (4 min)
