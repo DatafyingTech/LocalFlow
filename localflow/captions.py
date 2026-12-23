@@ -42,6 +42,7 @@ class CaptionWindow:
         self._on_stop, self._on_open, self._on_moved = on_stop, on_open, on_moved
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
+        self._root: Any = None
         self._rows: dict[str, tuple[float, str, str, bool]] = {}  # segment id -> (start, side, text, live)
         self._order: list[tuple[float, str]] = []  # (start, segment id): line n of the text is entry n-1
         self._follow = True  # keep the newest line in view; off while the reader has scrolled up
@@ -51,6 +52,8 @@ class CaptionWindow:
     # ------------------------------------------------------------------ public (any thread)
     def begin(self) -> None:
         """A call starts: show the window, empty."""
+        if self._thread is None and self._root is not None:
+            return  # half built: replacing it would free it on another thread, and Tcl then ends the process
         self.visible = True
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, name="captions", daemon=True)

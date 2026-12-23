@@ -14,6 +14,18 @@ pytest.importorskip("PIL")
 from localflow import captions, config, ui  # noqa: E402
 
 AWAY = -9000
+MADE = []
+
+
+@pytest.fixture(autouse=True)
+def only_this_thread_frees_tk(monkeypatch):
+    """Tcl ends the process when the garbage collector frees an interpreter on another thread."""
+    class Kept(tk.Tk):
+        def __init__(self, *args, **kwargs):
+            MADE.append(self)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(tk, "Tk", Kept)
 
 
 def foreground():
@@ -167,6 +179,14 @@ def test_a_window_that_cannot_be_built_is_tried_again_at_the_next_call(monkeypat
     w._run()
     w.show("c-1", "caller", 0, "text", True)
     assert not w.visible and w._thread is None and w._q.empty()
+
+
+def test_a_half_built_window_is_never_replaced(monkeypatch):
+    w = captions.CaptionWindow(dict(config.DEFAULTS["call"]), on_stop=list, on_open=list, on_moved=list)
+    w._root = object()
+    monkeypatch.setattr(w, "_run", lambda: pytest.fail("built again"))
+    w.begin()
+    assert not w.visible and w._thread is None
 
 
 # ---------------------------------------------------------------- hover panel
