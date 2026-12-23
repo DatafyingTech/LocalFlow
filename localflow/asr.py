@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 
 from . import cpu, gpu
-from .ahead import Stopped
+from .ahead import Stopped, Timed
 from .config import resolve_path
 from .spare import WithSpare
 
@@ -532,7 +532,7 @@ class ParakeetEngine(Engine):
             raise
         finally:
             self._running.options = None
-        return join_tokens(found.tokens) if found.tokens is not None else (found.text or "").strip()
+        return join_tokens(found.tokens, found.timestamps) if found.tokens is not None else (found.text or "").strip()
 
     def _padded(self, audio: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         size = max(1, audio.size)
@@ -549,9 +549,17 @@ class ParakeetEngine(Engine):
             asr._encode(*asr._preprocessor(*self._padded(np.zeros(1600, np.float32))))
 
 
-def join_tokens(tokens: list[str]) -> str:
+def join_tokens(tokens: list[str], times: list[float] | None = None) -> Timed:
     """Text from the model's pieces of words. onnx-asr's own way loses the space in "by $2"."""
-    return re.sub(r"\s+(?=[.,?!:;%])", "", "".join(tokens)).strip()
+    text = Timed(re.sub(r"\s+(?=[.,?!:;%])", "", "".join(tokens)).strip())
+    begin, space = [], True
+    for token, at in zip(tokens, times or ()):
+        for char in token:
+            if not char.isspace() and space and (not begin or char not in ".,?!:;%"):
+                begin.append(at)
+            space = char.isspace()
+    text.times = begin if times and len(begin) == len(text.split()) else None
+    return text
 
 
 class _WithOptions:
