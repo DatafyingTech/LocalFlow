@@ -24,6 +24,7 @@ SUFFIX = " - notes"
 MIN_WORDS = 40  # there is nothing to write about a shorter call
 TRIES = 8  # every interruption by a dictation or a call costs one
 QUIET_MAX_S = 60.0
+MEMORY_WAIT_S = 60.0  # until it looks again whether enough memory is free
 LIMIT_S = 1800.0  # a model that takes longer than this for one call is stuck
 
 FAILED = "The notes for the last call could not be written. The transcript is saved."
@@ -111,7 +112,7 @@ class Writer:
         notes, problem = None, ""
         try:
             with self._one:
-                notes, problem = self._write(transcript)
+                notes, problem = self._write(transcript, patient=why != "asked")
         except notesmodel.Problem as e:
             log.warning("the call notes could not be written: %s", e)
             problem = f"{FAILED} {e}"
@@ -123,7 +124,7 @@ class Writer:
         if not self._closing.is_set():
             self._done(transcript, notes, problem, why)
 
-    def _write(self, transcript: Path) -> tuple[Path | None, str]:
+    def _write(self, transcript: Path, patient: bool) -> tuple[Path | None, str]:
         lines = callname.read(transcript.read_text(encoding="utf-8"))
         if sum(len(text.split()) for _, text in lines) < MIN_WORDS:
             return None, TOO_SHORT
@@ -142,6 +143,12 @@ class Writer:
                 if time.monotonic() > self._until:
                     raise TimeoutError from None
                 log.info("the call notes wait: the computer is needed")
+                continue
+            except notesmodel.NoMemory:
+                if not patient or n == TRIES - 1:
+                    raise
+                log.info("the call notes wait: too little free memory")
+                self._closing.wait(MEMORY_WAIT_S)
                 continue
             log.info("call notes written in %.0f s", time.monotonic() - began)
             if not draft.notes:

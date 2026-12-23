@@ -109,9 +109,10 @@ class Interrupted(Exception):
 
 
 def post(address: str, body: dict[str, Any], busy: Callable[[], bool], timeout: float,
-         headers: dict[str, str] | None = None) -> dict[str, Any]:
+         headers: dict[str, str] | None = None, read: Callable[[Any], Any] = json.load) -> Any:
     """Send a question to a model on this computer and wait for the answer, but not once `busy`: the connection
-    is closed then, and the model stops at once. Raises Interrupted, OSError or ValueError."""
+    is closed then, and the model stops at once. `read` makes the result from the open reply, and may stop
+    early. Raises Interrupted, OSError or ValueError."""
     url = urlsplit(address)
     kind = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
     link = kind(url.hostname, url.port, timeout=timeout)
@@ -121,8 +122,7 @@ def post(address: str, body: dict[str, Any], busy: Callable[[], bool], timeout: 
         try:
             link.request("POST", url.path, json.dumps(body), {"Content-Type": "application/json", **(headers or {})})
             reply = link.getresponse()
-            raw = reply.read()
-            got.append(json.loads(raw) if reply.status == 200 else ValueError(f"HTTP {reply.status}"))
+            got.append(read(reply) if reply.status == 200 else ValueError(f"HTTP {reply.status}"))
         except (OSError, ValueError) as e:
             got.append(e)
         except Exception as e:

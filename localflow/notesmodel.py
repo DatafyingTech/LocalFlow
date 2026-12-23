@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple
 from urllib.parse import urlsplit
 
-from . import callname, gpu
+from . import callname, gpu, notes_draft
 from .llm import host_is_local
 
 log = logging.getLogger("localflow.notesmodel")
@@ -53,17 +53,18 @@ class Download(NamedTuple):
 
 RUNTIME = Download("https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-cpu-x64.zip",
                    27446602, "6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f")  # the build of v1.2.0
-WEIGHTS = Download("https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
-                   1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223")
+WEIGHTS = Download("https://huggingface.co/openbmb/MiniCPM5-2B-GGUF/resolve/8ad02b786ab81e33d465e1c80562640c55ab2877/MiniCPM5-2B-Q4_K_M.gguf",
+                   1561318368, "ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd")
 GOOD_IN_OLLAMA = ("gemma3:4b",)
-MEMORY_GB = 1.5  # this much must be free
-MEMORY_TEXT = "about 2 GB, only while it writes"
-TIME_TEXT = "a few minutes for a long call, in the background; it makes way when you dictate"
-CONTEXT = 6144
+MEMORY_GB = 2.0  # this much must be free
+MEMORY_TEXT = "about 1.7 GB, only while it writes"
+TIME_TEXT = "one to two minutes for a call of 10 minutes, in the background; it makes way when you dictate"
+CONTEXT = 3072
 THREADS = 2
 
 SERVER = "llama-server.exe"
-START_S, ANSWER_S = 180.0, 900.0
+START_S = 180.0
+SILENT_S = 300.0  # longest wait for the next word; the first one comes after it has read the call
 WAITS = (2, 5, 15, 30, 60)  # seconds before a broken download goes on; starts again whenever something arrived
 ROOM = 500_000_000  # left free on the disk
 NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000
@@ -71,6 +72,10 @@ NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000
 
 class Problem(Exception):
     """Something that went wrong, in words for the user."""
+
+
+class NoMemory(Problem):
+    """Later there may be more."""
 
 
 class Cancelled(Exception):
@@ -238,14 +243,31 @@ def _start(port: int) -> list[str]:
     at = folder()
     return [str(at / "runtime" / SERVER), "--model", str(at / WEIGHTS.name), "--host", "127.0.0.1", "--port", str(port),
             "--ctx-size", str(CONTEXT), "--threads", str(THREADS), "--threads-batch", str(THREADS), "--parallel", "1", "--cache-ram", "0",
+            "-lm", "none",  # loaded, not mapped: a third less memory
             "--jinja", "--reasoning-budget", "0", "--offline", "--no-webui", "--log-disable"]
+
+
+def _read(reply: Any) -> str:
+    """The answer as it is written, one event a line, until it is complete or only repeats itself."""
+    text = ""
+    for line in reply:
+        line = line.strip().removeprefix(b"data:").strip()
+        if not line.startswith(b"{"):
+            continue
+        event = json.loads(line)
+        said = event["choices"][0]["delta"] if event.get("choices") else event.get("message") or {}
+        piece = said.get("content") or ""
+        text += piece
+        if "\n" in piece and notes_draft.enough(text):
+            break
+    return text
 
 
 @contextlib.contextmanager
 def _own_server(busy: Callable[[], bool]) -> Iterator[Ask]:
     """The model as a process of its own, which is ended afterwards and gives its memory back."""
     if _free_memory_gb() < MEMORY_GB:
-        raise Problem(NO_MEMORY)
+        raise NoMemory(NO_MEMORY)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -261,10 +283,10 @@ def _own_server(busy: Callable[[], bool]) -> Iterator[Ask]:
     address = f"http://127.0.0.1:{port}"
 
     def ask(messages: list, max_tokens: int) -> str:
-        body = {"messages": messages, "temperature": 0, "top_k": 1, "max_tokens": max_tokens, "cache_prompt": False,
-                "chat_template_kwargs": {"enable_thinking": False}}
-        reply = callname.post(f"{address}/v1/chat/completions", body, busy, ANSWER_S, {"Authorization": f"Bearer {key}"})
-        return reply["choices"][0]["message"]["content"]
+        body = {"messages": messages, "stream": True, "temperature": 0, "top_k": 1, "max_tokens": max_tokens, "cache_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": False},
+                "dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 8, "dry_penalty_last_n": 160}  # against saying it again
+        return callname.post(f"{address}/v1/chat/completions", body, busy, SILENT_S, {"Authorization": f"Bearer {key}"}, _read)
 
     try:
         until = time.monotonic() + START_S
@@ -335,8 +357,6 @@ class NotesModel:
 
     def write(self, lines: list[tuple[str, str]], me: str, caller: str, busy: Callable[[], bool]) -> Draft:
         """Raises Problem, callname.Interrupted, OSError or ValueError."""
-        from . import notes_draft
-
         with self._asking(busy) as ask:
             return Draft(*notes_draft.draft(lines, me, caller, ask))
 
@@ -356,9 +376,9 @@ class NotesModel:
         keep = self._llm.get("keep_alive", 0) if model == self._llm.get("model") and gpu.nvidia_present() else 0
 
         def ask(messages: list, max_tokens: int) -> str:
-            body = {"model": model, "messages": messages, "stream": False, "keep_alive": keep,
+            body = {"model": model, "messages": messages, "stream": True, "keep_alive": keep,
                     "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT}}
-            return callname.post(f"{self._host}/api/chat", body, busy, ANSWER_S)["message"]["content"]
+            return callname.post(f"{self._host}/api/chat", body, busy, SILENT_S, read=_read)
 
         return ask
 

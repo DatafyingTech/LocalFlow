@@ -171,6 +171,21 @@ def test_after_many_interruptions_it_gives_up_and_says_so(writer, monkeypatch):
     assert writer.wait()[1:3] == (None, callnotes.GAVE_UP) and len(writer.model.asked) == 2
 
 
+def test_too_little_memory_is_waited_for_unless_somebody_asked(writer, monkeypatch):
+    monkeypatch.setattr(callnotes, "MEMORY_WAIT_S", 0.05)
+
+    def full(busy):
+        if len(writer.model.asked) < 3:
+            raise notesmodel.NoMemory(notesmodel.NO_MEMORY)
+
+    writer.model.does = full
+    writer.add(writer.path)
+    assert writer.wait()[1] is not None and len(writer.model.asked) == 3
+    writer.model.asked.clear()
+    writer.add(writer.path, "asked")
+    assert notesmodel.NO_MEMORY in writer.wait(2)[2] and len(writer.model.asked) == 1
+
+
 def test_a_model_that_stalls_is_stopped(writer, monkeypatch):
     monkeypatch.setattr(callnotes, "LIMIT_S", 0.3)
     writer.model.does = stall

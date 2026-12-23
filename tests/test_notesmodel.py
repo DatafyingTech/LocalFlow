@@ -37,13 +37,20 @@ class Handler(BaseHTTPRequestHandler):
         self._send({"status": "ok"})
 
     def do_POST(self):
-        asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.rfile.read(int(self.headers["Content-Length"]))
         if self.headers["Authorization"] != "Bearer " + os.environ["LLAMA_API_KEY"]:
             return self._send({}, 401)
         if mode == "stalls":
             time.sleep(60)
         answer = {"empty": "", "good": "Three."}.get(mode, "Hi!")
-        self._send({"choices": [{"message": {"content": answer}}], "asked": asked})
+        self.send_response(200)
+        self.end_headers()
+        try:
+            for piece in [*answer, *(["\\nproblem: It is slow."] * 5000 if mode == "loops" else [])]:
+                self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}).encode() + b"\\n\\n")
+            self.wfile.write(b'data: {"choices": []}\\n\\ndata: [DONE]\\n\\n')
+        except OSError:
+            pass
 
     def log_message(self, *args):
         pass
@@ -315,6 +322,27 @@ def test_calls_never_go_to_another_computer_or_to_an_ai_that_is_switched_off(mon
     assert not model.ready
     with pytest.raises(Problem), model._asking(lambda: False):
         pass
+
+
+def test_an_answer_that_only_repeats_itself_is_cut_off(ready):
+    ready.mode = "loops"
+    with notesmodel._own_server(lambda: False) as ask:
+        assert ask([{"role": "user", "content": "x"}], 5).count("slow") < 200
+
+
+def test_ollama_is_asked_and_unloaded_again(monkeypatch, nvidia):
+    sent = []
+
+    def post(address, body, busy, timeout, headers=None, read=None):
+        sent.append((address, body))
+        return read([b'{"message": {"content": "Thr"}}\n', b'{"message": {"content": "ee."}, "done": true}\n'])
+
+    monkeypatch.setattr(callname, "post", post)
+    for card in (False, True):
+        nvidia(card)
+        assert notesmodel.NotesModel(config.DEFAULTS)._ollama("gemma3:4b", lambda: False)([], 5) == "Three."
+    assert [body["keep_alive"] for _, body in sent] == [0, config.DEFAULTS["llm"]["keep_alive"]]
+    assert sent[0][0] == "http://127.0.0.1:11434/api/chat" and sent[0][1]["options"]["num_ctx"] == notesmodel.CONTEXT
 
 
 def test_no_call_text_in_the_log(ready, caplog):
