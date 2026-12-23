@@ -323,7 +323,7 @@ def test_does_nothing_when_ollama_is_not_installed():
 
 def test_not_started_when_cleanup_is_switched_off():
     lau = FakeLauncher()
-    m = make_auto(FakeClient(up=False), lau, should_start=lambda: False)
+    m = make_auto(FakeClient(up=False), lau, wanted=lambda: False)
     m.start()
     assert lau.starts == 0
 

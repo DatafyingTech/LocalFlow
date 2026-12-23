@@ -22,8 +22,17 @@ from .config import resolve_path
 log = logging.getLogger("localflow.asr")
 
 
-# Thread cap for cpu_only engines, so a long file transcription leaves the PC usable.
+# Thread caps on the CPU, so that a call or another program next to it stays usable: 4 for a file
+# (`cpu_only`), and 3 in the app, because live captions use a fourth.
 CPU_ONLY_THREADS = 4
+CPU_APP_THREADS = 3
+
+
+def cpu_threads(cpu_only: bool) -> int:
+    """Threads for an engine that runs on the CPU, or 0 for the library's own choice."""
+    if cpu_only:
+        return min(CPU_ONLY_THREADS, os.cpu_count() or 1)
+    return 0 if gpu.speech_on_nvidia() else min(CPU_APP_THREADS, os.cpu_count() or 1)
 
 
 class CudaNotActiveError(RuntimeError):
@@ -60,6 +69,12 @@ class Engine:
         provs = self.providers()
         return bool(provs) and all(p[0].startswith(("CUDA", "cuda")) for p in provs.values() if p)
 
+
+# The default model, at a fixed revision: the repository's main branch gets new files under the same
+# names, and its history has been rewritten before.
+PARAKEET_MODEL = "nemo-parakeet-tdt-0.6b-v2"
+PARAKEET_REPO = "istupakov/parakeet-tdt-0.6b-v2-onnx"
+PARAKEET_REVISION = "adf8a747f5575a5305f17542fba5c695b2adea18"
 
 # The files onnx-asr actually asks the Hugging Face hub for, per quantization. Listing them
 # here (rather than importing onnx_asr, which drags in onnxruntime) keeps the startup check
@@ -131,10 +146,27 @@ WHISPER_VRAM_MB: dict[str, int] = {"turbo": 2323, "large-v3-turbo": 2323}
 
 
 def parakeet_quantization(cfg: dict[str, Any]) -> str | None:
-    """asr.parakeet_quantization, normalised ("" and "none" both mean fp32)."""
-    q = cfg["asr"].get("parakeet_quantization")
-    q = str(q).strip().lower() if q is not None else ""
-    return q or None if q not in ("none", "null", "") else None
+    """The precision to load: "int8", or None for full precision (fp32).
+
+    asr.parakeet_quantization decides. Unset, it is fp32 with an NVIDIA card and int8 without one.
+    """
+    q = _quantization_setting(cfg)
+    if q:
+        return None if q in ("none", "fp32", "full") else q
+    return None if gpu.speech_on_nvidia() or waiting_for_int8(cfg) else "int8"
+
+
+def _quantization_setting(cfg: dict[str, Any]) -> str:
+    q = str(cfg["asr"].get("parakeet_quantization") or "").strip().lower()
+    return "" if q == "null" else q
+
+
+def waiting_for_int8(cfg: dict[str, Any]) -> bool:
+    """int8 is the right choice here but only fp32 is on disk. fp32 is used until int8 is there,
+    so that an update never leaves somebody without internet without a speech model."""
+    if engine_name(cfg) != "parakeet" or _quantization_setting(cfg) or gpu.speech_on_nvidia():
+        return False
+    return _files_cached(cfg, PARAKEET_FILES[None]) and not _files_cached(cfg, PARAKEET_FILES["int8"])
 
 
 def engine_name(cfg: dict[str, Any]) -> str:
@@ -220,7 +252,34 @@ def model_is_cached(cfg: dict[str, Any]) -> bool:
     wanted = required_model_files(cfg)
     if not wanted:
         return any(models_dir.rglob("*.onnx"))
-    return all(any(models_dir.rglob(name)) for name in wanted)
+    return _files_cached(cfg, wanted)
+
+
+def _files_cached(cfg: dict[str, Any], names: tuple[str, ...]) -> bool:
+    models_dir = resolve_path(cfg["asr"].get("models_dir", "models"))
+    return all(any(models_dir.rglob(name)) for name in names)
+
+
+def parakeet_folder(cfg: dict[str, Any], quant: str | None) -> Path | None:
+    """A complete copy of the default model in this precision, of whatever revision it is."""
+    if cfg["asr"].get("parakeet_model") != PARAKEET_MODEL or quant not in PARAKEET_FILES:
+        return None
+    names = (*PARAKEET_FILES[quant], "config.json")
+    bases = _hub_cache_dirs(resolve_path(cfg["asr"].get("models_dir", "models")))
+    if os.environ.get("HF_HUB_CACHE"):
+        bases.insert(0, Path(os.environ["HF_HUB_CACHE"]))
+    for base in bases:
+        for snapshot in (base / ("models--" + PARAKEET_REPO.replace("/", "--")) / "snapshots").glob("*"):
+            if all((snapshot / name).is_file() for name in names):
+                return snapshot
+    return None
+
+
+def _download_parakeet(quant: str | None) -> str:
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download(PARAKEET_REPO, revision=PARAKEET_REVISION,
+                             allow_patterns=[*PARAKEET_FILES[quant], "config.json"])
 
 
 class _NoTokenNag(logging.Filter):
@@ -342,11 +401,17 @@ class ParakeetEngine(Engine):
 
         so = ort.SessionOptions()
         so.log_severity_level = 3  # errors only; a CPU fallback shows up in get_providers() anyway
-        if self.cpu_only:
-            so.intra_op_num_threads = min(CPU_ONLY_THREADS, os.cpu_count() or 1)
+        threads = cpu_threads(self.cpu_only)
+        if threads:
+            so.intra_op_num_threads = threads
+            so.add_session_config_entry("session.intra_op.allow_spinning", "0")  # idle threads would burn CPU
         t = time.perf_counter()
+        folder = parakeet_folder(self.cfg, self.quant)
+        if folder is None and self.model_name == PARAKEET_MODEL and self.quant in PARAKEET_FILES:
+            folder = _download_parakeet(self.quant)
         self.model = onnx_asr.load_model(
             self.model_name,
+            folder,  # None: a model that only onnx-asr knows how to find
             quantization=self.quant,
             providers=want,
             sess_options=so,
@@ -409,7 +474,7 @@ class WhisperEngine(Engine):
             device=device,
             compute_type=self.compute_type if device == "cuda" else "int8",
             download_root=os.environ.get("HF_HUB_CACHE"),
-            cpu_threads=CPU_ONLY_THREADS if self.cpu_only else 0,
+            cpu_threads=cpu_threads(self.cpu_only),
         )
         log.info("Loaded whisper %s on %s in %.0f ms", self.model_name, device, (time.perf_counter() - t) * 1000)
         self._providers = {"whisper": ["CUDAExecutionProvider" if device == "cuda" else "CPUExecutionProvider"]}

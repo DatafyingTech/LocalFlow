@@ -39,7 +39,8 @@ us first, give us a reasonable window, and publish whatever you like afterwards.
 - Clipboard or keystroke handling that leaks dictated text to another process beyond the normal
   paste into the focused window
 - Writing dictated text somewhere the user was not told about (anything outside `history.jsonl`,
-  `localflow.log` and the transcript of a file the user chose to transcribe)
+  `localflow.log`, and the transcript of a call or a file the user chose to transcribe)
+- Call mode listening when no call was started, or saving call audio
 - A crafted audio or video file that makes file transcription run code, reach the network, or
   overwrite a file
 - Dependency vulnerabilities that are actually reachable from LocalFlow's code paths
@@ -60,12 +61,20 @@ us first, give us a reasonable window, and publish whatever you like afterwards.
 
 ## A note on the attack surface
 
-**LocalFlow takes no network input.** It opens no listening socket, has no server, no update
-check, and no telemetry. The only outbound requests it ever makes are to `http://127.0.0.1:11434`
-(your own Ollama, on loopback) and, exactly once, to Hugging Face to download the speech model if
-it is not already in `models/`. After that the app sets `HF_HUB_OFFLINE=1` on itself and runs with
-no network at all.
+**Out of the box, LocalFlow takes no network input.** It opens no listening socket and has no update
+check and no telemetry. Its outbound requests go to your own Ollama (`llm.host`, by default
+`http://127.0.0.1:11434`) and to Hugging Face, once for each speech model that is not already in
+`models/`.
 
-That means there is no remote attack surface to speak of. The realistic threats are local: a
-malicious `config.yaml`, a tampered model file, a malicious media file you choose to transcribe,
-or a supply-chain problem in a pinned dependency. Those are the ones we care most about hearing.
+**Phone access is an HTTP server, and it is off until you turn it on.** It then listens on
+`127.0.0.1` (port 8770), and LocalFlow runs `tailscale serve`, so the devices on your own Tailscale
+network can reach it; nothing is opened on the local network or the internet. The two requests that
+do something, sending audio to transcribe and warming up the models, need a random token, which is
+stored in `config.yaml`. The status page and `/v1/health` answer without it: they show the version,
+the state of the models and whether something is wrong, and no dictated text. Tailscale encrypts the
+connection; the server itself speaks plain HTTP. Details are in `docs/API.md`.
+
+With phone access on, that server is the remote attack surface. The other realistic threats are
+local: a malicious `config.yaml`, a tampered model file, a malicious media file you choose to
+transcribe, or a supply-chain problem in a pinned dependency. Those are the ones we care most about
+hearing.

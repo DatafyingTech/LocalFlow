@@ -45,9 +45,11 @@ audio:
 asr:
   engine: parakeet              # parakeet (fast, English) | whisper (multilingual fallback)
   parakeet_model: nemo-parakeet-tdt-0.6b-v2
-  parakeet_quantization: null   # null = full precision (about 3.0 GB of VRAM, fastest)
+  parakeet_quantization: null   # null = the best one for this computer: fp32 with an NVIDIA card,
+                                #   int8 without one
+                                # fp32 = full precision (about 3.0 GB of VRAM, fastest on a GPU)
                                 # int8 = Low VRAM mode: about 0.6 GB, roughly a third of a second
-                                #   slower per dictation, same words. Also in the dot menu.
+                                #   slower per dictation on a GPU, same words. Also in the dot menu.
   whisper_model: turbo          # large-v3-turbo; use "small" on CPU-only machines
   whisper_compute_type: float16 # use int8 on CPU
   language: en                  # Whisper only: a code such as es or de, or null to detect it
@@ -126,6 +128,9 @@ cleanup:
 # ---------------------------------------------------------------- optional local LLM (Ollama)
 # Entirely optional. With Ollama absent or stopped, LocalFlow logs it once and uses the rules text.
 llm:
+  enabled: auto                 # auto  = with an NVIDIA card, yes. Without one, LocalFlow times the
+                                #         model once and leaves Ollama alone if it is too slow to help
+                                # true  = always; false = never contact Ollama
   host: http://127.0.0.1:11434
   model: gemma3:4b              # ollama pull gemma3:4b
   polish_model: gemma3:4b       # keep one resident model; a 12B next to Parakeet spills out of VRAM
@@ -198,6 +203,25 @@ history:
   enabled: true
   path: history.jsonl
   max_entries: 5000
+
+# ---------------------------------------------------------------- call mode
+# Hover over the dot and press Call: live captions of the caller and you, and a transcript saved on
+# this computer. The audio itself is never saved.
+call:
+  my_name: Me                   # labels in the captions and the transcript
+  caller_name: Caller
+  speaker: ''                   # part of one output device's name; '' = listen to every output
+  folder: ''                    # where transcripts go; '' = %LOCALAPPDATA%\LocalFlow\calls
+  caption_font_size: 14
+  caption_x: null               # remembered when you move or resize the caption window
+  caption_y: null
+  caption_w: null
+  caption_h: null
+  hide_from_screen_share: true  # captions stay invisible to others when you share your screen
+  partial_interval_s: 0.6       # least time between two updates of live text from the main speech model
+  end_silence_ms: 800           # a pause this long ends a phrase
+  max_segment_s: 10             # a phrase is cut at a short pause after this long
+  auto_stop_min: 15             # stop when nobody spoke and nothing played for this long; 0 = never
 
 # ---------------------------------------------------------------- phone access (docs/API.md)
 # A small HTTP server on 127.0.0.1 only; the Android app reaches it over your Tailscale network

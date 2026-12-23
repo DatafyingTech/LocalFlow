@@ -153,6 +153,19 @@ def process_name(pid: int) -> str:
     return name
 
 
+def monitor_rect(hwnd: int, without_taskbar: bool = False) -> tuple[int, int, int, int] | None:
+    """(left, top, right, bottom) of the monitor a window is on or nearest to."""
+    if not _u32 or not hwnd:
+        return None
+    mi = MONITORINFO()
+    mi.cbSize = ctypes.sizeof(MONITORINFO)
+    mon = _u32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+    if not mon or not _u32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+        return None
+    r = mi.rcWork if without_taskbar else mi.rcMonitor
+    return r.left, r.top, r.right, r.bottom
+
+
 def is_fullscreen(hwnd: int, process: str | None = None) -> bool:
     """Borderless window whose rect covers its whole monitor (desktop/shell windows excluded)."""
     if not _u32 or not hwnd:
@@ -169,15 +182,10 @@ def is_fullscreen(hwnd: int, process: str | None = None) -> bool:
         rect = wintypes.RECT()
         if not _u32.GetWindowRect(hwnd, ctypes.byref(rect)):
             return False
-        mon = _u32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
-        mi = MONITORINFO()
-        mi.cbSize = ctypes.sizeof(MONITORINFO)
-        if not mon or not _u32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+        m = monitor_rect(hwnd)
+        if m is None or m[2] <= m[0] or m[3] <= m[1]:
             return False
-        m = mi.rcMonitor
-        if (m.right - m.left) <= 0 or (m.bottom - m.top) <= 0:
-            return False
-        return rect.left <= m.left and rect.top <= m.top and rect.right >= m.right and rect.bottom >= m.bottom
+        return rect.left <= m[0] and rect.top <= m[1] and rect.right >= m[2] and rect.bottom >= m[3]
     except Exception as e:
         log.debug("is_fullscreen failed: %s", e)
         return False

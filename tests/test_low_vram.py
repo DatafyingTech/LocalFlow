@@ -11,14 +11,18 @@ import pytest
 
 pytest.importorskip("numpy")  # localflow.asr imports numpy at module level
 
+from localflow import gpu  # noqa: E402
 from localflow.asr import (  # noqa: E402
     PARAKEET_FILES,
     PARAKEET_VRAM_MB,
+    cpu_threads,
     download_size,
     model_is_cached,
     parakeet_quantization,
     required_model_files,
 )
+
+speech_on_nvidia = gpu.speech_on_nvidia  # the real one: every test replaces it (conftest)
 
 
 def cfg(models_dir, quant=None, engine="parakeet"):
@@ -42,9 +46,52 @@ def put(models_dir, *names):
     ("int8", "int8"),
     ("INT8", "int8"),
     ("  int8  ", "int8"),
+    ("fp32", None),
 ])
 def test_parakeet_quantization_normalises(tmp_path, value, expected):
     assert parakeet_quantization(cfg(tmp_path, value)) == expected
+
+
+@pytest.mark.parametrize("value,on_disk,expected", [
+    (None, [], "int8"),                                 # a new install
+    (None, [None], None),                               # an update: fp32 until int8 is downloaded
+    (None, [None, "int8"], "int8"),
+    ("null", ["int8"], "int8"),
+    ("fp32", ["int8"], None),                           # a choice stays a choice
+    ("none", ["int8"], None),
+    ("int8", [None], "int8"),
+])
+def test_without_an_nvidia_card_int8_is_the_default(tmp_path, nvidia, value, on_disk, expected):
+    nvidia(False)
+    for q in on_disk:
+        put(tmp_path, *PARAKEET_FILES[q])
+    assert parakeet_quantization(cfg(tmp_path, value)) == expected
+    assert model_is_cached(cfg(tmp_path, value)) == (expected in on_disk)
+
+
+def test_an_install_made_with_cpu_ignores_the_nvidia_card(tmp_path, nvidia):
+    nvidia(True, used=False)
+    assert cpu_threads(False) in (1, 2, 3) and parakeet_quantization(cfg(tmp_path)) == "int8"
+
+
+def test_the_installed_onnxruntime_decides_whether_the_card_is_used(monkeypatch):
+    installed = {"onnxruntime-gpu"}
+
+    def version(name):
+        if name not in installed:
+            raise gpu.importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(gpu.importlib.metadata, "version", version)
+    assert speech_on_nvidia.__wrapped__()
+    installed.clear()
+    assert not speech_on_nvidia.__wrapped__()
+
+
+@pytest.mark.parametrize("has_nvidia,cpu_only,most", [(True, False, 0), (True, True, 4), (False, True, 4), (False, False, 3)])
+def test_threads_are_limited_on_a_cpu_only(nvidia, has_nvidia, cpu_only, most):
+    nvidia(has_nvidia)
+    n = cpu_threads(cpu_only)
+    assert n <= most and (n > 0) == (most > 0)
 
 
 # ---------------------------------------------------------------- which files are needed

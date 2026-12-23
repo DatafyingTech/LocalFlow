@@ -254,6 +254,22 @@ def _c_explorer_menu() -> tuple[str, str]:
     return INFO, 'off (tray menu: "Right-click a file to transcribe")'
 
 
+def _c_ai_cleanup(cfg: dict[str, Any]) -> tuple[str, str]:
+    """Does LocalFlow use the cleanup model on this computer, and if not, why?"""
+    from .llm import OllamaClient
+    from .llmtrial import LlmTrial
+
+    trial = LlmTrial(cfg["llm"], OllamaClient(cfg["llm"]))
+    if trial.off():
+        return INFO, (f"off: {trial.off()}. Dictation uses the built-in rules and does not contact Ollama. "
+                      "Set llm.enabled: true in config.yaml to use the model anyway")
+    if str(cfg["cleanup"].get("level")).lower() == "none":
+        return INFO, "off for normal dictation: cleanup.level is none"
+    if trial.pending():
+        return INFO, "not decided yet: LocalFlow times the model once, when Ollama is running, and uses it if it is fast enough"
+    return OK, "on"
+
+
 def _c_llm_autostart(cfg: dict[str, Any]) -> tuple[str, str]:
     """Will LocalFlow start Ollama itself when a probe finds it down?"""
     llm_cfg = (cfg.get("llm") or {}) if isinstance(cfg, dict) else {}
@@ -282,10 +298,19 @@ def _c_asr_variant(cfg: dict[str, Any]) -> tuple[str, str]:
     if engine != "parakeet":
         return INFO, f"{engine}: Low VRAM mode applies to Parakeet only"
     try:
-        from .asr import PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, parakeet_quantization
+        from . import gpu
+        from .asr import PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, parakeet_quantization, waiting_for_int8
     except Exception as e:  # noqa: BLE001
         return WARN, f"cannot check ({type(e).__name__}: {e})"
     quant = parakeet_quantization(cfg)
+    if not gpu.speech_on_nvidia():
+        if quant == "int8":
+            return OK, "compact model (int8), about 1.2 GB of memory; the faster one on a CPU"
+        if waiting_for_int8(cfg):
+            return INFO, ("full precision (fp32), about 2.8 GB of memory. The compact model is faster on a CPU; "
+                          "LocalFlow downloads it in the background (about 0.7 GB) and uses it from the next start")
+        return OK, ('full precision (fp32), about 2.8 GB of memory. "Compact speech model" in the menu needs less '
+                    "than half and is faster on a CPU")
     gb = PARAKEET_VRAM_LABEL.get(quant, "an unknown amount")
     mb = PARAKEET_VRAM_MB.get(quant)
     measured = f" (measured: {mb} MB)" if mb else ""
@@ -418,6 +443,58 @@ def _c_mic_access(cfg: dict[str, Any]) -> tuple[str, str]:
     return OK, f"opened '{name}' at {rate} Hz and read audio (peak {peak:.6f})"
 
 
+def _c_call_audio(cfg: dict[str, Any]) -> tuple[str, str]:
+    """Open one output and the microphone the way call mode does, for a moment."""
+    import time
+
+    from . import wasapi
+
+    wasapi.co_init()
+    outputs, mic = wasapi.outputs(), wasapi.default_input()
+    want = str((cfg.get("call") or {}).get("speaker") or "")
+    chosen = [o for o in outputs if want.lower() in o.name.lower()]
+    if not outputs:
+        return FAIL, "Windows reports no active output, so there is nothing to caption"
+    if mic is None:
+        return FAIL, "Windows reports no active microphone; your side of a call would be missing"
+    captures = []
+    try:
+        captures.append(wasapi.Capture((chosen or outputs)[0].id, loopback=True))
+        captures.append(wasapi.Capture(mic.id, loopback=False))
+        time.sleep(0.3)
+        heard = [sum(len(packet[2]) for packet in c.read()) for c in captures]
+    except OSError as e:
+        return FAIL, f"could not listen to {'the microphone' if captures else 'an output'}: {e}"
+    finally:
+        for c in captures:
+            c.close()
+    listening = f"{len(chosen)} of {len(outputs)} outputs" if want else f"all {len(outputs)} outputs"
+    if not heard[1]:
+        return WARN, f"{listening} and the microphone opened, but the microphone sent nothing in 0.3 s"
+    if want and not chosen:
+        return WARN, "call.speaker matches no output, so a call listens to all of them"
+    return OK, f"{listening} and the microphone can be captured"
+
+
+def _c_captions(cfg: dict[str, Any]) -> tuple[str, str]:
+    from . import gpu, modelfetch
+
+    if gpu.speech_on_nvidia():
+        return OK, "from the main speech model, on the NVIDIA card"
+    if modelfetch.find(cfg, modelfetch.CAPTIONS):
+        return OK, "from the streaming caption model"
+    return WARN, ("the caption model is not downloaded yet, so words appear only after each phrase; LocalFlow "
+                  "downloads it when it starts, or run install.ps1")
+
+
+def _c_call_folder(cfg: dict[str, Any]) -> tuple[str, str]:
+    from . import calltranscript
+
+    where = calltranscript.folders(cfg)[0]
+    count = len(list(where.glob("*.txt"))) if where.is_dir() else 0
+    return INFO, f"{_safe_path(where)} ({count} saved)"
+
+
 def _c_deps() -> tuple[str, str]:
     missing = []
     for mod in ("yaml", "numpy", "requests", "pyperclip", "pynput", "pystray", "PIL", "onnx_asr", "tkinter"):
@@ -438,9 +515,9 @@ def _c_config(cfg_path: Path) -> tuple[str, str]:
 
 def _c_models(models_dir: Path) -> tuple[str, str]:
     if not models_dir.exists():
-        return WARN, f"{models_dir} does not exist - the model downloads on first run (~2.5 GB)"
+        return WARN, f"{models_dir} does not exist - the model downloads on first run (0.7 to 2.5 GB)"
     gb = _size_gb(models_dir)
-    status = OK if gb > 1.0 else WARN
+    status = OK if gb > 0.6 else WARN
     note = "" if status == OK else "   <- looks too small; the download may have been interrupted"
     return status, f"{models_dir}  ({gb} GB){note}"
 
@@ -535,11 +612,12 @@ def report() -> str:
 
     _lines.append("")
     _lines.append("-- cleanup LLM (optional) -------------------------------------------")
+    _check("AI cleanup", lambda: _c_ai_cleanup(cfg))
     _check("Ollama", lambda: _c_ollama(host))
     _check("Model", lambda: _c_ollama_model(host, model))
     _emit(INFO, "cleanup.level", str((cfg.get("cleanup") or {}).get("level", "?")))
     _emit(INFO, "llm.num_ctx", f"{llm_cfg.get('num_ctx', '?')} (largest request the app can send: about 1,875 tokens)")
-    _emit(INFO, "Ollama re-probe", "every 30 s while unreachable; llm_ok recovers without a restart")
+    _emit(INFO, "Ollama re-probe", "every 30 s while unreachable, unless AI cleanup is off; it recovers without a restart")
     _check("Start Ollama for me", lambda: _c_llm_autostart(cfg))
 
     _lines.append("")
@@ -553,6 +631,12 @@ def report() -> str:
     _check("Input devices", _c_audio)
     _check("Mic access", lambda: _c_mic_access(cfg))
     _emit(INFO, "audio.device", repr((cfg.get("audio") or {}).get("device", "")) + "  ('' = system default)")
+
+    _lines.append("")
+    _lines.append("-- calls ------------------------------------------------------------")
+    _check("Call audio", lambda: _c_call_audio(cfg))
+    _check("Live captions", lambda: _c_captions(cfg))
+    _check("Transcripts", lambda: _c_call_folder(cfg))
 
     _lines.append("")
     _lines.append("-- packages / paths -------------------------------------------------")

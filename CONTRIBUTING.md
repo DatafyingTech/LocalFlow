@@ -31,7 +31,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1   # or double-
   tests check.
 - `-CPU` installs `requirements-cpu.txt` instead: the same pins minus the CUDA wheels, with the
   plain `onnxruntime`. About 2 GB less to download, and useful for checking the no-GPU path.
-- `-SkipSmoke` skips the 2.5 GB speech-model download and the ASR self-test. The app will then
+- `-SkipSmoke` skips the speech-model download (2.5 GB, or 0.8 GB with `-CPU`) and the ASR self-test. The app will then
   download the model itself the first time you run it (it shows a "downloading speech model"
   notification while it does), so this is fine for iterating on the rules pass or the UI. Do not
   use it when you are testing ASR, and do not use it for the run you hand to a user.
@@ -68,10 +68,19 @@ or `localflow/config.py`.
 | `localflow/audio.py` | sounddevice capture, pre-roll ring buffer, hands-free VAD chunking |
 | `localflow/asr.py` | Parakeet (onnx-asr/ONNX Runtime CUDA) and Whisper engines |
 | `localflow/filetranscribe.py` | audio/video file to `.txt`: PyAV decoding, CPU-only, its own process |
+| `localflow/call.py` | call mode: starts and stops a call, follows device changes, feeds captions and transcript |
+| `localflow/wasapi.py` | WASAPI capture of outputs (loopback) and microphones through ctypes |
+| `localflow/callaudio.py` | puts call audio on one timeline and cuts it into speech segments |
+| `localflow/callasr.py` | decodes segments, dictation first; the streaming caption model |
+| `localflow/callecho.py` | recognises the caller's voice in the microphone |
+| `localflow/calltranscript.py` | the call journal, the transcript file, and recovery after a crash |
+| `localflow/captions.py` | the caption window |
+| `localflow/modelfetch.py` | which speech models are missing, and downloading them |
 | `localflow/explorer_menu.py` | the Explorer right-click entry (HKCU registry keys) |
 | `localflow/chunking.py` | cutting long audio at pauses |
 | `localflow/cleanup.py` | deterministic rules pass - pure Python, fully unit tested |
 | `localflow/llm.py` | optional Ollama pass; every failure path returns the input unchanged |
+| `localflow/llmtrial.py` | whether the cleanup model is fast enough on this computer |
 | `localflow/inject.py` | clipboard paste / scan-code typing |
 | `localflow/winfocus.py` | read-only foreground-window and fullscreen detection |
 | `localflow/ui.py` | tray icon + Flow Dot overlay |
@@ -86,7 +95,8 @@ or `localflow/config.py`.
   **Never add torch** - it ships its own cuDNN and breaks the ONNX Runtime CUDA provider.
 - Any LLM/ASR failure path must still paste something. Never lose the user's speech.
 - Nothing leaves the machine: no telemetry, no network calls beyond localhost Ollama and the
-  one-time model download.
+  one-time model downloads.
+- Call text never goes to `localflow.log`, `history.jsonl` or a notification.
 - Says how you tested it: `pytest tests`, and `smoke_asr` output if you touched ASR.
 - README/`config.example.yaml` updated when you add or rename a config key.
 

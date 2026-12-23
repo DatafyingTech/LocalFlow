@@ -6,6 +6,61 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+**Call mode: live captions of both sides of a call, and a transcript when it ends.** Hover over the
+dot and press **Call**. Dictation is also much faster on computers without an NVIDIA GPU.
+
+### Added
+
+- **Call mode.** It listens to your speakers and your microphone, so it works with any softphone,
+  Teams, Zoom or browser call. A caption window shows **Caller** and **Me** as they speak, and a plain
+  text transcript is saved when you press **Stop**. Everything runs on your computer, and no audio is
+  saved. Dictation keeps working during a call and goes first. Use a headset: with loudspeakers, words
+  you say while the caller is talking can be missing.
+- **A panel on the dot** with **Call** and **Last transcript**, or **Stop** and **Captions** during a
+  call, shown while the mouse is over it. The same entries are in the menu.
+- **A transcript survives a crash.** A call that was cut off is restored at the next start, up to the
+  last few seconds. When the folder for transcripts cannot be used, the default one is; when neither
+  can, LocalFlow says so and lets you copy the text.
+- **`llm.enabled`** (`auto`, `true` or `false`) decides whether AI cleanup is used at all.
+- **`--doctor` checks call mode** and says whether AI cleanup is used, and why not.
+
+### Changed
+
+- **Without an NVIDIA GPU, the compact (int8) speech model is the default** and uses three processor
+  threads. Existing installs download it once (about 0.7 GB) and use it from the next start. To keep
+  full precision, set `asr.parakeet_quantization: fp32`. The same goes for installs made with `-CPU`.
+- **Without an NVIDIA GPU, AI cleanup is timed once**, when you have not dictated for half a minute. If
+  the model cannot start answering in time, it is switched off and Ollama is no longer contacted, so
+  dictations stop waiting for it. With an NVIDIA GPU nothing changes.
+- **Updating an install without an NVIDIA GPU no longer asks** whether to continue in CPU mode. The
+  new answer applies from the update after this one.
+
+### Fixed
+
+- **The speech model is downloaded at a fixed revision.** Its repository changed this month, so new
+  installs were getting different files than the ones LocalFlow was tested with.
+- **Switching between normal and Low VRAM mode no longer breaks dictation.** When the other model was
+  not on disk yet, the switch failed and left LocalFlow without a speech engine. The model is now
+  downloaded first, while you keep dictating, and if that fails nothing changes.
+- **A switch made while LocalFlow is paused now applies when you resume**, not only after a restart.
+- **Quick dictations in a row are no longer lost.** One that you started before the text of the previous
+  ones appeared could be cut off or dropped.
+- **A recording is kept when anything goes wrong with a dictation**, in
+  `%LOCALAPPDATA%\LocalFlow\failed_audio`, and a notification says so. Until now this only happened when
+  the speech engine failed.
+- **`cleanup.level: none` no longer starts, probes or warms up Ollama.**
+- **A cleanup model that never answers is no longer asked every 38 seconds for ever.** The checks get
+  rarer, and after a quarter of an hour happen only when you dictate.
+
+### Notes
+
+- Many places require everyone's consent before a call is recorded or transcribed.
+- Without an NVIDIA GPU, live captions use NVIDIA's streaming FastConformer model (131 MB, CC-BY-4.0),
+  downloaded once.
+- `update.bat` is all an existing install needs.
+
 ## [0.4.1] - 2026-12-22
 
 Fixes for right-click transcription, found in a second review of 0.4.0.

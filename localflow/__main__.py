@@ -8,6 +8,7 @@ queue so hands-free chunks are pasted strictly in order.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import gc
 import logging
 import os
@@ -25,8 +26,13 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, explorer_menu, inject, llm, winfocus
-from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
+from . import autostart, cleanup, config, explorer_menu, gpu, inject, llm, modelfetch, winfocus
+from .llmtrial import LlmTrial
+from .asr import (PARAKEET_MODEL, CudaNotActiveError, create_engine, download_size, model_is_cached,
+                  parakeet_quantization)
+from .call import CallManager
+from .callasr import SharedEngine, StreamingEngine
+from .captions import CaptionWindow
 from .history import History
 from .locks import FairLock
 from .hotkeys import Hotkeys
@@ -95,6 +101,10 @@ def setup_logging(debug: bool) -> None:
 
 
 class App:
+    calls: CallManager | None = None
+    llm_trial: LlmTrial | None = None
+    _switching = False  # the other speech model is being downloaded or loaded
+
     def __init__(self, cfg: dict, cfg_path: Path):
         self.cfg = cfg
         self.cfg_path = cfg_path
@@ -129,8 +139,11 @@ class App:
             self.llm, interval_s=30.0, on_back=self._on_llm_back,
             autostart=bool(cfg["llm"].get("autostart_ollama", True)),
             host=cfg["llm"].get("host", ""),
-            should_start=lambda: str(self.cfg["cleanup"].get("level", "light")).lower() != "none",
+            wanted=self._llm_wanted,
         )
+        self.llm_trial = LlmTrial(cfg["llm"], self.llm)
+        # a cleanup model on the CPU would take the time that a call needs
+        self.llm.hold = lambda: not gpu.nvidia_present() and self.calls is not None and self.calls.busy
         self._autostart_on = False
 
         self.pill = FlowBar(
@@ -138,9 +151,17 @@ class App:
             on_click=self.toggle_handsfree,
             on_moved=self._pill_moved,
             menu_spec=self.menu_spec,
+            call_spec=self.call_spec,
             enabled=bool(cfg["ui"].get("overlay", True)),
         )
         self.tray = Tray(menu_spec=self.menu_spec)
+        self.calls = CallManager(
+            cfg, SharedEngine(self) if gpu.speech_on_nvidia() else StreamingEngine(self),
+            captions=CaptionWindow(cfg["call"], on_stop=self.stop_call, on_open=self.open_last_call,
+                                   on_copy=lambda: self.calls.copy_unsaved(), on_moved=self._captions_moved),
+            notify=self.tray.notify,
+            on_active=lambda active: self.pill.set_call(active),
+        )
         self.hotkeys = Hotkeys(
             cfg["hotkeys"],
             on_ptt_start=self.start_recording,
@@ -171,25 +192,42 @@ class App:
     @property
     def llm_ok(self) -> bool:
         """Live answer from the monitor (not a startup-only flag)."""
-        return self.llm_mon.ok
+        t = self.llm_trial
+        return self.llm_mon.ok and not (t is not None and (t.off() or t.pending()))
+
+    def _llm_off(self) -> str:
+        """Why the cleanup model must not be contacted at all, or ""."""
+        return self.llm_trial.off() if self.llm_trial is not None else ""
+
+    def _llm_wanted(self) -> bool:
+        """Contact Ollama without being asked: at startup and to see whether it came back."""
+        return not self._llm_off() and str(self.cfg["cleanup"].get("level", "light")).lower() != "none"
 
     def _on_llm_back(self) -> None:
-        """Ollama returned after being down: warm it once, exactly as at startup."""
+        """Ollama answers: load the model, or first find out whether it is fast enough here."""
         lvl = self.cfg["cleanup"].get("level", "light")
         level = lvl if lvl in llm.LEVEL_RULES else "light"
+        if self.llm_trial.pending():
+            threading.Thread(target=self._try_llm, args=(level,), name="llm-trial", daemon=True).start()
+        elif not self._llm_off():
+            self.llm.warm_now(level=level)
 
-        def _warm():
-            try:
-                ms = self.llm.warmup(level=level)
-                log.info("LLM %s warm in %.0f ms", self.llm.model, ms)
-            except Exception as e:  # noqa: BLE001
-                log.warning("re-warm after Ollama returned failed: %s", e)
+    def _try_llm(self, level: str) -> None:
+        why = self.llm_trial.run(level, idle=lambda: not (self.llm.hold() or self.busy() or self._pipe_lock.locked()))
+        if llm.looks_unreachable(why):
+            self.llm_mon.mark_down(why)  # another trial when it is back
 
-        threading.Thread(target=_warm, name="llm-warm-recovered", daemon=True).start()
+    def _prepare_llm(self, level: str) -> None:
+        """Dictation starts: get the model ready while the user speaks."""
+        if level == "none" or self._llm_off():
+            return
+        self.probe_llm_async()  # Ollama may have come back since the last dictation
+        if self.llm_ok:
+            self.llm.warm_if_idle(level)
 
     def probe_llm_async(self) -> None:
         """Re-probe Ollama off the calling thread (used on the hotkey path, which must not block)."""
-        if self.llm_mon.ok:
+        if self.llm_mon.ok or self._llm_off():
             return
         threading.Thread(target=self.llm_mon.check, name="llm-probe", daemon=True).start()
 
@@ -216,17 +254,28 @@ class App:
 
         hf_label = "Stop hands-free" if self.handsfree else "Start hands-free dictation"
         pause_item = ("cmd", "Resume (reload models)", self.resume) if self.paused else ("cmd", "Pause (free GPU)", self.pause)
+        if self.calls.active:
+            calls = [("cmd", "Stop call transcript", self.stop_call), ("cmd", "Show captions", self.calls.show_captions)]
+        else:
+            calls = [("cmd", "Start call transcript", self.start_call)]
         return [
             ("label", f"LocalFlow {__version__} — {self.state}"),
             ("sep",),
             ("cmd", hf_label, self.toggle_handsfree),
+            *calls,
+            *([("cmd", "Copy unsaved call transcript", self.calls.copy_unsaved)] if self.calls.unsaved else []),
+            ("cmd", "Open last call transcript", self.open_last_call),
+            ("cmd", "Open transcripts folder", self.calls.open_folder),
+            ("sep",),
             ("cmd", "Re-paste last (Shift+Alt+Z)", self.repaste),
             pause_item,
             ("sep",),
             ("menu", "Cleanup level", levels),
+            *([("label", f"AI cleanup is off: {self._llm_off()}")] if self._llm_off() else []),
             ("menu", "ASR engine (restart to apply)", engines),
             ("menu", "Microphone", mics),
-            ("check", "Low VRAM mode (frees 2.4 GB, slower)", self.low_vram_on, self.toggle_low_vram),
+            ("check", "Low VRAM mode (frees 2.4 GB, slower)" if gpu.speech_on_nvidia() else "Compact speech model (less memory)",
+             self.low_vram_on, self.toggle_low_vram),
             ("check", "Force keystroke typing", lambda: bool(self.cfg["inject"].get("force_scancode", False)), self.toggle_force_scancode),
             ("check", "Hide dot in fullscreen apps", lambda: bool(self.cfg["ui"].get("hide_when_fullscreen", False)), self.toggle_hide_fullscreen),
             ("check", "Auto-pause in fullscreen apps", lambda: bool(self.cfg["gpu"].get("auto_pause_fullscreen", False)), self.toggle_auto_pause),
@@ -248,6 +297,43 @@ class App:
             ("cmd", "Quit LocalFlow", self.quit),
         ]
 
+    # ------------------------------------------------------------------ calls
+    def call_spec(self) -> list:
+        """Buttons of the panel next to the dot."""
+        if self.calls.active:
+            return [("Stop", self.stop_call), ("Captions", self.calls.show_captions)]
+        items = [("Call", self.start_call)]
+        if self.calls.last_transcript is not None:
+            items.append(("Last transcript", self.open_last_call))
+        return items
+
+    def start_call(self) -> None:
+        """Record at once. Speech is decoded as soon as the engine is there."""
+        if self.load_error:
+            self.tray.notify(f"{self.load_error}\n{self.LOAD_REMEDY}", "LocalFlow: speech engine")
+            return
+        self.calls.start()
+        if self.paused:
+            threading.Thread(target=self.resume, name="call-resume", daemon=True).start()
+
+    def stop_call(self) -> None:
+        self.calls.stop()
+
+    def open_last_call(self) -> None:
+        self.calls.open_last()
+
+    def _captions_moved(self, x: int, y: int, w: int, h: int) -> None:
+        self.cfg["call"].update(caption_x=x, caption_y=y, caption_w=w, caption_h=h)
+        self.save_cfg()
+
+    def _call_needs_engine(self) -> bool:
+        """Tell the user when a call is using the speech engine, so it cannot be unloaded now."""
+        if self.calls is None or not self.calls.busy:
+            return False
+        self.tray.notify("Stop the call transcript first." if self.calls.active else
+                         "The last call transcript is still being written. Try again in a moment.", "LocalFlow")
+        return True
+
     # ------------------------------------------------------------------ state / settings
     def set_state(self, state: str, text: str | None = None) -> None:
         self.state = state
@@ -264,8 +350,10 @@ class App:
         self.cfg["cleanup"]["level"] = level
         self.save_cfg()
         log.info("cleanup level -> %s", level)
-        if level != "none" and self.llm_ok:
-            threading.Thread(target=self.llm.warmup, kwargs={"level": level}, daemon=True).start()
+        if level != "none":
+            self.probe_llm_async()  # it was left alone while the level was "none"
+            if self.llm_ok:
+                self.llm.warm_now(level=level)
 
     def set_engine(self, name: str) -> None:
         if name == self.cfg["asr"]["engine"]:
@@ -364,7 +452,8 @@ class App:
 
         Measured on an RTX 4070 SUPER: 3,019 MB and 74 ms per dictation at full precision,
         625 MB and 429 ms at int8, with word-for-word identical transcripts on four real
-        recordings. So this trades about a third of a second for about 2.4 GB of VRAM.
+        recordings. So this trades about a third of a second for about 2.4 GB of VRAM. On a CPU
+        int8 is the faster one too, and the default (asr.parakeet_quantization).
         """
         if (self.cfg["asr"].get("engine") or "parakeet").lower() != "parakeet":
             self.tray.notify("Low VRAM mode applies to the Parakeet speech engine only.", "LocalFlow")
@@ -372,43 +461,67 @@ class App:
         if self.busy():
             self.tray.notify("LocalFlow is busy. Finish this dictation, then try again.", "LocalFlow")
             return
-        want_int8 = not self.low_vram_on()
-        self.cfg["asr"]["parakeet_quantization"] = "int8" if want_int8 else None
-        self.save_cfg()
-        log.info("low VRAM mode -> %s", "on (int8)" if want_int8 else "off (full precision)")
-        threading.Thread(target=self._reload_engine, args=(want_int8,), name="low-vram", daemon=True).start()
+        if self._call_needs_engine():
+            return
+        if self._switching:
+            self.tray.notify("The other speech model is still being downloaded.", "LocalFlow")
+            return
+        self._switching = True
+        threading.Thread(target=self._switch_precision, args=(not self.low_vram_on(),), name="low-vram", daemon=True).start()
 
-    def _reload_engine(self, want_int8: bool) -> None:
-        """Rebuild the speech engine with the current config, off the menu thread."""
-        label = "Low VRAM mode" if want_int8 else "Full precision"
-        if self.paused or not self.ready:
-            self.tray.notify(f"{label} will be used the next time the speech model loads.", "LocalFlow")
-            return
-        if not self._pipe_lock.acquire(timeout=30):
-            self.tray.notify(f"LocalFlow stayed busy, so {label} will apply at the next restart.", "LocalFlow")
-            return
+    def _switch_precision(self, want_int8: bool) -> None:
+        """Download the other speech model if needed, then load it, then save the setting. Dictation
+        goes on with the old model until then, and keeps it if anything fails."""
+        on_nvidia = gpu.speech_on_nvidia()
+        label = "Full precision" if not want_int8 else "Low VRAM mode" if on_nvidia else "The compact speech model"
+        asr_cfg = self.cfg["asr"]
+        old = asr_cfg.get("parakeet_quantization")
+        new = "int8" if want_int8 else None if on_nvidia else "fp32"  # unset means int8 without an NVIDIA card
         try:
-            if not model_is_cached(self.cfg):
-                size = download_size(self.cfg)
-                self.tray.notify(f"Downloading the compact speech model ({size}). This happens once.", "LocalFlow")
-            self.set_state("loading")
-            t = time.perf_counter()
-            try:
-                if self.engine is not None:
-                    self.engine.unload()
-                gc.collect()
-                self.engine = create_engine(self.cfg)
-                self.engine.load()
-                self.engine.warmup()
-            except Exception as e:  # noqa: BLE001
-                log.exception("switching to %s failed", label)
-                self.set_state("error", "ASR reload failed")
-                self.tray.notify(f"Could not switch: {e}", "LocalFlow error")
-                return
-            self.set_state("idle")
+            wanted = {**self.cfg, "asr": {**asr_cfg, "parakeet_quantization": new}}
+            if not model_is_cached(wanted) and asr_cfg.get("parakeet_model") == PARAKEET_MODEL:
+                which = "compact" if want_int8 else "full-precision"
+                self.tray.notify(f"Downloading the {which} speech model ({download_size(wanted)}). This happens once. "
+                                 "You can keep dictating.", "LocalFlow")
+                if not modelfetch.fetch(self.cfg, modelfetch.SPEECH["int8" if want_int8 else None]):
+                    self.tray.notify(f"The {which} speech model could not be downloaded, so nothing was changed. "
+                                     "Check the internet connection and try again.", "LocalFlow")
+                    return
+            with self._pipe_lock:  # after the dictations that are waiting
+                with self._pause_lock:  # not while it is being paused or resumed
+                    later = self.paused or not self.ready
+                    if later:
+                        asr_cfg["parakeet_quantization"] = new
+                        self.save_cfg()
+                    if self.paused:
+                        self.engine = None  # Resume makes a new one
+                if later:
+                    self.tray.notify(f"{label} will be used the next time the speech model loads.", "LocalFlow")
+                    return
+                self._set_worker_state("loading")
+                t = time.perf_counter()
+                try:
+                    asr_cfg["parakeet_quantization"] = new
+                    self.replace_engine(warm=True)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("switching to %s failed", label)
+                    asr_cfg["parakeet_quantization"] = old
+                    try:
+                        self.replace_engine(warm=True)
+                    except Exception:  # noqa: BLE001
+                        log.exception("the previous speech model cannot be loaded either")
+                        self._set_worker_state("error")
+                        self.tray.notify(f"The speech model could not be loaded: {e}\n{self.LOAD_REMEDY}", "LocalFlow error")
+                        return
+                    self._set_worker_state("paused" if self.paused else "idle")
+                    self.tray.notify(f"Could not switch, so nothing was changed: {e}", "LocalFlow error")
+                    return
+                self.save_cfg()
+                self._set_worker_state("paused" if self.paused else "idle")
             ms = (time.perf_counter() - t) * 1000
             log.info("%s active: speech engine reloaded in %.0f ms (GPU=%s)", label, ms, self.engine.on_gpu())
             self.tray.notify(
+                f"{label} is active." if not on_nvidia else
                 "Low VRAM mode is on: the speech model now uses about 0.6 GB instead of 3.0 GB, "
                 "and each dictation takes about a third of a second longer."
                 if want_int8 else
@@ -416,7 +529,7 @@ class App:
                 "LocalFlow",
             )
         finally:
-            self._pipe_lock.release()
+            self._switching = False
 
     def toggle_hide_fullscreen(self) -> None:
         on = not self.cfg["ui"].get("hide_when_fullscreen", False)
@@ -456,6 +569,10 @@ class App:
 
     def pause(self, auto: bool = False) -> None:
         """Unload Parakeet and evict gemma from VRAM. PTT only beeps until Resume."""
+        if auto and self.calls is not None and self.calls.busy:
+            return  # the call itself may be the fullscreen window
+        if not auto and self._call_needs_engine():
+            return
         with self._pause_lock:
             if self.paused or not self.ready:
                 return
@@ -469,7 +586,8 @@ class App:
             t = time.perf_counter()
             try:
                 if self.engine is not None:
-                    self.engine.unload()
+                    with self.engine_lock():
+                        self.engine.unload()
             except Exception:
                 log.exception("ASR unload failed")
             gc.collect()
@@ -485,10 +603,11 @@ class App:
             self.set_state("loading")
             t = time.perf_counter()
             try:
-                if self.engine is None:
-                    self.engine = create_engine(self.cfg)
-                self.engine.load()
-                self.engine.warmup()
+                with self.engine_lock():
+                    if self.engine is None:
+                        self.engine = create_engine(self.cfg)
+                    self.engine.load()
+                    self.engine.warmup()
             except Exception as e:
                 log.exception("ASR reload failed")
                 self.set_state("error", "ASR reload failed")
@@ -498,9 +617,8 @@ class App:
             self._auto_paused = False
             self.set_state("idle")
             log.info("resumed: ASR reloaded in %.0f ms (GPU=%s)", (time.perf_counter() - t) * 1000, self.engine.on_gpu())
-        if self.llm_ok:
-            lvl = self.cfg["cleanup"]["level"]
-            threading.Thread(target=self.llm.warmup, kwargs={"level": lvl if lvl != "none" else "light"}, daemon=True).start()
+        if self.llm_ok and self._llm_wanted():
+            self.llm.warm_now(level=self.cfg["cleanup"]["level"])
 
     def about(self) -> None:
         engine = getattr(self.engine, "name", self.cfg["asr"].get("engine", "?"))
@@ -647,16 +765,10 @@ class App:
             log.error("audio open failed: %s", e)
             self.tray.notify(f"Microphone error: {e}", "LocalFlow")
 
-        if self.llm_mon.start():
-            lvl = self.cfg["cleanup"]["level"]
-
-            def _warm(level=lvl if lvl != "none" else "light"):
-                # in the background: a saturated GPU (game + render) can make this take minutes,
-                # and dictation must not wait for it (calls fall back to rules until it is warm)
-                ms = self.llm.warmup(level=level)
-                log.info("LLM %s warm in %.0f ms", self.llm.model, ms)
-
-            threading.Thread(target=_warm, name="llm-warm-startup", daemon=True).start()
+        if not self._llm_wanted():
+            log.info("AI cleanup is off (%s); Ollama is not contacted", self._llm_off() or "cleanup.level: none")
+        elif self.llm_mon.start():
+            self._on_llm_back()  # in the background; dictation uses the rules until the model is warm
         elif self.llm.available():
             log.warning("Ollama is running but model %s is missing (ollama pull %s); LLM cleanup disabled "
                         "until it appears (re-checked every 30 s)", self.llm.model, self.llm.model)
@@ -670,6 +782,8 @@ class App:
         self.set_state("idle")
         self.tray.set_state("idle", f"LocalFlow {__version__} — hold {'+'.join(sorted(self.hotkeys.ptt))} to talk")
         log.info("LocalFlow %s ready.", __version__)
+        self.calls.recover()
+        threading.Thread(target=modelfetch.fetch_missing, args=(self.cfg,), name="model-fetch", daemon=True).start()
 
     # ------------------------------------------------------------------ recording
     def start_recording(self, polish: bool = False) -> None:
@@ -679,12 +793,7 @@ class App:
             beep("error", self._sounds())  # engines unloaded: Resume from the tray / dot menu first
             return
         self.polish_mode = polish
-        self.probe_llm_async()  # Ollama may have come back since the last dictation
-        if self.llm_ok:
-            # the key just went down: if Ollama has unloaded gemma (keep_alive), reload it now so the
-            # load overlaps with the user speaking instead of adding to the paste latency
-            lvl = self.cfg["cleanup"]["level"]
-            self.llm.warm_if_idle(lvl if lvl != "none" else "light")
+        self._prepare_llm("high" if polish else self._level_for_window(inject.foreground_window_title()))
         try:
             self.recorder.start()
         except Exception as e:
@@ -712,9 +821,13 @@ class App:
             self.recorder.cancel()
             self.set_state("idle")
             return
-        audio = self.recorder.stop()
+        self._submit(self.recorder.stop(), self.polish_mode, False)
         beep("stop", self._sounds())
-        self._queue.put((audio, self.polish_mode, False))
+
+    def _submit(self, audio, polish: bool | str, from_handsfree: bool) -> None:
+        """Queue a finished recording. The state changes first: the next one may start right away."""
+        self.set_state("processing")
+        self._queue.put((audio, polish, from_handsfree))
 
     def toggle_handsfree(self) -> None:
         if not self.ready:
@@ -724,15 +837,10 @@ class App:
             return
         if self.handsfree:
             self.handsfree = False
-            audio = self.recorder.stop()
+            # whole: one transcription of the whole speech, cleaned at the enhanced level
+            self._submit(self.recorder.stop(),
+                         self.cfg["cleanup"].get("handsfree_level", "high") if self._handsfree_whole() else False, True)
             beep("handsfree_off", self._sounds())
-            if self._handsfree_whole():
-                # one transcription of the whole speech, cleaned at the enhanced level
-                self._queue.put((audio, self.cfg["cleanup"].get("handsfree_level", "high"), True))
-            else:
-                self._queue.put((audio, False, True))
-            if self._queue.empty() and self.state != "processing":
-                self.set_state("idle")
             log.info("hands-free off")
         else:
             chunked = not self._handsfree_whole()
@@ -746,6 +854,8 @@ class App:
                 return
             self.handsfree = True
             self.polish_mode = False
+            self._prepare_llm(self.cfg["cleanup"].get("handsfree_level", "high") if not chunked
+                              else self.cfg["cleanup"].get("level", "light"))
             self.set_state("handsfree")
             beep("handsfree", self._sounds())
             self._start_level_feed()
@@ -801,7 +911,9 @@ class App:
                     self._process(audio, polish, from_handsfree)
             except Exception:
                 log.exception("pipeline failed")
-                self.set_state("error")
+                saved = self._save_failed_audio(audio)
+                self._set_worker_state("error")
+                self._notify_failed("This dictation could not be finished.", saved)
             finally:
                 self._queue.task_done()
 
@@ -816,23 +928,50 @@ class App:
         if self.handsfree:
             self.set_state("handsfree")
         else:
-            self.set_state("done" if ok else "error")
+            self._set_worker_state("done" if ok else "error")
+
+    def _set_worker_state(self, state: str) -> None:
+        """Show how a dictation is going, unless the user is already recording the next one."""
+        if not self.recorder.recording:
+            self.set_state(state)
+
+    def engine_lock(self) -> FairLock:
+        """Held while the speech engine runs or is replaced, by dictation and calls alike. A thread
+        that needs `_pipe_lock` too takes that one first."""
+        return self.__dict__.setdefault("_asr_lock", FairLock())
+
+    def replace_engine(self, failed=None, warm: bool = False) -> None:
+        """Load the speech engine again. With `failed`, only if nobody has replaced that one yet."""
+        with self.engine_lock():
+            if failed is not None and self.engine is not failed:
+                return
+            if self.engine is not None:
+                try:
+                    self.engine.unload()
+                except Exception:  # noqa: BLE001 - it is being thrown away
+                    log.debug("engine.unload failed", exc_info=True)
+            gc.collect()
+            self.engine = create_engine(self.cfg)
+            self.engine.load()
+            if warm:
+                self.engine.warmup()
 
     def _transcribe(self, prepared) -> str:
         """engine.transcribe, in pieces of at most asr.max_chunk_s for long Parakeet clips.
 
         faster-whisper windows long audio itself, so Whisper always gets the whole clip.
         """
-        max_s = float((self.cfg.get("asr") or {}).get("max_chunk_s", 30) or 0)
-        if getattr(self.engine, "name", "") == "whisper" or max_s <= 0:
-            return self.engine.transcribe(prepared)
-        sr = getattr(getattr(self, "recorder", None), "sr", 16000)
-        pieces = audiomod.split_on_pauses(prepared, sr, max_s=max_s, min_s=max_s * 2 / 3)
-        if len(pieces) == 1:
-            return self.engine.transcribe(prepared)
-        texts = [(self.engine.transcribe(p) or "").strip() for p in pieces]
-        log.debug("long clip transcribed in %d pieces of up to %.0f s", len(pieces), max_s)
-        return " ".join(t for t in texts if t)
+        with self.engine_lock():
+            max_s = float((self.cfg.get("asr") or {}).get("max_chunk_s", 30) or 0)
+            if getattr(self.engine, "name", "") == "whisper" or max_s <= 0:
+                return self.engine.transcribe(prepared)
+            sr = getattr(getattr(self, "recorder", None), "sr", 16000)
+            pieces = audiomod.split_on_pauses(prepared, sr, max_s=max_s, min_s=max_s * 2 / 3)
+            if len(pieces) == 1:
+                return self.engine.transcribe(prepared)
+            texts = [(self.engine.transcribe(p) or "").strip() for p in pieces]
+            log.debug("long clip transcribed in %d pieces of up to %.0f s", len(pieces), max_s)
+            return " ".join(t for t in texts if t)
 
     def run_pipeline(self, audio, *, mode: str = "ptt", level_override: str | None = None, app_title: str = "") -> PipelineResult:
         """Audio -> text, with no side effects (no state change, injection, history or log line).
@@ -947,10 +1086,10 @@ class App:
         if not ok:
             log.info("clip dropped: %s", why)
             if not self.handsfree:
-                self.set_state("idle")
+                self._set_worker_state("idle")
             return
         if not self.handsfree:
-            self.set_state("processing")
+            self._set_worker_state("processing")
         title = inject.foreground_window_title()
         icfg = self.cfg["inject"]
         # `polish` is False (normal), True (polish hotkey) or a level name: a whole hands-free
@@ -974,7 +1113,7 @@ class App:
                 if self.handsfree:
                     self.set_state("handsfree")
                 else:
-                    self.set_state("idle")
+                    self._set_worker_state("idle")
             else:
                 log.info("nothing to paste after cleanup (raw=%r)", res.raw)
                 self._after_state()
@@ -1071,7 +1210,7 @@ class App:
         # /v1/dictate passes probe=False: there the probe runs in the background, because a
         # synchronous one against a dead or hung Ollama cost the phone up to 1.8 s per request
         # before transcription even started.
-        if probe:
+        if probe and not self._llm_off():
             self.llm_mon.check()
         else:
             self.probe_llm_async()
@@ -1122,7 +1261,8 @@ class App:
         """The phone started recording: reload the cleanup model in the background if it was
         unloaded after idling, exactly as the desktop does on hotkey key-down."""
         loaded = True
-        self.llm_mon.check()
+        if not self._llm_off():
+            self.llm_mon.check()
         if self.llm is not None and self.llm_ok:
             try:
                 level = self.cfg["cleanup"].get("handsfree_level", "high")
@@ -1220,17 +1360,12 @@ class App:
         log.warning("ASR failed (%s); reloading the speech engine and retrying this dictation",
                     str(first_error).splitlines()[0][:160])
         try:
-            self.set_state("loading")
+            self._set_worker_state("loading")
         except Exception:  # noqa: BLE001
             pass
         try:
             t = time.perf_counter()
-            try:
-                self.engine.unload()
-            except Exception:  # noqa: BLE001
-                log.debug("engine.unload during recovery failed", exc_info=True)
-            self.engine = create_engine(self.cfg)
-            self.engine.load()
+            self.replace_engine()
             # no separate warmup: the retry below is the first run anyway, and the user is waiting
             reload_ms = (time.perf_counter() - t) * 1000
             t = time.perf_counter()
@@ -1239,19 +1374,20 @@ class App:
         except Exception as e2:
             log.error("ASR still failing after an engine reload: %s", str(e2).splitlines()[0][:200])
             saved = self._save_failed_audio(prepared)
-            try:
-                self.tray.notify("The speech engine could not recover. Right-click the dot and "
-                                 "choose Restart LocalFlow." + (f" The recording was saved to {saved}." if saved else ""),
-                                 "LocalFlow")
-            except Exception:  # noqa: BLE001
-                pass
+            self._notify_failed("The speech engine could not recover. Right-click the dot and choose Restart LocalFlow.", saved)
             raise ASRError(str(e2)) from first_error
         log.info("speech engine reloaded in %.0f ms (GPU=%s); the dictation was recovered",
                  reload_ms, self.engine.on_gpu())
         return raw, ms_asr
 
+    def _notify_failed(self, what: str, saved: str) -> None:
+        try:
+            self.tray.notify(what + (f" The recording was saved to {saved}." if saved else ""), "LocalFlow")
+        except Exception:  # noqa: BLE001
+            pass
+
     def _save_failed_audio(self, audio) -> str:
-        """Keep a recording the speech engine could not transcribe (failed_audio/*.wav), so an
+        """Keep a recording that could not be turned into text (failed_audio/*.wav), so an
         utterance is never simply gone. Returns the path, or "" if it could not be written."""
         try:
             import wave
@@ -1260,7 +1396,7 @@ class App:
 
             d = FAILED_AUDIO_DIR
             d.mkdir(parents=True, exist_ok=True)
-            p = d / time.strftime("%Y%m%d-%H%M%S.wav")
+            p = d / f"{dt.datetime.now():%Y%m%d-%H%M%S-%f}.wav"
             sr = int(getattr(getattr(self, "recorder", None), "sr", 16000))
             with wave.open(str(p), "wb") as w:
                 w.setnchannels(1)
@@ -1303,6 +1439,8 @@ class App:
         """
         log.info("restart requested from the menu")
         self._finish_in_flight()
+        if self.calls is not None:
+            self.calls.shutdown()  # before the hard exit below can cut it off
         pid = os.getpid()
         repo = str(config.PROJECT_DIR)
         pyw = str(Path(sys.executable).with_name("pythonw.exe"))
@@ -1337,6 +1475,8 @@ class App:
             self.fullscreen.stop()
             self.hotkeys.stop()
             self.recorder.close()
+            if self.calls is not None:
+                self.calls.shutdown()
             self.pill.stop()
             srv, self.server = self.server, None
             if srv is not None:

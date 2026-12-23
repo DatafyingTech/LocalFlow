@@ -18,6 +18,7 @@ import socket
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -165,6 +166,42 @@ def test_the_breaker_closes_when_the_background_probe_sees_the_model_answer(hung
         time.sleep(0.05)
     assert not c.breaker_open() and c._breaker_until == 0.0
     assert len(probes) == 2
+
+
+def test_a_model_that_never_answers_is_asked_less_and_less_and_then_only_on_demand(monkeypatch):
+    from localflow import llm
+
+    now = [100.0]
+    waits, probes, threads = [], [], []
+    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(llm.time, "sleep", lambda s: (waits.append(s), now.__setitem__(0, now[0] + s)))
+    monkeypatch.setattr(llm.threading, "Thread", lambda target, **k: SimpleNamespace(
+        start=lambda: threads.append(target), is_alive=lambda: False))
+    c = OllamaClient({"breaker_s": 30})
+    c.probe_inference = lambda timeout=10.0: bool(probes.append(now[0]))
+    c.trip("stalled: test")
+    threads.pop()()  # the background loop, start to finish
+    assert waits == [28, 58, 118, 238, 478] and len(probes) == llm.BREAKER_PROBES
+    now[0] += 60
+    assert c.breaker_open() and not threads
+    now[0] += llm.BREAKER_RECHECK_S
+    assert c.breaker_open() and c.breaker_open() and len(threads) == 1  # one question for two dictations
+    c.probe_inference = lambda timeout=10.0: True
+    threads.pop()()
+    assert not c.breaker_open()
+
+
+def test_the_model_is_not_asked_while_a_call_runs(monkeypatch):
+    from localflow import llm
+
+    c = OllamaClient({"breaker_s": 30})
+    calls, held = [], [True, True, False]
+    monkeypatch.setattr(llm.time, "sleep", lambda s: calls.append(s))
+    c.hold = lambda: held.pop(0) if held else False
+    c.probe_inference = lambda timeout=10.0: calls.append("probe") or True
+    c._breaker_until = 1.0
+    c._probe_loop()
+    assert calls == [28, 1.0, 1.0, "probe"]
 
 
 def test_breaker_s_zero_disables_the_breaker(hung):

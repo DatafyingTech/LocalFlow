@@ -51,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
     "asr": {
         "engine": "parakeet",  # parakeet | whisper
         "parakeet_model": "nemo-parakeet-tdt-0.6b-v2",
-        "parakeet_quantization": None,  # None (fp32) | "int8"
+        "parakeet_quantization": None,  # None = fp32 with an NVIDIA card, int8 without | "int8" | "fp32"
         "whisper_model": "turbo",  # large-v3-turbo; also distil-large-v3, large-v3
         "whisper_compute_type": "float16",
         "language": "en",
@@ -98,6 +98,9 @@ DEFAULTS: dict[str, Any] = {
         },
     },
     "llm": {
+        # "auto": use it with an NVIDIA card, and otherwise only if one timed trial shows that it answers
+        # in time; True / False: always / never
+        "enabled": "auto",
         "host": "http://127.0.0.1:11434",
         "model": "gemma3:4b",  # benchmarked: 265-660 ms medium on 10-40 words; qwen3 reasons inline
         "polish_model": "gemma3:4b",  # same model: two resident models spill out of VRAM with Parakeet
@@ -150,6 +153,23 @@ DEFAULTS: dict[str, Any] = {
         # resume ~5 s after it goes away. Off by default; the tray menu has a manual "Pause (free GPU)".
         "auto_pause_fullscreen": False,
         "auto_resume_delay_s": 5,
+    },
+    "call": {
+        # live captions and a saved transcript of a call: hover over the dot and press Call
+        "my_name": "Me",  # labels in the captions and the transcript
+        "caller_name": "Caller",
+        "speaker": "",  # substring of one output device; "" = listen to every output
+        "folder": "",  # where transcripts go; "" = %LOCALAPPDATA%\LocalFlow\calls
+        "caption_font_size": 14,
+        "caption_x": None,  # remembered when you move or resize the caption window
+        "caption_y": None,
+        "caption_w": None,
+        "caption_h": None,
+        "hide_from_screen_share": True,  # captions stay invisible to others when you share the screen
+        "partial_interval_s": 0.6,  # least time between two updates of live text from the main speech model
+        "end_silence_ms": 800,  # a pause this long ends a phrase
+        "max_segment_s": 10,  # a phrase is cut at a short pause after this long
+        "auto_stop_min": 15,  # stop when nobody spoke and nothing played for this long; 0 = never
     },
     "history": {
         "enabled": True,
