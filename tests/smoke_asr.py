@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from localflow import config as cfgmod  # noqa: E402
 from localflow import asr as asrmod  # noqa: E402
+from localflow import modelfetch  # noqa: E402
 from localflow.asr import create_engine  # noqa: E402
 
 SAMPLE = ROOT / "tests" / "sample_tts.wav"
@@ -89,6 +90,10 @@ def main() -> int:
     audio = read_wav(wav)
     dur = len(audio) / 16000
     print(f"Clip: {wav.name}  {dur:.2f} s  rms={float(np.sqrt(np.mean(audio**2))):.4f}")
+
+    for model in modelfetch.missing(cfg):  # a CPU install also gets the caption model and the compact speech model
+        print(f"Downloading {model.repo} ({model.size}). This happens once.", flush=True)
+        modelfetch.fetch(cfg, model)
 
     eng = create_engine(cfg)
     t0 = time.perf_counter()
