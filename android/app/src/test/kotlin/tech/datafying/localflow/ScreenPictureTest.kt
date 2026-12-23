@@ -37,6 +37,7 @@ import org.robolectric.shadows.ShadowSettings
 @Config(qualifiers = "w384dp-h823dp-port-notnight-600dpi")
 class ScreenPictureTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
+    private val loopback = java.net.InetAddress.getByName("127.0.0.1")
     private val status = 40
     private val navigation = 24
 
@@ -96,7 +97,7 @@ class ScreenPictureTest {
             repeat(3) {
                 pc.enqueue(MockResponse().setBody("""{"ok":true,"version":"0.5.1","engine":"parakeet","gpu":true,"llm":"gemma3:4b","llm_ok":true,"ready":true,"error":""}"""))
             }
-            pc.start()
+            pc.start(loopback, 0)
             Settings(app).serverUrl = "http://127.0.0.1:${pc.port}"
             Settings(app).token = "example-token"
             run()
@@ -126,7 +127,7 @@ class ScreenPictureTest {
     @Test
     fun pcUnreachable() {
         setUpEverything()
-        val nobody = java.net.ServerSocket(0).use { it.localPort }
+        val nobody = java.net.ServerSocket(0, 1, loopback).use { it.localPort }
         Settings(app).serverUrl = "http://127.0.0.1:$nobody"
         Settings(app).token = "example-token"
         open("screen-error-light", look = ::shownAsIfNamed)

@@ -60,7 +60,7 @@ class OverlayServiceTest {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
                 if (request.path!!.startsWith("/v1/dictate")) dictate else MockResponse().setBody("""{"warming":true}""")
         }
-        pc.start()
+        pc.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
         Settings(app).serverUrl = "http://127.0.0.1:${pc.port}"
         Settings(app).token = "example-token"
     }

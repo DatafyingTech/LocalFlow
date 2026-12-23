@@ -226,6 +226,21 @@ On Android 8 to 12 the order is 2 → 3 → 4, as before. The phone also tells t
 previous result was delivered (`last_insert` in [API.md](API.md)), so the PC log shows when
 typing failed.
 
+### Line breaks
+
+The PC may lay out lists and letters with line breaks. With each dictation the phone says whether the
+focused field can take them, as a query parameter of `POST /v1/dictate`:
+
+| Name | Values | Default | Meaning |
+|---|---|---|---|
+| `multiline` | `1`, `0` | absent | `1`: the focused field takes line breaks. `0`: it has a single line. Left out when the phone cannot tell. PCs that do not know the parameter ignore it. |
+
+The answer comes from the field's input type where LocalFlow types through the keyboard's channel, and
+from the accessibility information about the field otherwise. If text with line breaks arrives for a
+single-line field all the same (from an older PC, say), each break becomes a space. A line break never
+sends a message: a result that is nothing but a line break is not typed through the keyboard's channel,
+because browsers and React Native apps would take it for the Enter key. Only "press enter" does that.
+
 ### Recent insertions
 
 The setup screen has a **Typing into apps** card with a **Recent insertions** list: the last 15

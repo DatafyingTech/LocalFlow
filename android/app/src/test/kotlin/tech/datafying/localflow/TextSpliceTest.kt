@@ -76,6 +76,13 @@ class TextSpliceTest {
     }
 
     @Test
+    fun oneLineHasNoBreaksOfAnyKindLeft() {
+        assertEquals("Dear Sam, Thank you. Bye", TextSplice.oneLine("Dear Sam,\r\n\r\nThank you. \n  Bye"))
+        assertEquals("a b c", TextSplice.oneLine("a\u2028b\u0085c"))
+        assertEquals("no  breaks\there", TextSplice.oneLine("no  breaks\there"))
+    }
+
+    @Test
     fun caretOutOfRangeIsClamped() {
         val r = TextSplice.splice("abc", 10, 10, "d", separate = false)
         assertEquals("abcd", r.text)

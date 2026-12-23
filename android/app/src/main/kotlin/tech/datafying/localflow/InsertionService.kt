@@ -41,6 +41,9 @@ class InsertionService : AccessibilityService() {
     /** What [insert] did. [reason] lists why the better methods failed ("" when the first worked). */
     data class Result(val method: Method, val reason: String, val pkg: String?)
 
+    /** Where the user is about to dictate. [multiline] is null when nothing says whether it takes line breaks. */
+    data class Field(val pkg: String?, val multiline: Boolean?)
+
     companion object {
         private const val TAG = "LocalFlow.Insert"
         /** Characters before the cursor to ask for when deciding on the separator space. */
@@ -203,6 +206,20 @@ class InsertionService : AccessibilityService() {
         null
     }
 
+    /** The focused field, for the API's `app` and `multiline`. */
+    fun focusedField(): Field = Field(
+        focusedPackage(),
+        try { takesBreaks { findFocusedNode() } } catch (e: Exception) { null },
+    )
+
+    /** What the editor says about itself comes first; many apps leave the node's flag out. */
+    private inline fun takesBreaks(node: () -> AccessibilityNodeInfo?): Boolean? {
+        if (editorHasInput() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            InsertPolicy.multiline(inputMethod?.currentInputEditorInfo?.inputType)?.let { return it }
+        }
+        return node()?.takeIf { it.isEditable }?.isMultiLine
+    }
+
     private fun editorPackage(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
         val im = inputMethod ?: return null
@@ -232,8 +249,8 @@ class InsertionService : AccessibilityService() {
             return node
         }
 
-        fun clip(): String {
-            clipText?.let { return it }
+        fun clip(text: String) {
+            if (clipText == text) return
             val n = target()
             val before = if (n != null && !n.isShowingHintText) {
                 val t = n.text?.toString() ?: ""
@@ -243,9 +260,11 @@ class InsertionService : AccessibilityService() {
             val c = if (TextSplice.needsSeparator(before, separate)) " $text" else text
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("LocalFlow", c))
-            clipText = c
-            return c
+            clipText = text
         }
+
+        /** For the ways that go through the node; the input connection knows its own editor. */
+        fun fitted(): String = InsertPolicy.fit(text, takesBreaks { target() })
 
         var used = Method.CLIPBOARD
         for (m in InsertPolicy.order(Build.VERSION.SDK_INT)) {
@@ -255,13 +274,13 @@ class InsertionService : AccessibilityService() {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             tryCommit(text, separate, pressEnter) { pkg = pkg ?: it }
                         } else "needs Android 13"
-                    Method.SETTEXT -> trySetText(target(), text, separate, pressEnter)
+                    Method.SETTEXT -> trySetText(target(), fitted(), separate, pressEnter)
                     Method.PASTE -> {
                         val n = target()
                         when {
                             n == null -> "no focused node"
                             else -> {
-                                clip()
+                                clip(fitted())
                                 if (n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
                                     if (pressEnter) pressEnterOnNode(n)
                                     null
@@ -269,7 +288,7 @@ class InsertionService : AccessibilityService() {
                             }
                         }
                     }
-                    Method.CLIPBOARD -> { clip(); null }
+                    Method.CLIPBOARD -> { clip(text); null }   // for any field, so as it came
                 }
             } catch (e: Exception) {
                 "${m.wire} threw ${e.javaClass.simpleName}"
@@ -317,6 +336,8 @@ class InsertionService : AccessibilityService() {
         InsertPolicy.commitBlocker(ic != null, im.currentInputStarted, info?.inputType)?.let { return it }
         ic!!
         info!!
+        val fitted = InsertPolicy.fit(text, InsertPolicy.multiline(info.inputType))
+        InsertPolicy.breakBlocker(fitted)?.let { return it }
 
         // Only ask the editor what precedes the cursor when it matters (a hands-free follow-up).
         val before: CharSequence? = if (separate) {
@@ -331,7 +352,7 @@ class InsertionService : AccessibilityService() {
                 null
             }
         } else null
-        val piece = if (InsertPolicy.commitSeparator(before, separate)) " $text" else text
+        val piece = if (InsertPolicy.commitSeparator(before, separate)) " $fitted" else fitted
         ic.commitText(piece, 1, null)
         if (pressEnter) {
             val plan = InsertPolicy.enterPlan(info.inputType, info.imeOptions)
