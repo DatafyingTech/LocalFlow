@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 
 /**
  * The floating dot, or with [asPill] the recording pill that grows out of it: the X, the waveform and
- * the tick, with the tick where the dot was. Both draw the same [motion], so one can take over from the
+ * the tick. Both draw the same [motion], so one can take over from the
  * other without a jump. On the app's own screens it is a picture of a state at whatever size it is given.
  *
  * The view only draws; OverlayService interprets the gestures.
@@ -42,18 +42,19 @@ class DotView @JvmOverloads constructor(
 
         /**
          * Which control of the open pill is [along] pixels from the middle of the dot, towards the
-         * middle of the screen. The finger that opened the pill rests on the tick, on either side.
+         * middle of the screen. [tickAtHome]: the tick is where the dot was, the X at the far end.
          */
-        fun regionAt(along: Float, density: Float): Region = when {
-            along > (PILL_DP - TOUCH_DP) * density - TOUCH_DP / 2 * density -> Region.CANCEL
-            along < TOUCH_DP / 2 * density -> Region.CONFIRM
+        fun regionAt(along: Float, density: Float, tickAtHome: Boolean): Region = when {
+            along > (PILL_DP - TOUCH_DP) * density - TOUCH_DP / 2 * density -> if (tickAtHome) Region.CANCEL else Region.CONFIRM
+            along < TOUCH_DP / 2 * density -> if (tickAtHome) Region.CONFIRM else Region.CANCEL
             else -> Region.DOT
         }
     }
 
     private val painter = DotPainter()
-    /** The dot leaves the drawing to the pill while the pill is on screen. */
-    var covered = false
+
+    /** Nothing to see: the pill while it waits for its turn, and the dot while the pill lies over it. */
+    var blank = asPill
         set(value) {
             if (field != value) {
                 field = value
@@ -63,9 +64,6 @@ class DotView @JvmOverloads constructor(
 
     /** The pill opens towards the middle of the screen: to the left when the dot is on the right. */
     var opensLeft = true
-
-    /** Called once, when the pill has been drawn for the first time and is about to show. */
-    var onFirstDraw: (() -> Unit)? = null
 
     /** The time, for drawing a given moment in tests. */
     var clock: () -> Long = SystemClock::uptimeMillis
@@ -86,11 +84,7 @@ class DotView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        onFirstDraw?.let {
-            onFirstDraw = null
-            it()
-        }
-        if (covered) return
+        if (blank) return
         val now = clock()
         motion.at(now)
         val h = height.toFloat()
@@ -98,11 +92,11 @@ class DotView @JvmOverloads constructor(
             val home = touchPx() / 2f
             painter.draw(
                 canvas, motion, if (opensLeft) width - home else home, h / 2,
-                UNIT_DP * resources.displayMetrics.density, if (opensLeft) -1 else 1,
+                UNIT_DP * resources.displayMetrics.density, if (opensLeft) -1 else 1, motion.open, motion.hand,
             )
         } else {
             val unit = if (width == touchPx()) UNIT_DP * resources.displayMetrics.density else min(width, height) / ROOM
-            painter.draw(canvas, motion, width / 2f, h / 2, unit, if (opensLeft) -1 else 1)
+            painter.draw(canvas, motion, width / 2f, h / 2, unit, 1, 0f, 1 - motion.hand)
         }
         if (motion.moves(now)) postInvalidateOnAnimation()
     }

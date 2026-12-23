@@ -32,6 +32,7 @@ object DotArt {
     const val OPEN_MS = 220f
     const val CLOSE_MS = 200f
     const val LIGHT_MS = 100f      // a button lighting up under the finger
+    const val HAND_MS = 60f        // the shadow passes between the dot's window and the pill's
     const val BAR_MS = 90f         // the waveform moves on by one bar
 
     const val FACE_TOP = 0xFF2D3746.toInt()

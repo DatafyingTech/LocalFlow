@@ -51,7 +51,7 @@
     <string name="err_unreachable">The PC is offline or asleep</string>
 
     <string name="section_how">How to use it</string>
-    <string name="how_to">Hold the dot and talk; let go to send. Slide onto the X first to throw the recording away.\n\nOr tap it once and talk hands-free for as long as you like. Tap the tick when you are done, or the X to throw it away.\n\nDrag it anywhere; it settles on the nearest edge. By default it only appears while a text field is active or the keyboard is up.</string>
+    <string name="how_to">Hold the dot and talk; let go to send. Slide onto the X first to throw the recording away.\n\nOr tap it once and talk hands-free for as long as you like. Tap the tick on the right when you are done, or the X on the left to throw it away.\n\nDrag it anywhere; it settles on the nearest edge. By default it only appears while a text field is active or the keyboard is up.</string>
     <string name="legend_ready">Ready</string>
     <string name="legend_listening">Recording while you hold it</string>
     <string name="legend_handsfree">Recording hands-free until you tap it</string>

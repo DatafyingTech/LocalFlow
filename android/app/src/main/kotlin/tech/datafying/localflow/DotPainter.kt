@@ -73,20 +73,23 @@ class DotPainter {
 
     /**
      * Draws the picture [m] holds with the middle of the dot at ([x], [y]), [unit] pixels to a unit.
-     * The pill opens to the left when [way] is -1, to the right when it is 1.
+     * The pill is [open] by so much, to the left when [way] is -1, to the right when it is 1. [shade] is
+     * the strength of the shadow and the dark outline.
      */
-    fun draw(canvas: Canvas, m: DotMotion, x: Float, y: Float, unit: Float, way: Int) {
+    fun draw(canvas: Canvas, m: DotMotion, x: Float, y: Float, unit: Float, way: Int, open: Float, shade: Float) {
         rings = (GLOW * unit / 3).roundToInt().coerceIn(8, 28)      // fine enough not to be seen one by one
-        val run = m.open * DotArt.RUN
+        val run = open * DotArt.RUN
         val left = min(0f, way * run)
         val right = max(0f, way * run)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(unit, unit)
 
+        soft.alpha = (255 * shade).roundToInt()
         shadow(canvas, left, right)
+        soft.alpha = 255
         box.set(left - R - HAIR, -R - HAIR, right + R + HAIR, R + HAIR)
-        fill.color = DotArt.alpha(BLACK, 0.34f)              // a dark hairline, for white pages
+        fill.color = DotArt.alpha(BLACK, 0.34f * shade)              // a dark hairline, for white pages
         canvas.drawRoundRect(box, R + HAIR, R + HAIR, fill)
 
         box.set(left - R, -R, right + R, R)
@@ -212,10 +215,19 @@ class DotPainter {
     // ---------------------------------------------------------------- the X and the tick
     private fun buttons(canvas: Canvas, m: DotMotion, run: Float, way: Int) {
         if (m.open <= 0) return
-        val send = DotArt.smooth(0.45f, 1f, m.open)          // where the dot was, once the mark has moved away
-        if (send > 0) button(canvas, 0f, DotArt.TICK, DotArt.INK, 0f, send * (1 - 0.6f * m.cancel))
-        val drop = DotArt.smooth(DotArt.RUN - 14f, DotArt.RUN, run)   // the end of the pill uncovers it
-        if (drop > 0) button(canvas, way * (DotArt.RUN - 5 * (1 - drop)), DotArt.CROSS, DotArt.CALL, m.cancel, drop)
+        val home = DotArt.smooth(0.45f, 1f, m.open)          // where the dot was, once the mark has moved away
+        val far = DotArt.smooth(DotArt.RUN - 14f, DotArt.RUN, run)    // the end of the pill uncovers it
+        val farX = way * (DotArt.RUN - 5 * (1 - far))
+        tick(canvas, m, if (m.tickAtHome) 0f else farX, if (m.tickAtHome) home else far)
+        cross(canvas, m, if (m.tickAtHome) farX else 0f, if (m.tickAtHome) far else home)
+    }
+
+    private fun tick(canvas: Canvas, m: DotMotion, x: Float, shown: Float) {
+        if (shown > 0) button(canvas, x, DotArt.TICK, DotArt.INK, 0f, shown * (1 - 0.6f * m.cancel))
+    }
+
+    private fun cross(canvas: Canvas, m: DotMotion, x: Float, shown: Float) {
+        if (shown > 0) button(canvas, x, DotArt.CROSS, DotArt.CALL, m.cancel, shown)
     }
 
     private fun button(canvas: Canvas, x: Float, shape: FloatArray, light: Int, lit: Float, shown: Float) {

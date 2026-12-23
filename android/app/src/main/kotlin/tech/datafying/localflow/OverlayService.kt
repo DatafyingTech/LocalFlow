@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
  *
  * Gestures on the compact dot:
  *   hold      -> push-to-talk; release = send (release over [x] = discard)
- *   tap       -> hands-free on; tap the dot or [check] = send, [x] = discard
+ *   tap       -> hands-free on; tap the waveform or [check] = send, [x] = discard
  *   drag      -> move; snaps to the nearest edge and remembers
  *   tap while the red mark stays (the recording did not get through) -> send the kept audio again
  *
@@ -78,6 +78,12 @@ class OverlayService : Service(), View.OnTouchListener {
         private const val LOADING_POLL_MS = 3_000L
         private const val PAUSED_POLL_MS = 15_000L
         private const val SNAP_MS = 220L
+        /** From the first frame of a new window to when Android has really put it on the screen. */
+        private const val WINDOW_MS = 50L
+        /** For when Android does not tell that a frame is done. */
+        private const val FRAME_TIMEOUT_MS = 250L
+        /** The second tap of a double tap must not end the hands-free recording that the first one began. */
+        private const val DOUBLE_TAP_MS = 600L
 
         @Volatile
         var isRunning: Boolean = false
@@ -115,12 +121,11 @@ class OverlayService : Service(), View.OnTouchListener {
     /** The recording pill while it is on screen, closing included. */
     private var pill: DotView? = null
     private lateinit var pillLp: WindowManager.LayoutParams
-    private val pillClosed = Runnable { removePill() }
-    private var leaving: DotView? = null
-    private val dropLeavingPill = Runnable {
-        leaving?.let { try { wm.removeView(it) } catch (e: Exception) { Log.w(TAG, "removeView", e) } }
-        leaving = null
-    }
+    private var pillOpenedAt = 0L
+    /** The pill's window has reached the screen, so what it draws is seen. */
+    private var pillShown = false
+    /** Goes up whenever the pill opens, closes or goes, so that whatever was under way for it before is void. */
+    private var pillTurn = 0
     private var onRight = true                      // the edge the dot rests on
     private var snap: ValueAnimator? = null
     /** What the dot shows while nothing is going on: ready, or that the PC is still loading or paused. */
@@ -211,7 +216,6 @@ class OverlayService : Service(), View.OnTouchListener {
         recorder?.discard()
         recorder = null
         removePill()
-        dropLeavingPill.run()
         if (::dot.isInitialized && dot.isAttachedToWindow) {
             try { wm.removeView(dot) } catch (e: Exception) { Log.w(TAG, "removeView", e) }
         }
@@ -412,52 +416,112 @@ class OverlayService : Service(), View.OnTouchListener {
         pillLp.y = lp.y
     }
 
-    /** Lays the pill over the dot; it starts to open once it has been drawn, so nothing of it is missed. */
-    private fun openPill() {
-        main.removeCallbacks(pillClosed)
-        landOnEdge()
-        dot.opensLeft = onRight
-        dot.motion.speed = DotView.animationScale(this)
-        if (pill != null) {                                      // still closing after the previous one
-            dot.motion.open(true, SystemClock.uptimeMillis())
-            pill?.invalidate()
-            return
-        }
+    /**
+     * Adds the pill's window, still blank. Android needs a few frames to bring a new window to the screen,
+     * so this happens as soon as a finger lands on the dot; when it turns out to be a drag it goes again.
+     */
+    private fun addPill() {
         val p = DotView(this, motion = dot.motion, asPill = true)
         p.setOnTouchListener(this)
         p.setOnClickListener { onTap(DotView.Region.CONFIRM) }
-        p.onFirstDraw = {
-            if (recorder != null) dot.motion.open(true, SystemClock.uptimeMillis())
-            dot.covered = true
-        }
         pill = p
+        pillShown = false
         pillLp = overlayParams(p.pillPx(), "LocalFlow recording")
+        landOnEdge()
         placePill()
-        describe()
         try {
             wm.addView(p, pillLp)
         } catch (e: Exception) {
             Log.w(TAG, "could not show the pill", e)             // recording goes on; the dot shows it
             pill = null
+            return
+        }
+        whenDrawn(p, WINDOW_MS) {
+            if (pill === p) {
+                pillShown = true
+                if (!p.blank && recorder != null) unfold(p)
+            }
         }
     }
 
-    private fun closePill() {
+    private fun openPill() {
+        landOnEdge()
+        dot.motion.speed = DotView.animationScale(this)
+        // Holding: letting go where the finger rests always sends. Tapping: the X is on the left and the
+        // tick on the right, on either edge of the screen.
+        dot.motion.tickAtHome = currentMode == ApiClient.MODE_PTT || onRight
+        pillOpenedAt = SystemClock.uptimeMillis()
+        pillTurn++
+        if (pill == null) addPill()
         val p = pill ?: return
-        dot.motion.open(false, SystemClock.uptimeMillis())
-        p.invalidate()
-        main.removeCallbacks(pillClosed)
-        main.postDelayed(pillClosed, (DotArt.CLOSE_MS * dot.motion.speed).toLong() + 20)
+        describe()
+        p.blank = false                                          // for now the same picture as the dot
+        if (pillShown) unfold(p)
     }
 
-    /** The dot draws itself again first; the pill goes a few frames later, so there is never neither. */
+    /** The pill is on the screen: it takes over the shadow and opens; the dot stays until that is seen. */
+    private fun unfold(p: DotView) {
+        val now = SystemClock.uptimeMillis()
+        val turn = pillTurn
+        pillOpenedAt = now
+        dot.motion.handOver(true, now)
+        dot.motion.open(true, now)
+        dot.invalidate()
+        whenDrawn(p, handMs()) { if (turn == pillTurn) dot.blank = true }
+    }
+
+    /** The same way back: close, let the dot draw itself underneath, pass the shadow on, then go. */
+    private fun closePill() {
+        val p = pill ?: return
+        val turn = ++pillTurn
+        dot.motion.open(false, SystemClock.uptimeMillis())
+        p.invalidate()
+        main.postDelayed({
+            if (turn == pillTurn) {
+                dot.blank = false
+                whenDrawn(dot, 0) {
+                    if (turn == pillTurn) {
+                        dot.motion.handOver(false, SystemClock.uptimeMillis())
+                        p.invalidate()
+                        whenDrawn(dot, handMs()) { if (turn == pillTurn) removePill() }
+                    }
+                }
+            }
+        }, (DotArt.CLOSE_MS * dot.motion.speed).toLong() + 20)
+    }
+
+    private fun handMs() = (DotArt.HAND_MS * dot.motion.speed).toLong() + 20
+
     private fun removePill() {
         val p = pill ?: return
-        dropLeavingPill.run()
         pill = null
-        leaving = p
-        dot.covered = false
-        main.postDelayed(dropLeavingPill, 50)
+        pillTurn++
+        dot.motion.handOver(false, SystemClock.uptimeMillis())
+        dot.blank = false
+        try { wm.removeView(p) } catch (e: Exception) { Log.w(TAG, "removeView", e) }
+    }
+
+    /** The finger has gone and nothing was recorded. */
+    private fun dropUnusedPill() {
+        if (recorder == null && pill?.blank == true) removePill()
+    }
+
+    /** Runs [then] on the main thread, [extraMs] after the next frame of [view] has been handed to the screen. */
+    private fun whenDrawn(view: View, extraMs: Long, then: () -> Unit) {
+        var done = false
+        val once = Runnable {
+            if (!done) {
+                done = true
+                then()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            view.viewTreeObserver.registerFrameCommitCallback { main.postDelayed(once, extraMs) }
+        } else {
+            view.postOnAnimation { view.postOnAnimation { main.postDelayed(once, extraMs) } }
+        }
+        main.postDelayed(once, FRAME_TIMEOUT_MS + extraMs)
+        view.invalidate()
     }
 
     // ------------------------------------------------------------------ visibility
@@ -549,6 +613,7 @@ class OverlayService : Service(), View.OnTouchListener {
             // a recording from a dot that is no longer on screen.
             main.removeCallbacks(longPress)
             moved = false
+            removePill()
         }
         if (visible) {
             dot.motion.speed = DotView.animationScale(this)
@@ -572,6 +637,7 @@ class OverlayService : Service(), View.OnTouchListener {
                 pttFired = false
                 if (recorder == null && state != DotView.State.PROCESSING) {
                     main.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                    if (pill == null) addPill()
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -587,9 +653,10 @@ class OverlayService : Service(), View.OnTouchListener {
                 }
                 val dx = ev.rawX - downRawX
                 val dy = ev.rawY - downRawY
-                if (!moved && pill == null && hypot(dx, dy) > touchSlop) {
+                if (!moved && recorder == null && hypot(dx, dy) > touchSlop) {
                     moved = true
                     main.removeCallbacks(longPress)
+                    removePill()
                 }
                 if (moved) {
                     lp.x = (startX + dx).toInt()
@@ -602,24 +669,27 @@ class OverlayService : Service(), View.OnTouchListener {
                 when {
                     pttFired -> if (region(ev) == DotView.Region.CANCEL) discard() else stopAndSend()
                     moved -> snapToEdge()
+                    state == DotView.State.HANDSFREE && ev.downTime - pillOpenedAt < DOUBLE_TAP_MS -> {}
                     else -> onTap(region(ev))
                 }
+                dropUnusedPill()
             }
             MotionEvent.ACTION_CANCEL -> {
                 main.removeCallbacks(longPress)
                 if (pttFired) stopAndSend() else if (moved) snapToEdge()
+                dropUnusedPill()
             }
         }
         return true
     }
 
-    /** The control under the finger. The tick is where the dot was, whichever edge that is. */
+    /** The control under the finger. */
     private fun region(ev: MotionEvent): DotView.Region {
         if (pill == null || recorder == null) return DotView.Region.DOT
         val at = IntArray(2)
         dot.getLocationOnScreen(at)
         val along = ev.rawX - (at[0] + dot.width / 2f)
-        return DotView.regionAt(if (onRight) -along else along, resources.displayMetrics.density)
+        return DotView.regionAt(if (onRight) -along else along, resources.displayMetrics.density, dot.motion.tickAtHome)
     }
 
     private fun onTap(region: DotView.Region) {

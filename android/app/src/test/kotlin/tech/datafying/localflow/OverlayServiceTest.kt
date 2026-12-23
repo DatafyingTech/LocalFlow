@@ -161,8 +161,73 @@ class OverlayServiceTest {
         touch(MotionEvent.ACTION_UP)
         until("done") { dot.motion.state == State.DONE }
         assertTrue(dictations().single().contains("mode=handsfree"))
-        pass(500)
-        assertEquals(1, windows().size)
+        until("the pill has gone") { windows().size == 1 }
+    }
+
+    private fun handsFree(left: Boolean) {
+        if (left) {
+            Settings(app).dotX = 0
+            Settings(app).dotY = 500
+        }
+        start()
+        tap()
+        assertEquals(State.HANDSFREE, dot.motion.state)
+    }
+
+    private fun tap(dx: Float = 0f) {
+        touch(MotionEvent.ACTION_DOWN, dx)
+        touch(MotionEvent.ACTION_UP, dx)
+    }
+
+    @Test
+    fun `hands-free on the left edge has the X on the left`() {
+        handsFree(left = true)
+        pass(1500)
+        tap()
+        pass(300)
+        assertEquals(State.IDLE, dot.motion.state)
+        assertEquals(0, dictations().size)
+    }
+
+    @Test
+    fun `hands-free on the left edge has the tick on the right`() {
+        handsFree(left = true)
+        pass(1500)
+        tap(150f)
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals(1, dictations().size)
+    }
+
+    @Test
+    fun `hands-free on the right edge has the X on the left`() {
+        handsFree(left = false)
+        pass(1500)
+        tap(-150f)
+        pass(300)
+        assertEquals(State.IDLE, dot.motion.state)
+        assertEquals(0, dictations().size)
+    }
+
+    @Test
+    fun `a double tap only starts hands-free, on either edge`() {
+        handsFree(left = true)
+        for (i in 0 until 2) {
+            pass(200)
+            tap()
+            assertEquals(State.HANDSFREE, dot.motion.state)
+        }
+        pass(1000)
+        tap(150f)
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals(1, dictations().size)
+    }
+
+    @Test
+    fun `a double tap on the right edge does not end the recording either`() {
+        handsFree(left = false)
+        pass(250)
+        tap()
+        assertEquals(State.HANDSFREE, dot.motion.state)
     }
 
     @Test
@@ -190,11 +255,32 @@ class OverlayServiceTest {
         val e = MotionEvent.obtain(0, 0, MotionEvent.ACTION_MOVE, 100f, y - 300f, 0)
         dot.dispatchTouchEvent(e)
         dot.dispatchTouchEvent(MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_UP })
+        assertEquals("no pill for a drag", 1, windows().size)
         pass(400)
         assertEquals(0, params(dot).x)
         assertEquals(0, Settings(app).dotX)
         assertEquals(false, Settings(app).dotOnRight)
         assertEquals(State.IDLE, dot.motion.state)
+    }
+
+    @Test
+    fun `the dot stays on the screen until the pill can take over`() {
+        start()
+        touch(MotionEvent.ACTION_DOWN)
+        assertEquals("the pill waits, blank", listOf(false, true), windows().map { (it as DotView).blank })
+        touch(MotionEvent.ACTION_UP)
+        val (dotView, pill) = windows().map { it as DotView }
+        assertEquals(false, pill.blank)
+        assertEquals(false, dotView.blank)
+        until("the pill has taken over") { dotView.blank }
+        assertTrue(dotView.motion.apply { at(SystemClock.uptimeMillis()) }.hand == 1f)
+        pass(700)
+        tap(-150f)                                           // the X
+        while (windows().size == 2) {
+            pass(10)
+            assertEquals("always one of them", true, !dotView.blank || !pill.blank)
+        }
+        assertEquals(false, dotView.blank)
     }
 
     @Test
