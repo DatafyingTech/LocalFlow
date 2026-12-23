@@ -449,7 +449,8 @@ class CallManager:
         self._notes_model, self._on_notes = notes_model, on_notes
         self._notes = callnotes.Writer(cfg, notes_model, busy=lambda: self.busy or needed() or resting(), done=self._noted)
         self._notes_told: set[str] = set()
-        self._naming = 0  # transcripts that do not have their final name yet
+        self._unnamed: dict[Path, str] = {}  # transcripts that may still change their name -> why they get notes
+        self._renames: dict[Path, Path] = {}
         self._opened: set[Path] = set()
         self.debug = bool(cfg.get("debug"))
         self.decoder = Decoder(engine, float(cfg["call"]["partial_interval_s"]))
@@ -565,8 +566,10 @@ class CallManager:
             return ""
         if self.last_notes is not None:
             return "there"
-        coming = self._naming and self._notes_wanted and self._notes_model.ready
-        return "writing" if coming or self._notes.writing(self.last_transcript) else "missing"
+        soon = self._unnamed.get(self.last_transcript)
+        if soon is not None and (soon == "asked" or self._notes_wanted and self._notes_model.ready):
+            return "writing"
+        return "writing" if self._notes.writing(self.last_transcript) else "missing"
 
     @property
     def _notes_wanted(self) -> bool:
@@ -575,6 +578,11 @@ class CallManager:
     def write_notes(self, transcript: Path | None = None) -> None:
         """Write the notes of a call because somebody asked for them."""
         transcript = transcript or self.last_transcript
+        with self._lock:
+            transcript = self._renames.get(transcript, transcript)
+            if transcript in self._unnamed:  # it gets them as soon as it has its name
+                self._unnamed[transcript] = "asked"
+                return
         if transcript is None or not transcript.exists():
             self._notify("The transcript of the last call is not there any more.")
             return
@@ -593,6 +601,7 @@ class CallManager:
     def _noted(self, transcript: Path, notes: Path | None, problem: str, why: str) -> None:
         """The writer is done with a call."""
         with self._lock:
+            self._opened.discard(notes)  # an earlier file of this name was deleted
             if notes is not None and self.last_transcript == transcript:
                 self.last_notes = notes
         self._on_notes()
@@ -611,14 +620,14 @@ class CallManager:
                 self._open_done(path)
             if self._notes_wanted and not self._closing:
                 self._notes_model.refresh()
-                if self._notes_model.ready:
-                    self._notes.add(path, why)
             with self._lock:
-                self._naming -= 1
+                why = self._unnamed.pop(path)
+                if why == "asked" or self._notes_wanted and self._notes_model.ready:
+                    self._notes.add(path, why)
             self._on_notes()
 
         with self._lock:
-            self._naming += 1
+            self._unnamed[path] = why
         if self.cfg["call"].get("name_files", True):
             self._namer.name(path, named, soon=opens)
         else:
@@ -640,6 +649,10 @@ class CallManager:
         with self._lock:
             if self.last_transcript == old:
                 self.last_transcript = new
+            for first in [old, *(k for k, v in self._renames.items() if v == old)]:
+                self._renames[first] = new
+            if old in self._unnamed:
+                self._unnamed[new] = self._unnamed.pop(old)
 
     # -------------------------------------------------------------- from the calls
     def open_devices(self) -> Any:

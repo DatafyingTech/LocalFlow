@@ -266,7 +266,7 @@ def test_notes_that_are_off_or_not_set_up_are_only_written_when_asked_for(rig, c
     rig.model.ready = bool(change)
     rig.cfg["call"].update(open_when_done=False, **change)
     rig.play(track(12, *ME, seed=1), track(12, *CALLER))
-    until(lambda: not rig.manager._naming)
+    until(lambda: not rig.manager._unnamed)
     time.sleep(0.2)
     assert not rig.model.asked and rig.manager.notes_state == "missing" and not rig.notes and not rig.opened
     rig.manager.write_notes()
@@ -314,13 +314,32 @@ def test_notes_that_failed_are_told_once_and_can_be_asked_for_again(rig):
     rig.model.ready, rig.model.draft = True, None
     for _ in range(2):
         rig.play(track(12, *ME, seed=1), track(12, *CALLER))
-        until(lambda: rig.manager.notes_state == "missing" and not rig.manager._naming)
+        until(lambda: rig.manager.notes_state == "missing" and not rig.manager._unnamed)
     assert rig.notes == [callnotes.FAILED]
     rig.manager.write_notes()
     until(lambda: len(rig.notes) == 2)
     rig.model.draft = Draft(["Answered a question."], "", "")
     rig.manager.write_notes()
     until(lambda: rig.opened)
+
+
+def test_notes_asked_for_while_the_transcript_gets_its_name(rig, tmp_path):
+    rig.model.ready = True
+    rig.cfg["call"].update(notes=False, name_files=True, open_when_done=True)
+    dictating = [True]  # so the transcript does not open yet
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.manager._needed = lambda: dictating[0]
+    until(lambda: rig.manager._unnamed)
+    first = next(iter(rig.manager._unnamed))
+    rig.manager.write_notes()
+    assert rig.manager.notes_state == "writing"
+    until(lambda: " - Ann - " in rig.manager.last_transcript.name)
+    dictating[0] = False
+    until(lambda: len(rig.opened) == 2)
+    assert rig.opened[1] == rig.opened[0][:-4] + " - notes.txt"
+    rig.manager.last_notes.unlink()
+    rig.manager.write_notes(first)  # by the name it had when the setup of the model began
+    until(lambda: rig.model.asked == 2 and len(rig.opened) == 3)
 
 
 def test_closing_the_app_does_not_wait_for_the_notes(rig, tmp_path):
