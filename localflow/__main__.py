@@ -110,6 +110,7 @@ class App:
     llm_trial: LlmTrial | None = None
     _switching = False  # the other speech model is being downloaded or loaded
     _ahead: Ahead | None = None  # transcribes the recording that is being made
+    _awake: Ahead | None = None  # keeps the card awake while the phone records
     _cost_s = 0.0  # seconds of work for a second of speech, measured
 
     def __init__(self, cfg: dict, cfg_path: Path):
@@ -937,13 +938,27 @@ class App:
         pace = dict(keep_s=12.0, min_s=0.6, rest=0.5) if on_card else dict(keep_s=5.0, min_s=5.0, rest=2.0)
         return Ahead(
             self.recorder.blocks, self._decode_ahead if pieces else None, stop=Stop, free=self._engine_idle,
-            wake=self._wake_card if on_card else None, sr=self.recorder.sr, max_s=self._window_s(),
+            wake=self._wake_card if on_card else None, repair=lambda: self.replace_engine(failed=engine), sr=self.recorder.sr, max_s=self._window_s(),
             cost_s=lambda seconds: self._cost_s * seconds, **pace).start()
 
     def _engine_idle(self) -> bool:
         """Nobody else needs the speech engine now."""
         return not (self.paused or self.engine is None or self._queue.unfinished_tasks
                     or self._pipe_lock.locked() or self.engine_lock().waiting())
+
+    def _keep_awake(self) -> None:
+        """The phone is recording: have the card awake when the recording arrives."""
+        self._stop_awake()
+        if self.engine is not None and self.ready and not self.paused and self.engine.on_gpu():
+            self._awake = Ahead(lambda n: [], None, stop=Stop, free=self._engine_idle, wake=self._wake_card).start()
+            timer = threading.Timer(Ahead.AWAKE_S, self._awake.cancel)
+            timer.daemon = True
+            timer.start()
+
+    def _stop_awake(self) -> None:
+        awake, self._awake = self._awake, None
+        if awake is not None:
+            awake.cancel()
 
     def _wake_card(self) -> None:
         if self.engine_lock().acquire(blocking=False):  # otherwise it is awake
@@ -1293,6 +1308,7 @@ class App:
         `last_insert` is the phone's report of how it delivered the PREVIOUS result; it is logged
         next to this dictation and stored in its history record as `prev_insert`.
         """
+        self._stop_awake()
         self.note_last_insert(app, last_insert)
         prev = f" | prev insert: {last_insert}" if last_insert else ""
         res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app)
@@ -1371,6 +1387,7 @@ class App:
         """The phone started recording: reload the cleanup model in the background if it was
         unloaded after idling, exactly as the desktop does on hotkey key-down."""
         loaded = True
+        self._keep_awake()
         if not self._llm_off():
             self.llm_mon.check()
         if self.llm is not None and self.llm_ok:

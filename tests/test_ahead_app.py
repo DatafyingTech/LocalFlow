@@ -236,6 +236,20 @@ def test_a_phone_request_does_not_wait_for_a_recording_in_progress(talk):
     assert done(talk) == [s.text]
 
 
+def test_the_card_is_awake_when_the_phone_has_finished_recording(talk):
+    s = Speech("From the phone. |")
+    engine = talk.use(s)
+    talk.warm_remote()
+    time.sleep(0.1)
+    assert engine.woke == 1
+    awake = talk._awake
+    talk.dictate_remote(s.audio, "ptt", None, "Messages")
+    assert talk._awake is None and awake._closed.is_set()
+    talk.use(s, card=False)
+    talk.warm_remote()
+    assert talk._awake is None
+
+
 def test_a_failed_reload_does_not_keep_the_old_engine_in_memory(talk, monkeypatch):
     seen = []
 

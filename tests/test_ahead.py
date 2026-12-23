@@ -272,6 +272,35 @@ def test_an_engine_that_fails_leaves_everything_for_the_end():
     assert a.finish(audio) == "hello there." and d.calls == 3
 
 
+def test_a_failed_engine_is_loaded_again_while_the_user_speaks():
+    d, repaired = Slow(), []
+    d.fail = RuntimeError("CUDA failure 999")
+    d.release.set()
+
+    def repair():
+        repaired.append(1)
+        d.fail = None
+
+    a, audio = recording(d, repair=repair)
+    deadline = time.monotonic() + 5
+    while a._heard is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert repaired == [1] and a.failed is None and d.calls == 2
+    assert a.finish(audio) == "hello there." and d.calls == 2
+
+
+def test_the_card_may_rest_when_nothing_is_said_for_long():
+    woke = []
+    a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(1))
+    a.WAKE_S, a.AWAKE_S = 0.02, 0.2
+    a.start()
+    time.sleep(0.5)
+    n = len(woke)
+    time.sleep(0.2)
+    assert n >= 2 and len(woke) == n
+    a.cancel()
+
+
 def test_a_failure_at_the_end_does_not_lose_or_repeat_what_was_final():
     s = Speech(long_script(9))
     broken = [False]

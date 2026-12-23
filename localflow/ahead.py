@@ -180,17 +180,20 @@ class Ahead:
 
     `blocks(n)` gives the recorder's 20 ms blocks from the nth on. `decode(audio, stop)` transcribes;
     `free()` says whether the engine may be used now. `cost_s(seconds)` is how long a window of that
-    length takes here, `rest` how many times as long as it worked the engine then rests.
+    length takes here, `rest` how many times as long as it worked the engine then rests. `wake()` keeps
+    a graphics card fast. `repair()` is tried once when the engine fails, while the user still speaks.
     """
 
     POLL_S = 0.03
     WAKE_S = 1.0  # the card slows down again after about this long
+    AWAKE_S = 30.0  # it may rest when nothing was said for so long
 
     def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
                  stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], None] | None = None,
-                 sr: int = 16000, max_s: float = MAX_WINDOW_S, keep_s: float = 12.0, min_s: float = 0.6,
+                 repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S, keep_s: float = 12.0, min_s: float = 0.6,
                  rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
-        self._blocks, self._decode, self._new_stop, self._free, self._wake = blocks, decode, stop, free, wake
+        self._blocks, self._decode, self._new_stop, self._free = blocks, decode, stop, free
+        self._wake, self._repair = wake, repair
         self.sr, self.max_s, self.min_s, self.rest, self.cost_s = sr, max_s, min_s, rest, cost_s
         self._text = Stitcher(self._run, sr, max_s, keep_s)
         self._got: list[np.ndarray] = []  # blocks from `_first` on
@@ -220,21 +223,33 @@ class Ahead:
 
     # ---------------------------------------------------------------- while recording
     def _loop(self) -> None:
-        woke = -1e9
+        worked = time.monotonic()
+        woke = worked - self.WAKE_S
         while not self._closed.is_set():
+            now = time.monotonic()
             try:
-                if self._decode is not None and self.failed is None and self.step(time.monotonic()):
-                    woke = time.monotonic()
-                elif self._wake is not None and time.monotonic() - woke >= self.WAKE_S and self._free():
+                if self._decode is not None and self.failed is None and self.step(now):
+                    worked = woke = time.monotonic()
+                elif (self._wake is not None and now - woke >= self.WAKE_S and now - worked < self.AWAKE_S
+                      and self._free()):
                     self._wake()
                     woke = time.monotonic()
             except Stopped:
                 pass
-            except Exception as e:  # noqa: BLE001 - the recording is transcribed when it is finished then
-                self.failed = e.with_traceback(None)  # frames in it would keep a broken engine in memory
-                self._wake = None
-                log.warning("transcribing during the recording failed (%s)", str(e).splitlines()[0][:160] or type(e).__name__)
+            except Exception as e:  # noqa: BLE001 - at worst everything is transcribed when the recording is finished
+                self._broken(e.with_traceback(None))  # frames in it would keep the engine's memory
             self._closed.wait(self.POLL_S)
+
+    def _broken(self, e: Exception) -> None:
+        log.warning("transcribing during the recording failed (%s)", str(e).splitlines()[0][:160] if str(e) else type(e).__name__)
+        repair, self._repair = self._repair, None
+        if repair is not None and not self._closed.is_set():
+            try:
+                repair()
+                return
+            except Exception as again:  # noqa: BLE001
+                log.warning("the speech engine could not be loaded again (%s)", type(again).__name__)
+        self.failed, self._wake = e, None
 
     def step(self, now: float) -> bool:
         """Look at what was recorded since, and transcribe if this is a good moment."""
