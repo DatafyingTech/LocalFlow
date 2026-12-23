@@ -36,6 +36,7 @@ def clean(text, **kw):
     ("Book it for Monday at 9, no, Tuesday at 10.", "Book it for Tuesday at 10."),
     ("Get a ticket for me, I mean for us, please.", "Get a ticket for us, please."),
     ("We sold 40, no, more like 45 units.", "We sold more like 45 units."),
+    ("The answer is yes, I mean no.", "The answer is no."),
     ("Buy apples, no wait, oranges.", "Buy oranges."),
     ("He was born in 1984, sorry, 1985, in Texas.", "He was born in 1985 in Texas."),
     ("I think the answer is five. No, six.", "I think the answer is six."),

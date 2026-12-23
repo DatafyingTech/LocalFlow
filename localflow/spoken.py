@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .words import DETERMINERS, LOOSE_DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, VERBS, is_abbreviation, is_number, plain
+from .words import DETERMINERS, LOOSE_DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, is_abbreviation, is_number, plain
 
 # (phrase, symbol, mode). The mode is the spacing around the symbol:
 #   punct   attach to previous word, space after      ("hello comma world" -> "hello, world")
@@ -201,11 +201,8 @@ def _hits(text: str) -> list[_Hit]:
     for i, h in enumerate(found):
         if _is_command(text, h, found[i + 1].start if i + 1 < len(found) else None, out[-1].end if out else None):
             out.append(h)
-    # a quote or bracket that is never closed, or closed but never opened, was not meant as one
-    for open_, close in ((("open quote",), ("close quote", "end quote")),):
-        opened = sum(h.phrase in open_ for h in out)
-        if "end quote" in [h.phrase for h in out] and not opened:
-            out = [h for h in out if h.phrase != "end quote"]
+    if not any(h.phrase == "open quote" for h in out):
+        out = [h for h in out if h.phrase != "end quote"]  # nothing was opened, so nothing ends
     return out
 
 
@@ -215,10 +212,20 @@ def spoken_punctuation(text: str) -> str:
     hits = _hits(text)
     if hits:
         text = _build(text, hits)
+    # an address said in plain words: "john.smith at example.com", "my e-mail is kevin at example.com"
+    text = re.sub(rf"(?<![\w@])(\w+(?:[._+-]\w+)+|\w*\d\w*) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", _address, text)
+    text = re.sub(rf"(\be-?mail(?: address)? is )(\w+) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", r"\1\2@", text, flags=re.IGNORECASE)
     text = re.sub(r"(?<![\w.])www dot (?=\w)", "www.", text, flags=re.IGNORECASE)
     text = re.sub(rf"((?:@|www\.)[\w.-]*\w) dot (?={_DOMAIN}\b)", r"\1.", text)
     return re.sub(r"(?<![\w'’-])(?!(?:the|a|an|this|that|use|in|on|of|to|and|or|with|for|is)\b)([\w-]+) dot (?=(?:com|org|edu|gov)\b(?! (?:bubble|boom|era)))",
                   r"\1.", text)
+
+
+def _address(m: re.Match[str]) -> str:
+    name = m.group(1)
+    if name.isdigit() or re.fullmatch(r"[\d.:]+", name) or "-" in name or is_abbreviation(name + ".", len(name)):
+        return m.group(0)  # "at 5 at example.com"
+    return name + "@"
 
 
 def _build(text: str, hits: list[_Hit]) -> str:

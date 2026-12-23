@@ -33,7 +33,7 @@ _SMALL_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | C
     "over", "never", "not", "there", "through", "around", "up", "down", "than", "as"}
 _COMMA_MEANT = PREPOSITIONS - {"to", "of", "for", "with", "from", "about", "into", "until"}  # "log in, in case it is needed"
 _STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "have", "make", "take", "tell", "call", "put", "see", "give",
-                    "let", "like", "said", "went", "got", "want"}
+                    "let", "like", "said", "went", "got"}
 _PHRASE_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
                  "want", "think", "need", "know"}) - {"over"}
 

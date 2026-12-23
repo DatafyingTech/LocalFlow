@@ -463,7 +463,8 @@ _NEW_SUBJECT = re.compile(
     r"switching (?:gears|topics|subjects)|changing (?:the )?(?:subject|topic)|let's (?:talk about|move on|switch)|"
     r"let me (?:talk about|move on|switch)|as for|regarding|with regards? to|as far as|in other news|turning to|separately|"
     r"now (?:for|about|on to|to) the|in conclusion|to (?:sum up|summarize|wrap up))\b", re.IGNORECASE)
-_MAYBE_SUBJECT = re.compile(r"^(?:(?:and|so|but|okay|ok),? )*(?:finally|lastly|secondly|thirdly|anyway|by the way|meanwhile|speaking of|"
+_NEXT_POINT = re.compile(r"^(?:and )?(?:finally|lastly|secondly|thirdly),? ", re.IGNORECASE)
+_MAYBE_SUBJECT = re.compile(r"^(?:(?:and|so|but|okay|ok),? )*(?:anyway|by the way|meanwhile|speaking of|"
                             r"one (?:more|last|other) thing|in addition|also),? ", re.IGNORECASE)
 
 
@@ -478,6 +479,8 @@ def paragraphs(text: str, least_words: int = 35) -> str:
         after = parts[i:]
         enough = len(after) >= 2 or len(s.split()) >= 12
         if _NEW_SUBJECT.match(s) and enough and (len(groups[-1]) >= 2 or words >= 15):
+            groups.append([])
+        elif _NEXT_POINT.match(s) and len(after) >= 2 and len(groups[-1]) >= 2 and words >= 15:
             groups.append([])
         elif _MAYBE_SUBJECT.match(s) and len(after) >= 2 and len(groups[-1]) >= 3 and words >= 25:
             groups.append([])

@@ -78,8 +78,8 @@ def _next_cue(text: str, pos: int, pat: re.Pattern[str], strengths: dict[str, in
     end, phrases = m.end(), [" ".join(re.split(r"[\s,]+", m.group(0).lower()))]
     while True:
         m2 = pat.match(text, re.compile(_GAP).match(text, end).end())
-        if not m2:
-            break
+        if not m2 or (m2.group(0).lower() == "no" and not re.match(r"[\s,.]*\w", text[m2.end():])):
+            break  # "the answer is yes, I mean no": here "no" is the new word
         end = m2.end()
         phrases.append(" ".join(re.split(r"[\s,]+", m2.group(0).lower())))
     strength = max(strengths.get(p, WEAK) for p in phrases)
