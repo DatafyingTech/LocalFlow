@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.net.InetAddress
 
 /** What goes over the wire, as docs/API.md has it. */
 @RunWith(RobolectricTestRunner::class)
@@ -27,7 +28,7 @@ class ApiClientTest {
 
     @Before
     fun start() {
-        pc.start()
+        pc.start(InetAddress.getByName("127.0.0.1"), 0)
         settings.serverUrl = "http://127.0.0.1:${pc.port}"
         settings.token = "example-token"
     }
@@ -48,6 +49,18 @@ class ApiClientTest {
         assertEquals(wav.size.toString(), sent.getHeader("Content-Length"))
         assertEquals("Bearer example-token", sent.getHeader("Authorization"))
         assertArrayEquals(wav, sent.body.readByteArray())
+    }
+
+    @Test
+    fun `says whether the field takes line breaks, if it is known`() {
+        fun sent(multiline: Boolean?): String? {
+            pc.enqueue(good)
+            api.dictate(wav, ApiClient.MODE_PTT, null, multiline = multiline)
+            return pc.takeRequest().requestUrl!!.queryParameter("multiline")
+        }
+        assertEquals("1", sent(true))
+        assertEquals("0", sent(false))
+        assertEquals(null, sent(null))
     }
 
     @Test
