@@ -50,6 +50,16 @@ def test_the_microphone_delivers_16_khz_audio_on_the_perf_counter_clock(mic):
 
 
 @windows
+def test_nothing_is_lost_while_nobody_reads_for_a_moment(mic):
+    time.sleep(0.3)
+    mic.read()
+    start = time.perf_counter()
+    time.sleep(1.8)
+    kept = sum(x.size for _, _, x in mic.read()) / wasapi.RATE
+    assert kept > 0.9 * (time.perf_counter() - start)
+
+
+@windows
 def test_close_can_be_repeated(mic):
     mic.close()
     mic.close()

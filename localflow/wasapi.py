@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 
 RATE = 16000
+BUFFER_S = 10  # audio Windows keeps while nobody reads, such as during a slow write to disk
 CONSOLE, COMMUNICATIONS = 0, 2  # ERole
 _RENDER, _CAPTURE = 0, 1  # EDataFlow
 _CLSCTX_ALL = 23
@@ -183,7 +184,7 @@ class Capture:
             flags = 0x80000000 | 0x08000000 | (0x00020000 if loopback else 0)  # AUTOCONVERTPCM | SRC_QUALITY | LOOPBACK
             _call(self._client, 3, "opening the device",
                   (c_int, w.DWORD, c_int64, c_int64, POINTER(_WAVEFORMATEX), c_void_p),
-                  0, flags, 10_000_000, 0, byref(fmt), None)  # shared mode, 1 s buffer
+                  0, flags, BUFFER_S * 10_000_000, 0, byref(fmt), None)  # shared mode
             _call(self._client, 14, "capture client", (POINTER(_GUID), POINTER(c_void_p)),
                   byref(_IID_CAPTURE_CLIENT), byref(self._capture))
             _call(self._client, 10, "starting the device")

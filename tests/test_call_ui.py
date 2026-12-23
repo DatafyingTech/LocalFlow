@@ -53,9 +53,11 @@ def pump(root, seconds=0.0):
 
 # ---------------------------------------------------------------- captions
 @pytest.fixture
-def window(monkeypatch):
+def window(request, monkeypatch):
+    """`request.param`: whether to hide it from screen sharing."""
     monkeypatch.setattr(captions, "_on_a_screen", lambda x, y: True)
     cfg = dict(config.DEFAULTS["call"], caption_x=AWAY, caption_y=AWAY, caption_w=640, caption_h=200)
+    cfg["hide_from_screen_share"] = getattr(request, "param", True)
     calls = []
     w = captions.CaptionWindow(cfg, on_stop=lambda: calls.append("stop"), on_open=lambda: calls.append("open"), on_copy=lambda: calls.append("copy"),
                                on_moved=lambda *a: calls.append(a))
@@ -181,6 +183,13 @@ def test_a_drag_moves_the_window_and_is_remembered(window):
     pump(window._root)
     handlers["<ButtonRelease-1>"](ev(60, 50))
     assert window.calls[-1][2:] == (700, 250)
+
+
+@pytest.mark.parametrize("window", [True, False], indirect=True)
+def test_captions_are_hidden_from_screen_sharing_unless_switched_off(window):
+    shown_as = ctypes.c_uint32()
+    assert ctypes.windll.user32.GetWindowDisplayAffinity(window._hwnd, ctypes.byref(shown_as))
+    assert shown_as.value == (captions.EXCLUDE_FROM_CAPTURE if window.cfg["hide_from_screen_share"] else 0)
 
 
 def test_a_position_outside_every_screen_is_not_used(monkeypatch):
