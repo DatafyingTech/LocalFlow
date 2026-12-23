@@ -6,6 +6,13 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
+### Fixed
+
+- **The Call button now shows when you hover over the dot.** The panel opened behind the window you
+  were using, so it could only be seen over an empty desktop.
+
 ## [0.5.0] - 2026-12-23
 
 **Call mode: live captions of both sides of a call, and a transcript when it ends.** Hover over the

@@ -333,6 +333,9 @@ class FlowBar:
             self._panel = tk.Toplevel(root, bg=BG)
             self._panel.withdraw()
             self._panel.overrideredirect(True)
+            # Tk drops a topmost style it was not told about when it shows the window, and the panel
+            # would then open behind the window in use
+            self._panel.attributes("-topmost", True)
             self._panel.attributes("-alpha", 0.96)
         panel = self._panel
         for child in panel.winfo_children():

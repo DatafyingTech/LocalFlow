@@ -261,6 +261,15 @@ def test_the_panel_shows_after_a_moment_and_hides_after_the_pointer_left(dot):
     assert not dot._panel_shown
 
 
+def test_the_panel_stays_above_other_windows_every_time_it_is_shown(dot):
+    for _ in range(2):
+        dot._show_panel()
+        pump(dot._root)
+        hwnd = ctypes.windll.user32.GetParent(dot._panel.winfo_id())
+        assert ctypes.windll.user32.GetWindowLongW(hwnd, ui.GWL_EXSTYLE) & ui.WS_EX_TOPMOST
+        dot._hide_panel()
+
+
 def test_passing_over_the_dot_shows_nothing(dot):
     dot._hover(None)
     dot._unhover(None)
