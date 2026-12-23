@@ -254,6 +254,22 @@ def _c_explorer_menu() -> tuple[str, str]:
     return INFO, 'off (tray menu: "Right-click a file to transcribe")'
 
 
+def _c_ai_cleanup(cfg: dict[str, Any]) -> tuple[str, str]:
+    """Does LocalFlow use the cleanup model on this computer, and if not, why?"""
+    from .llm import OllamaClient
+    from .llmtrial import LlmTrial
+
+    trial = LlmTrial(cfg["llm"], OllamaClient(cfg["llm"]))
+    if trial.off():
+        return INFO, (f"off: {trial.off()}. Dictation uses the built-in rules and does not contact Ollama. "
+                      "Set llm.enabled: true in config.yaml to use the model anyway")
+    if str(cfg["cleanup"].get("level")).lower() == "none":
+        return INFO, "off for normal dictation: cleanup.level is none"
+    if trial.pending():
+        return INFO, "not decided yet: LocalFlow times the model once, when Ollama is running, and uses it if it is fast enough"
+    return OK, "on"
+
+
 def _c_llm_autostart(cfg: dict[str, Any]) -> tuple[str, str]:
     """Will LocalFlow start Ollama itself when a probe finds it down?"""
     llm_cfg = (cfg.get("llm") or {}) if isinstance(cfg, dict) else {}
@@ -544,6 +560,7 @@ def report() -> str:
 
     _lines.append("")
     _lines.append("-- cleanup LLM (optional) -------------------------------------------")
+    _check("AI cleanup", lambda: _c_ai_cleanup(cfg))
     _check("Ollama", lambda: _c_ollama(host))
     _check("Model", lambda: _c_ollama_model(host, model))
     _emit(INFO, "cleanup.level", str((cfg.get("cleanup") or {}).get("level", "?")))

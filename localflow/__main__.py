@@ -26,6 +26,7 @@ from pathlib import Path
 from . import __version__
 from . import audio as audiomod
 from . import autostart, cleanup, config, explorer_menu, gpu, inject, llm, modelfetch, winfocus
+from .llmtrial import LlmTrial
 from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
 from .call import CallManager
 from .callasr import SharedEngine, StreamingEngine
@@ -99,6 +100,7 @@ def setup_logging(debug: bool) -> None:
 
 class App:
     calls: CallManager | None = None
+    llm_trial: LlmTrial | None = None
 
     def __init__(self, cfg: dict, cfg_path: Path):
         self.cfg = cfg
@@ -134,8 +136,10 @@ class App:
             self.llm, interval_s=30.0, on_back=self._on_llm_back,
             autostart=bool(cfg["llm"].get("autostart_ollama", True)),
             host=cfg["llm"].get("host", ""),
-            should_start=lambda: str(self.cfg["cleanup"].get("level", "light")).lower() != "none",
+            wanted=self._llm_wanted,
         )
+        self.llm_trial = LlmTrial(cfg["llm"], self.llm)
+        self.llm.hold = lambda: self.calls is not None and self.calls.busy
         self._autostart_on = False
 
         self.pill = FlowBar(
@@ -184,25 +188,42 @@ class App:
     @property
     def llm_ok(self) -> bool:
         """Live answer from the monitor (not a startup-only flag)."""
-        return self.llm_mon.ok
+        t = self.llm_trial
+        return self.llm_mon.ok and not (t is not None and (t.off() or t.pending()))
+
+    def _llm_off(self) -> str:
+        """Why the cleanup model must not be contacted at all, or ""."""
+        return self.llm_trial.off() if self.llm_trial is not None else ""
+
+    def _llm_wanted(self) -> bool:
+        """Contact Ollama without being asked: at startup and to see whether it came back."""
+        return not self._llm_off() and str(self.cfg["cleanup"].get("level", "light")).lower() != "none"
 
     def _on_llm_back(self) -> None:
-        """Ollama returned after being down: warm it once, exactly as at startup."""
+        """Ollama answers: load the model, or first find out whether it is fast enough here."""
         lvl = self.cfg["cleanup"].get("level", "light")
         level = lvl if lvl in llm.LEVEL_RULES else "light"
+        if self.llm_trial.pending():
+            threading.Thread(target=self._try_llm, args=(level,), name="llm-trial", daemon=True).start()
+        elif not self._llm_off():
+            self.llm.warm_now(level=level)
 
-        def _warm():
-            try:
-                ms = self.llm.warmup(level=level)
-                log.info("LLM %s warm in %.0f ms", self.llm.model, ms)
-            except Exception as e:  # noqa: BLE001
-                log.warning("re-warm after Ollama returned failed: %s", e)
+    def _try_llm(self, level: str) -> None:
+        why = self.llm_trial.run(level, idle=lambda: not self.llm.hold() and not self.busy())
+        if llm.looks_unreachable(why):
+            self.llm_mon.mark_down(why)  # another trial when it is back
 
-        threading.Thread(target=_warm, name="llm-warm-recovered", daemon=True).start()
+    def _prepare_llm(self, level: str) -> None:
+        """Dictation starts: get the model ready while the user speaks."""
+        if level == "none" or self._llm_off():
+            return
+        self.probe_llm_async()  # Ollama may have come back since the last dictation
+        if self.llm_ok:
+            self.llm.warm_if_idle(level)
 
     def probe_llm_async(self) -> None:
         """Re-probe Ollama off the calling thread (used on the hotkey path, which must not block)."""
-        if self.llm_mon.ok:
+        if self.llm_mon.ok or self._llm_off():
             return
         threading.Thread(target=self.llm_mon.check, name="llm-probe", daemon=True).start()
 
@@ -245,6 +266,7 @@ class App:
             pause_item,
             ("sep",),
             ("menu", "Cleanup level", levels),
+            *([("label", f"AI cleanup is off: {self._llm_off()}")] if self._llm_off() else []),
             ("menu", "ASR engine (restart to apply)", engines),
             ("menu", "Microphone", mics),
             ("check", "Low VRAM mode (frees 2.4 GB, slower)" if gpu.nvidia_present() else "Compact speech model (less memory)",
@@ -323,8 +345,10 @@ class App:
         self.cfg["cleanup"]["level"] = level
         self.save_cfg()
         log.info("cleanup level -> %s", level)
-        if level != "none" and self.llm_ok:
-            threading.Thread(target=self.llm.warmup, kwargs={"level": level}, daemon=True).start()
+        if level != "none":
+            self.probe_llm_async()  # it was left alone while the level was "none"
+            if self.llm_ok:
+                self.llm.warm_now(level=level)
 
     def set_engine(self, name: str) -> None:
         if name == self.cfg["asr"]["engine"]:
@@ -565,9 +589,8 @@ class App:
             self._auto_paused = False
             self.set_state("idle")
             log.info("resumed: ASR reloaded in %.0f ms (GPU=%s)", (time.perf_counter() - t) * 1000, self.engine.on_gpu())
-        if self.llm_ok:
-            lvl = self.cfg["cleanup"]["level"]
-            threading.Thread(target=self.llm.warmup, kwargs={"level": lvl if lvl != "none" else "light"}, daemon=True).start()
+        if self.llm_ok and self._llm_wanted():
+            self.llm.warm_now(level=self.cfg["cleanup"]["level"])
 
     def about(self) -> None:
         engine = getattr(self.engine, "name", self.cfg["asr"].get("engine", "?"))
@@ -714,16 +737,10 @@ class App:
             log.error("audio open failed: %s", e)
             self.tray.notify(f"Microphone error: {e}", "LocalFlow")
 
-        if self.llm_mon.start():
-            lvl = self.cfg["cleanup"]["level"]
-
-            def _warm(level=lvl if lvl != "none" else "light"):
-                # in the background: a saturated GPU (game + render) can make this take minutes,
-                # and dictation must not wait for it (calls fall back to rules until it is warm)
-                ms = self.llm.warmup(level=level)
-                log.info("LLM %s warm in %.0f ms", self.llm.model, ms)
-
-            threading.Thread(target=_warm, name="llm-warm-startup", daemon=True).start()
+        if not self._llm_wanted():
+            log.info("AI cleanup is off (%s); Ollama is not contacted", self._llm_off() or "cleanup.level: none")
+        elif self.llm_mon.start():
+            self._on_llm_back()  # in the background; dictation uses the rules until the model is warm
         elif self.llm.available():
             log.warning("Ollama is running but model %s is missing (ollama pull %s); LLM cleanup disabled "
                         "until it appears (re-checked every 30 s)", self.llm.model, self.llm.model)
@@ -748,12 +765,7 @@ class App:
             beep("error", self._sounds())  # engines unloaded: Resume from the tray / dot menu first
             return
         self.polish_mode = polish
-        self.probe_llm_async()  # Ollama may have come back since the last dictation
-        if self.llm_ok:
-            # the key just went down: if Ollama has unloaded gemma (keep_alive), reload it now so the
-            # load overlaps with the user speaking instead of adding to the paste latency
-            lvl = self.cfg["cleanup"]["level"]
-            self.llm.warm_if_idle(lvl if lvl != "none" else "light")
+        self._prepare_llm("high" if polish else self._level_for_window(inject.foreground_window_title()))
         try:
             self.recorder.start()
         except Exception as e:
@@ -815,6 +827,8 @@ class App:
                 return
             self.handsfree = True
             self.polish_mode = False
+            self._prepare_llm(self.cfg["cleanup"].get("handsfree_level", "high") if not chunked
+                              else self.cfg["cleanup"].get("level", "light"))
             self.set_state("handsfree")
             beep("handsfree", self._sounds())
             self._start_level_feed()
@@ -1162,7 +1176,7 @@ class App:
         # /v1/dictate passes probe=False: there the probe runs in the background, because a
         # synchronous one against a dead or hung Ollama cost the phone up to 1.8 s per request
         # before transcription even started.
-        if probe:
+        if probe and not self._llm_off():
             self.llm_mon.check()
         else:
             self.probe_llm_async()
@@ -1213,7 +1227,8 @@ class App:
         """The phone started recording: reload the cleanup model in the background if it was
         unloaded after idling, exactly as the desktop does on hotkey key-down."""
         loaded = True
-        self.llm_mon.check()
+        if not self._llm_off():
+            self.llm_mon.check()
         if self.llm is not None and self.llm_ok:
             try:
                 level = self.cfg["cleanup"].get("handsfree_level", "high")

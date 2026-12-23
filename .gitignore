@@ -10,10 +10,14 @@ __pycache__/
 # --- runtime state (created on first run; never commit - it contains dictated text)
 history.jsonl
 last_error.json
+llm_trial.json
 localflow.log
 localflow.log.*
 config.yaml
 config.yaml.tmp
+
+# --- call transcripts, if call.folder points here
+/calls/
 
 # --- audio scratch files, but keep the bundled test clip
 *.wav

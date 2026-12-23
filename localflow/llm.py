@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -272,7 +273,7 @@ class OllamaMonitor:
         autostart: bool = False,
         host: str = "",
         launcher: "OllamaLauncher | Any | None" = None,
-        should_start: "Callable[[], bool] | None" = None,
+        wanted: "Callable[[], bool] | None" = None,
         start_gap_s: float = 300.0,
         max_starts: int = 3,
     ):
@@ -290,7 +291,7 @@ class OllamaMonitor:
         self.autostart = bool(autostart)
         self.host = host or getattr(client, "host", "") or ""
         self.launcher = launcher if launcher is not None else OllamaLauncher()
-        self.should_start = should_start
+        self.wanted = wanted or (lambda: True)  # False: leave Ollama alone unless `check` is called
         self.start_gap_s = float(start_gap_s)
         self.max_starts = int(max_starts)
         self.starts = 0
@@ -313,7 +314,7 @@ class OllamaMonitor:
         """A probe just failed. Start Ollama if that is the whole problem. Never raises.
 
         Every condition here is a reason NOT to act, so the quiet path is the common one: the
-        key is off, the host is somebody else's machine, cleanup is switched off anyway,
+        key is off, the host is somebody else's machine, cleanup is switched off (`wanted`),
         Ollama is not installed, Ollama is already running (booting, or wedged - restarting it
         would not help), or we have tried recently / often enough already.
         """
@@ -321,13 +322,8 @@ class OllamaMonitor:
             return False
         if not host_is_local(self.host):
             return False
-        if self.should_start is not None:
-            try:
-                if not self.should_start():
-                    return False
-            except Exception:  # noqa: BLE001
-                log.debug("should_start callback failed", exc_info=True)
-                return False
+        if not self.wanted():
+            return False
         launcher = self.launcher
         if launcher is None:
             return False
@@ -384,7 +380,8 @@ class OllamaMonitor:
     def _tick(self) -> None:
         with self._lock:
             self._timer = None
-        self.check(force=True)
+        if self.wanted():
+            self.check(force=True)
 
     # -- entry points
     def start(self) -> bool:
@@ -465,6 +462,10 @@ def context_needed(segment_words: int) -> int:
 # How long a /api/ps answer is reused. Long enough that a hands-free speech cleaned in a dozen
 # segments asks once, short enough that the answer is still about now.
 RESIDENT_CACHE_S = 2.0
+# After a stall the model is asked again this often, each time after twice the wait. After that, only
+# when somebody dictates, at most every BREAKER_RECHECK_S: a real cleanup on a busy computer is not free.
+BREAKER_PROBES = 5
+BREAKER_RECHECK_S = 600.0
 COLD_SKIP_LOG = "cleanup skipped: model was not loaded (warming it for next time)"
 
 
@@ -535,6 +536,8 @@ class OllamaClient:
         self._breaker_until = 0.0
         self._breaker_reason = ""
         self._breaker_probe: threading.Thread | None = None
+        self._breaker_recheck_at = 0.0
+        self.hold: Callable[[], bool] = lambda: False  # True: no warm-ups and probes now (a call is running)
         self._unreachable_at = 0.0
         self.keep_alive = cfg.get("keep_alive", 600)
         self.temperature = float(cfg.get("temperature", 0))
@@ -549,7 +552,13 @@ class OllamaClient:
     # ------------------------------------------------------------------ circuit breaker
     def breaker_open(self) -> bool:
         """True while cleanup is being skipped because the model stalled recently."""
-        return time.monotonic() < self._breaker_until
+        now = time.monotonic()
+        if now >= self._breaker_until:
+            return False
+        if self._breaker_until == math.inf and now >= self._breaker_recheck_at and not self.hold():
+            self._breaker_recheck_at = now + BREAKER_RECHECK_S
+            threading.Thread(target=self._probe_once, name="llm-breaker", daemon=True).start()
+        return True
 
     def trip(self, why: str) -> None:
         """The model stalled or timed out: skip it for `breaker_s` and probe in the background."""
@@ -557,14 +566,14 @@ class OllamaClient:
             return
         with self._breaker_lock:
             was_open = time.monotonic() < self._breaker_until
-            self._breaker_until = time.monotonic() + self.breaker_s
+            self._breaker_until = max(self._breaker_until, time.monotonic() + self.breaker_s)
             self._breaker_reason = why
             start_probe = self._breaker_probe is None or not self._breaker_probe.is_alive()
             if start_probe:
                 self._breaker_probe = threading.Thread(target=self._probe_loop, name="llm-breaker", daemon=True)
         if not was_open:
-            log.warning("cleanup model %s (%s); using rules-only text for the next %.0f s while it is re-checked "
-                        "in the background", "stalled" if "stall" in why else "is slow", why, self.breaker_s)
+            log.warning("cleanup model %s (%s); using rules-only text until it answers again",
+                        "stalled" if "stall" in why else "is slow", why)
         if start_probe:
             self._breaker_probe.start()
 
@@ -582,28 +591,35 @@ class OllamaClient:
                          bypass_breaker=True)
         return bool(r.used or r.reason.startswith("rejected"))
 
-    def _probe_loop(self) -> None:
-        while True:
-            with self._breaker_lock:
-                wait = self._breaker_until - time.monotonic()
-                if self._breaker_until == 0.0:
-                    return
-            # re-check a little before the breaker would close on its own, so a healthy model is
-            # back the moment the window ends and a still-hung one keeps it open without a gap
-            time.sleep(max(0.5, wait - 2.0))
+    def _probe_once(self) -> bool:
+        try:
+            ok = self.probe_inference()
+        except Exception:  # noqa: BLE001 - the probe must never kill its thread noisily
+            log.debug("breaker probe failed", exc_info=True)
             ok = False
-            try:
-                ok = self.probe_inference()
-            except Exception:  # noqa: BLE001 - the probe must never kill its thread noisily
-                log.debug("breaker probe failed", exc_info=True)
-            if ok:
-                self.close_breaker()
+        if ok:
+            self.close_breaker()
+        return ok
+
+    def _probe_loop(self) -> None:
+        wait = self.breaker_s
+        for _ in range(BREAKER_PROBES):
+            # a little before the breaker would close on its own, so a healthy model is back the
+            # moment the window ends and a still-hung one keeps it open without a gap
+            time.sleep(max(0.5, wait - 2.0))
+            while self.hold():
+                time.sleep(1.0)
+            if self._breaker_until == 0.0 or self._probe_once():
                 return
+            wait *= 2
             with self._breaker_lock:
                 if self._breaker_until == 0.0:
                     return
-                self._breaker_until = max(self._breaker_until, time.monotonic() + self.breaker_s)
-            log.debug("breaker probe: the model still is not answering; skipping it for another %.0f s", self.breaker_s)
+                self._breaker_until = max(self._breaker_until, time.monotonic() + wait)
+        with self._breaker_lock:
+            self._breaker_until = math.inf
+            self._breaker_recheck_at = time.monotonic() + BREAKER_RECHECK_S
+        log.info("the cleanup model still does not answer; asking again only after a dictation")
 
     # ------------------------------------------------------------------ helpers
     def available(self) -> bool:
@@ -713,13 +729,13 @@ class OllamaClient:
 
     def warm_now(self, level: str = "light") -> bool:
         """Start a background warmup regardless of the idle timer (returns False if one is running)."""
-        if not self._warm_lock.acquire(blocking=False):
+        if self.hold() or not self._warm_lock.acquire(blocking=False):
             return False
 
         def _run():
             try:
                 ms = self.warmup(level=level if level in LEVEL_RULES else "light")
-                log.info("LLM %s warmed on request in %.0f ms", self.model, ms)
+                log.info("LLM %s warm in %.0f ms", self.model, ms)
             finally:
                 self._warm_lock.release()
 
@@ -731,7 +747,7 @@ class OllamaClient:
 
         Called the moment the PTT key goes down so the reload overlaps with the user speaking.
         """
-        if not self.needs_warm() or not self._warm_lock.acquire(blocking=False):
+        if self.hold() or not self.needs_warm() or not self._warm_lock.acquire(blocking=False):
             return
 
         def _run():

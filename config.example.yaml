@@ -128,6 +128,9 @@ cleanup:
 # ---------------------------------------------------------------- optional local LLM (Ollama)
 # Entirely optional. With Ollama absent or stopped, LocalFlow logs it once and uses the rules text.
 llm:
+  enabled: auto                 # auto  = with an NVIDIA card, yes. Without one, LocalFlow times the
+                                #         model once and leaves Ollama alone if it is too slow to help
+                                # true  = always; false = never contact Ollama
   host: http://127.0.0.1:11434
   model: gemma3:4b              # ollama pull gemma3:4b
   polish_model: gemma3:4b       # keep one resident model; a 12B next to Parakeet spills out of VRAM

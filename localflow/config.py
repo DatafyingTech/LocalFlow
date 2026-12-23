@@ -98,6 +98,9 @@ DEFAULTS: dict[str, Any] = {
         },
     },
     "llm": {
+        # "auto": use it with an NVIDIA card, and otherwise only if one timed trial shows that it answers
+        # in time; True / False: always / never
+        "enabled": "auto",
         "host": "http://127.0.0.1:11434",
         "model": "gemma3:4b",  # benchmarked: 265-660 ms medium on 10-40 words; qwen3 reasons inline
         "polish_model": "gemma3:4b",  # same model: two resident models spill out of VRAM with Parakeet
