@@ -197,7 +197,7 @@ def _unpack(archive: Path, to: Path) -> None:
     fresh = to.with_name(to.name + ".new")
     shutil.rmtree(fresh, ignore_errors=True)
     with zipfile.ZipFile(archive) as z:
-        z.extractall(fresh)
+        z.extractall(fresh, [name for name in z.namelist() if not name.endswith(".exe") or name.endswith(SERVER)])
     program = next(fresh.rglob(SERVER)).parent  # some versions have everything in a folder
     shutil.rmtree(to, ignore_errors=True)
     os.replace(program, to)
@@ -238,7 +238,8 @@ Ask = Callable[..., str]  # (messages, JSON schema or None, most tokens) -> the 
 def _start(port: int) -> list[str]:
     at = folder()
     return [str(at / "runtime" / SERVER), "--model", str(at / WEIGHTS.name), "--host", "127.0.0.1", "--port", str(port),
-            "--ctx-size", str(CONTEXT), "--threads", str(THREADS), "--threads-batch", str(THREADS), "--parallel", "1", "--log-disable"]
+            "--ctx-size", str(CONTEXT), "--threads", str(THREADS), "--threads-batch", str(THREADS), "--parallel", "1", "--offline", "--no-webui",
+            "--log-disable"]
 
 
 @contextlib.contextmanager

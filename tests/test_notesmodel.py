@@ -166,6 +166,7 @@ def setup(site, monkeypatch, tmp_path):
     with zipfile.ZipFile(archive, "w") as z:
         z.writestr("llama/" + notesmodel.SERVER, "the program")
         z.writestr("llama/ggml.dll", "its library")
+        z.writestr("llama/llama-bench.exe", "not needed")
     monkeypatch.setattr(notesmodel, "RUNTIME", site.item("llama.zip", archive.getvalue()))
     monkeypatch.setattr(notesmodel, "WEIGHTS", site.item("w.gguf", bytes(1 << 19)))
     monkeypatch.setattr(notesmodel, "WAITS", (0, 0))
@@ -198,6 +199,7 @@ def test_everything_is_downloaded_tried_and_then_ready(setup, site):
     assert setup.wait() == [""] and setup.problem == "" and setup.done == setup.total
     assert notesmodel.installed() and len(site.asked) == 2
     assert sorted(p.name for p in notesmodel.folder().iterdir()) == ["ready.json", "runtime", "w.gguf"]
+    assert sorted(p.name for p in (notesmodel.folder() / "runtime").iterdir()) == ["ggml.dll", notesmodel.SERVER]
     assert notesmodel.NotesModel(config.DEFAULTS).ready
     assert notesmodel.remove() and not notesmodel.installed() and not notesmodel.folder().exists()
 
