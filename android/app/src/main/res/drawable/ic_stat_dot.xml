@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- the dot with its voice bars cut out of it -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M12,2a10,10 0,1 0,0 20a10,10 0,1 0,0 -20zM12,7.5a4.5,4.5 0,1 1,0 9a4.5,4.5 0,1 1,0 -9z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M12,2a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z
+            M7,9.4a1,1 0,0 1,2 0v5.2a1,1 0,0 1,-2 0z
+            M11,7a1,1 0,0 1,2 0v10a1,1 0,0 1,-2 0z
+            M15,9.9a1,1 0,0 1,2 0v4.2a1,1 0,0 1,-2 0z" />
 </vector>
