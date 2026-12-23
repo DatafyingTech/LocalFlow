@@ -20,7 +20,10 @@ from localflow import cpu
 ])
 def test_threads(monkeypatch, fast, every, most, want):
     monkeypatch.setattr(cpu, "cores", lambda: (fast, every))
+    monkeypatch.setattr(cpu, "allowed", lambda: 16)
     assert cpu.threads(most) == want
+    monkeypatch.setattr(cpu, "allowed", lambda: 1)
+    assert cpu.threads(most) == 1
 
 
 def record(efficiency: int, size: int = 48) -> bytes:
