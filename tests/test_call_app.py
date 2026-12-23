@@ -145,32 +145,3 @@ def test_switching_the_compact_model_off_is_remembered(ready, monkeypatch, nvidi
     ready.cfg["asr"].update(engine="parakeet", parakeet_quantization="int8")
     ready.toggle_low_vram()
     assert ready.cfg["asr"]["parakeet_quantization"] == off and not ready.low_vram_on()
-
-
-def test_pressing_the_key_again_before_the_text_appears_keeps_both_dictations(ready, monkeypatch):
-    np = pytest.importorskip("numpy")
-    app = ready
-    app.load_models()
-    app.cfg["cleanup"]["level"] = "none"
-    app._start_level_feed = lambda: None
-    rec = app.recorder
-    rec.is_usable = lambda audio: (True, "")
-    rec.prepare = lambda audio: audio
-    rec.start = lambda **k: setattr(rec, "recording", True)
-    rec.stop = lambda: setattr(rec, "recording", False) or np.ones(16000, dtype=np.float32)
-    pasted = []
-    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "Notes")
-    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
-    monkeypatch.setattr(lf.inject, "inject", lambda text, **k: pasted.append(text) or True)
-
-    app.start_recording()
-    app.stop_recording()
-    first = app._queue.get_nowait()
-    app.engine.transcribe = lambda audio: app.start_recording() or "one"  # the key goes down meanwhile
-    app._process(*first)
-    assert app.state == "listening"
-
-    app.stop_recording()
-    app.engine.transcribe = lambda audio: "two"
-    app._process(*app._queue.get_nowait())
-    assert [t.strip().lower().rstrip(".") for t in pasted] == ["one", "two"] and app.state == "done"

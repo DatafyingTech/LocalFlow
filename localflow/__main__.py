@@ -793,9 +793,13 @@ class App:
             self.recorder.cancel()
             self.set_state("idle")
             return
-        audio = self.recorder.stop()
+        self._submit(self.recorder.stop(), self.polish_mode, False)
         beep("stop", self._sounds())
-        self._queue.put((audio, self.polish_mode, False))
+
+    def _submit(self, audio, polish: bool | str, from_handsfree: bool) -> None:
+        """Queue a finished recording. The state changes first: the next one may start right away."""
+        self.set_state("processing")
+        self._queue.put((audio, polish, from_handsfree))
 
     def toggle_handsfree(self) -> None:
         if not self.ready:
@@ -805,15 +809,10 @@ class App:
             return
         if self.handsfree:
             self.handsfree = False
-            audio = self.recorder.stop()
+            # whole: one transcription of the whole speech, cleaned at the enhanced level
+            self._submit(self.recorder.stop(),
+                         self.cfg["cleanup"].get("handsfree_level", "high") if self._handsfree_whole() else False, True)
             beep("handsfree_off", self._sounds())
-            if self._handsfree_whole():
-                # one transcription of the whole speech, cleaned at the enhanced level
-                self._queue.put((audio, self.cfg["cleanup"].get("handsfree_level", "high"), True))
-            else:
-                self._queue.put((audio, False, True))
-            if self._queue.empty() and self.state != "processing":
-                self.set_state("idle")
             log.info("hands-free off")
         else:
             chunked = not self._handsfree_whole()
@@ -884,7 +883,7 @@ class App:
                     self._process(audio, polish, from_handsfree)
             except Exception:
                 log.exception("pipeline failed")
-                self.set_state("error")
+                self._set_worker_state("error")
             finally:
                 self._queue.task_done()
 
@@ -1331,7 +1330,7 @@ class App:
         log.warning("ASR failed (%s); reloading the speech engine and retrying this dictation",
                     str(first_error).splitlines()[0][:160])
         try:
-            self.set_state("loading")
+            self._set_worker_state("loading")
         except Exception:  # noqa: BLE001
             pass
         try:
