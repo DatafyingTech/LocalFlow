@@ -118,6 +118,12 @@ class ScreenPictureTest {
     fun sideways() = open("screen-land")
 
     @Test
+    fun largeText() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        open("screen-large-text", whole = true)
+    }
+
+    @Test
     fun pcUnreachable() {
         setUpEverything()
         val nobody = java.net.ServerSocket(0).use { it.localPort }

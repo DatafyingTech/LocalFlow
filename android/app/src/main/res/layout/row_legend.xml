@@ -3,7 +3,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
-    android:minHeight="56dp">
+    android:minHeight="56dp"
+    android:paddingVertical="4dp">
 
     <tech.datafying.localflow.DotView
         android:id="@+id/dot"

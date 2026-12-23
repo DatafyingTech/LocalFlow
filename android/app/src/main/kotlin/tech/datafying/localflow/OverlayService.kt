@@ -425,6 +425,7 @@ class OverlayService : Service(), View.OnTouchListener {
         }
         val p = DotView(this, motion = dot.motion, asPill = true)
         p.setOnTouchListener(this)
+        p.setOnClickListener { onTap(DotView.Region.CONFIRM) }
         p.onFirstDraw = {
             if (recorder != null) dot.motion.open(true, SystemClock.uptimeMillis())
             dot.covered = true
@@ -672,11 +673,11 @@ class OverlayService : Service(), View.OnTouchListener {
         rec.start()
         currentMode = mode
         overCancel = false
+        targetApp = null
+        side.execute { targetApp = InsertionService.instance?.focusedPackage() }
         // Hide the PC's model reload and the opening of the connection behind the user speaking.
         main.removeCallbacks(keepWarm)
         keepWarm.run()
-        targetApp = null
-        side.execute { targetApp = InsertionService.instance?.focusedPackage() }
         setState(if (mode == ApiClient.MODE_PTT) DotView.State.LISTENING else DotView.State.HANDSFREE)
         openPill()
         haptic()
