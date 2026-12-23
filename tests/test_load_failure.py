@@ -60,8 +60,8 @@ class FakeTray:
 class FakePill(FakeTray):
     enabled = True
 
-    def set_state(self, state, text=None):
-        self.states.append((state, text))
+    def set_state(self, state, lasting=False):
+        self.states.append((state, lasting))
 
     def start(self):
         pass

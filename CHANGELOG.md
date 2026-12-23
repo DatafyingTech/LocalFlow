@@ -6,6 +6,27 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0]
+
+### Added
+
+- **A new dot.** Smooth edges, real transparency, and a mark that changes shape with what LocalFlow is
+  doing: bars that move with your voice, three dots while it thinks, a tick when the text is in. Every
+  state can be told apart without colour.
+- **The dot opens when the mouse is over it.** It stretches to the side with room and shows a pair of
+  headphones to caption a call, and the last transcript once there is one. The box with **Call** is gone.
+- A button says what it does when the mouse rests on it.
+
+### Changed
+
+- The dot moves with quiet voices too.
+- The dot stays sharp on a scaled display, and comes back to its place on a second monitor.
+- It follows the Windows setting **Animation effects**, and draws nothing while nothing changes.
+
+### Fixed
+
+- The dot went back to looking ready when the speech engine could not be loaded. The error stays now.
+
 ## [0.5.1] - 2026-12-23
 
 ### Fixed

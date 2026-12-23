@@ -1,12 +1,11 @@
 """Tray icon (pystray, main thread) + always-visible "Flow Dot" (tkinter, own thread).
 
-Flow Dot: a 22x22 px dark circle with a ~10 px coloured status dot inside (no text), always on
-top, draggable (position persisted in config.yaml), left-click toggles hands-free dictation,
-right-click opens a menu mirroring the tray menu. State is colour only: grey idle, red
-listening, pulsing orange-red hands-free, blinking blue processing, red ring = error.
+Flow Dot: a small round status light, always on top, draggable (position persisted in config.yaml).
+Left-click toggles hands-free dictation, right-click opens a menu mirroring the tray menu. The mark in
+it changes shape with the state, see dotart.py. While the mouse is over it, it opens into a pill with
+the call buttons, and a lit red rim means a call is being transcribed.
 It carries the WS_EX_NOACTIVATE extended style so clicking it never steals keyboard focus from
-the text field the user is dictating into. Hovering over it shows a small panel with the call
-buttons, and a red outer ring means a call is being transcribed.
+the text field the user is dictating into.
 
 Both menus are built from one "menu spec" supplied by the app:
     ("label", text)                      disabled header
@@ -20,6 +19,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import math
 import queue
 import threading
 import time
@@ -27,7 +27,8 @@ from typing import Callable
 
 from PIL import Image, ImageDraw
 
-from . import __version__
+from . import __version__, dotart
+from .layered import LayeredWindow, animations_wanted, on_a_monitor
 from .winfocus import monitor_rect
 
 log = logging.getLogger("localflow.ui")
@@ -47,12 +48,14 @@ ACTIVE_STATES = ("listening", "handsfree", "processing")  # the only states that
 HANDSFREE_PULSE = ("#f97316", "#fb923c", "#ef4444")  # orange -> bright orange -> red, cycled
 BG = "#1f2937"
 TEXT, BUTTON, BUTTON_HOVER = "#f9fafb", "#374151", "#4b5563"
-TRANSPARENT = "#010203"
+QUIET, LOUD = 0.0008, 0.08  # microphone level (RMS) that shows as nothing and as full
 
 WS_EX_NOACTIVATE = 0x08000000
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_TOPMOST = 0x00000008
 GWL_EXSTYLE = -20
+SYSTEM_DPI_AWARE = -2
+OFFSCREEN = -32000
 
 
 def make_icon(state: str, size: int = 64) -> Image.Image:
@@ -86,6 +89,25 @@ def no_activate(win) -> int:
         return 0
 
 
+def sharp_on_scaled_displays() -> None:
+    """Windows of the calling thread are drawn in real pixels instead of being enlarged by Windows."""
+    try:
+        u32 = ctypes.WinDLL("user32")
+        u32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        u32.SetThreadDpiAwarenessContext(SYSTEM_DPI_AWARE)
+    except Exception as e:
+        log.debug("DPI awareness: %s", e)
+
+
+def loudness(level: float) -> float:
+    """0 to 1 for the level of the microphone, by ear: a quiet voice moves the dot visibly too."""
+    return min(1.0, max(0.0, math.log10(max(level, 1e-6) / QUIET) / math.log10(LOUD / QUIET)))
+
+
+def towards(value: float, target: float, step: float) -> float:
+    return min(target, value + step) if value < target else max(target, value - step)
+
+
 def flat_button(tk, parent, text: str, command: Callable[[], None], font=("Segoe UI", 9)):
     """A clickable label that lights up under the pointer. Unlike a Button it never takes focus."""
     b = tk.Label(parent, text=text, bg=BUTTON, fg=TEXT, font=font, padx=9, pady=2, cursor="hand2")
@@ -108,12 +130,16 @@ def _resolve(items):
 
 # ---------------------------------------------------------------------- Flow Dot
 class FlowBar:
-    """The overlay (kept under its historical name). 22x22 px circle with a status dot."""
+    """The overlay (kept under its historical name): the dot, which opens into a pill with the call
+    buttons while the mouse is over it. What it looks like is decided in dotart.py."""
 
-    W, H = 22, 22
-    DOT = 10
-    PANEL_H, PANEL_GAP = 28, 4
-    HOVER_MS, LEAVE_MS = 150, 500
+    HOVER_MS, LEAVE_MS = 120, 400
+    OPEN_S, CLOSE_S = 0.22, 0.20
+    CALL_FADE_S, GLOW_S = 0.25, 0.10
+    HINT_MS = 700  # how long the pointer rests on a button before its name appears
+    FRAME_MS = 10  # while it opens or closes; Windows rounds this up to its own clock
+    STATE_FRAME_MS = 33  # while a state is animated
+    SAVED_AS = 11  # pill_x and pill_y are this far left of and above the centre of the dot, at 96 dpi
 
     def __init__(
         self,
@@ -130,22 +156,38 @@ class FlowBar:
         self.on_click = on_click
         self.on_moved = on_moved
         self.menu_spec = menu_spec
-        self.call_spec = call_spec  # buttons of the hover panel: (text, callback)
+        self.call_spec = call_spec  # buttons beside the dot: (name of an icon in dotart, callback)
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self._root = None
-        self._canvas = None
+        self._window: LayeredWindow | None = None
+        self._scale = 1.0
+        self._x = self._y = 0  # centre of the dot on the screen
         self._state = "loading"
+        self._since = time.monotonic()  # when that state began
         self._level = 0.0
+        self._loudness = 0.0
+        self._before: str | None = None  # the state before that one
+        self._ran = 0.0  # and how long it had lasted
+        self._in_call = False
+        self._call_lit = 0.0
         self._drag = None
         self._hide_job = None
-        self._blink = False
-        self._tick = 0
-        self._in_call = False
-        self._panel = None
-        self._panel_shown = False
+        self._items: list[tuple[str, Callable[[], None]]] = []
+        self._side = "right"
+        self._open = False
+        self._expand = 0.0  # 0 = just the dot, 1 = fully open
+        self._expand_from = (0.0, 0.0)  # how far open it was, and when it began to move
+        self._glow = [0.0] * dotart.MAX_ITEMS  # how far the pointer has lit each button
+        self._hover_item: int | None = None
+        self._pressed: int | None = None
         self._hover_job = None
-        self._left_at = 0.0  # when the pointer was last seen on the dot or the panel
+        self._hint: LayeredWindow | None = None
+        self._hint_job = None
+        self._hint_shown = False
+        self._frame_job = None
+        self._frame_at = 0.0
+        self._left_at = 0.0  # when the pointer was last seen on the dot
         self._suppressed = False  # hidden because a fullscreen app is in front (independent of `enabled`)
 
     # ------------------------------------------------------------------ public (thread-safe)
@@ -166,8 +208,9 @@ class FlowBar:
         """Withdraw while a fullscreen app is in front (hide_when_fullscreen); restore afterwards."""
         self._q.put(("suppress", bool(suppressed)))
 
-    def set_state(self, state: str, text: str | None = None) -> None:
-        self._q.put(("state", (state, text)))
+    def set_state(self, state: str, lasting: bool = False) -> None:
+        """An error goes back to idle by itself after a moment, unless it is `lasting`."""
+        self._q.put(("state", (state, lasting)))
 
     def set_level(self, level: float) -> None:
         self._level = level
@@ -182,251 +225,293 @@ class FlowBar:
         except Exception as e:  # pragma: no cover
             log.error("tkinter unavailable, Flow Bar disabled: %s", e)
             return
-        self._tk = tk
-        root = tk.Tk()
-        self._root = root
-        root.withdraw()
-        root.overrideredirect(True)
-        root.attributes("-topmost", True)
-        root.attributes("-alpha", 0.96)
-        try:
-            root.attributes("-transparentcolor", TRANSPARENT)
-        except Exception:
-            pass
-        root.configure(bg=TRANSPARENT)
-        self._canvas = tk.Canvas(root, width=self.W, height=self.H, bg=TRANSPARENT, highlightthickness=0, bd=0)
-        self._canvas.pack()
-        self._canvas.bind("<ButtonPress-1>", self._press)
-        self._canvas.bind("<B1-Motion>", self._motion)
-        self._canvas.bind("<ButtonRelease-1>", self._release)
-        self._canvas.bind("<ButtonPress-3>", self._popup)
-        self._canvas.bind("<Enter>", self._hover)
-        self._canvas.bind("<Leave>", self._unhover)
+        sharp_on_scaled_displays()
+        self._build(tk.Tk())
         self._place_initial()
-        self._draw()
+        self._paint()
         if self.enabled:
-            root.deiconify()
-        root.update()
-        self._apply_noactivate()
-        root.after(40, self._poll)
-        root.mainloop()
+            self._show()
+        self._root.after(40, self._poll)
+        self._root.mainloop()
 
-    def _hwnd(self) -> int:
-        try:
-            return ctypes.windll.user32.GetParent(self._root.winfo_id()) or self._root.winfo_id()
-        except Exception:
-            return 0
+    def _build(self, root) -> None:
+        """The window keeps one size, big enough for the open pill on either side of the dot. What is
+        not painted is transparent and lets the mouse through."""
+        import tkinter as tk
 
-    def _apply_noactivate(self) -> None:
-        """Clicks on the pill must not move keyboard focus away from the user's text field."""
-        no_activate(self._root)
+        self._tk, self._root = tk, root
+        self._scale = root.winfo_fpixels("1i") / 96
+        self._half_w, self._half_h = dotart.reach(self._scale)
+        self._window = self._layered(root, 2 * self._half_w, 2 * self._half_h)
+        self._hint = self._layered(tk.Toplevel(root), *(round(side * self._scale) for side in dotart.HINT_SIZE))
+        root.bind("<ButtonPress-1>", self._press)
+        root.bind("<B1-Motion>", self._motion)
+        root.bind("<ButtonRelease-1>", self._release)
+        root.bind("<ButtonPress-3>", self._popup)
+        root.bind("<Enter>", self._hover)
+        root.bind("<Motion>", self._hover)
+        root.bind("<Leave>", self._unhover)
+
+    @staticmethod
+    def _layered(win, width: int, height: int) -> LayeredWindow:
+        """Make `win` a hidden, always-on-top window that never takes the focus and shows pictures."""
+        win.withdraw()
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.geometry(f"{width}x{height}+{OFFSCREEN}+{OFFSCREEN}")
+        win.update_idletasks()
+        hwnd = no_activate(win)  # clicks must not move the keyboard focus away from the user's text field
+        win.deiconify()  # far outside the screen until the first picture is there
+        win.update()
+        window = LayeredWindow(hwnd, width, height)
+        window.hide()
+        return window
+
+    def _show(self) -> None:
+        self._window.show()
+        no_activate(self._root)  # and on top again
 
     def _place_initial(self) -> None:
-        root = self._root
-        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
         x, y = self.cfg.get("pill_x"), self.cfg.get("pill_y")
-        if not isinstance(x, int) or not isinstance(y, int) or not (0 <= x < sw and 0 <= y < sh):
-            x, y = (sw - self.W) // 2, sh - self.H - 72
-        root.geometry(f"{self.W}x{self.H}+{x}+{y}")
-
-    def _draw(self) -> None:
-        c = self._canvas
-        if c is None:
-            return
-        c.delete("all")
-        accent = STATES.get(self._state, STATES["idle"])[0]
-        w, h = self.W, self.H
-        cx, cy = w / 2, h / 2
-        # dark circular background
-        c.create_oval(0, 0, w - 1, h - 1, fill=BG, outline=BG)
-        if self._in_call:
-            c.create_oval(1, 1, w - 2, h - 2, outline=STATES["listening"][0], width=2)
-        # status dot; grows with mic level while listening, pulses in hands-free, blinks processing
-        d = self.DOT
-        col = accent
-        if self._state == "listening":
-            d += min(4, int(self._level * 40))
-        elif self._state == "handsfree":
-            phase = self._tick // 3  # redrawn every 3rd poll (~180 ms)
-            col = HANDSFREE_PULSE[phase % len(HANDSFREE_PULSE)]
-            d += (1 if phase % 2 else 0) + min(3, int(self._level * 30))
-        elif self._state == "processing" and self._blink:
-            col = "#1e3a8a"  # dim blue on the off-beat
-        if self._state in ("error", "paused"):
-            # ring around a dark centre: red = error, grey = paused (GPU freed)
-            c.create_oval(cx - 6, cy - 6, cx + 6, cy + 6, outline=accent, width=2)
-            return
-        c.create_oval(cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2, fill=col, outline=col)
-        if self._state == "handsfree":
-            c.create_oval(cx - 8, cy - 8, cx + 8, cy + 8, outline=col, width=1)
+        if isinstance(x, int) and isinstance(y, int):
+            self._x, self._y = round((x + self.SAVED_AS) * self._scale), round((y + self.SAVED_AS) * self._scale)
+            if on_a_monitor(self._x, self._y):
+                return
+        self._x = self._root.winfo_screenwidth() // 2
+        self._y = self._root.winfo_screenheight() - round(83 * self._scale)
 
     def _poll(self) -> None:
-        root = self._root
         try:
             while True:
                 kind, payload = self._q.get_nowait()
                 if kind == "quit":
-                    root.quit()
+                    self._root.quit()
                     return
                 if kind == "state":
                     self._apply_state(*payload)
                 elif kind == "call":
                     self._in_call = payload
-                    self._draw()
-                    if self._panel_shown:
-                        self._show_panel()  # its buttons are different now
+                    if self._open:
+                        self._items = self.call_spec()  # other buttons now
+                    self._paint()
                 elif kind == "hide":
-                    self._hide_panel()
-                    root.withdraw()
+                    self._shut()
+                    self._window.hide()
                 elif kind == "show":
                     if not self._suppressed:
-                        root.deiconify()
-                        root.update()
-                        self._apply_noactivate()
+                        self._show()
                 elif kind == "suppress":
                     self._suppressed = payload
                     if payload:
-                        self._hide_panel()
-                        root.withdraw()
+                        self._shut()
+                        self._window.hide()
                     elif self.enabled:
-                        root.deiconify()
-                        root.update()
-                        self._apply_noactivate()
+                        self._show()
         except queue.Empty:
             pass
-        active = self._state in ACTIVE_STATES
-        if active and not self._suppressed:
-            self._tick += 1
-            self._blink = (self._tick // 4) % 2 == 1 if self._state == "processing" else False
-            if self._state != "handsfree" or self._tick % 3 == 0:
-                self._draw()
-        # idle / paused / done / error: nothing animates, poll the queue at >= 250 ms and never redraw
-        root.after(60 if active else 250, self._poll)
+        self._root.after(60 if self._state in ACTIVE_STATES else 100, self._poll)
 
-    def _apply_state(self, state: str, text: str | None) -> None:
+    def _apply_state(self, state: str, lasting: bool = False) -> None:
         if self._hide_job:
             self._root.after_cancel(self._hide_job)
             self._hide_job = None
-        self._state = state
-        self._draw()
-        if state in ("done", "error"):
-            self._hide_job = self._root.after(1000 if state == "done" else 2500, lambda: self._apply_state("idle", None))
+        if state != self._state:
+            now = time.monotonic()
+            self._before, self._ran = self._state, now - self._since
+            self._state, self._since = state, now
+        if state in ("done", "error") and not lasting:
+            self._hide_job = self._root.after(1000 if state == "done" else 2500, lambda: self._apply_state("idle"))
+        self._paint()
 
-    # ------------------------------------------------------------------ hover panel
-    def _hover(self, _ev) -> None:
-        if self.call_spec and not self._panel_shown and self._hover_job is None:
-            self._hover_job = self._root.after(self.HOVER_MS, self._show_panel)
+    # ------------------------------------------------------------------ painting
+    def _paint(self) -> None:
+        if self._window is None:
+            return
+        now = time.monotonic()
+        picture = dotart.draw(
+            self._state, now - self._since, before=self._before if animations_wanted() else None,
+            ran=self._ran, level=self._loudness, call=self._call_lit, expand=self._expand, items=[name for name, _ in self._items],
+            glow=self._glow, pressed=self._pressed if self._pressed == self._hover_item else None, side=self._side,
+            scale=self._scale)
+        self._window.paint(picture, self._x - self._half_w, self._y - self._half_h)
+        if self._frame_job is None:
+            wait = self._next_frame_ms(now)
+            if wait:
+                self._frame_at = now
+                self._frame_job = self._root.after(wait, self._frame)
+
+    def _next_frame_ms(self, now: float) -> int:
+        """0 when the picture stays as it is: a dot that does not move costs nothing."""
+        if self._suppressed or not self.enabled:
+            return 0
+        lit = [float(i == self._hover_item) for i in range(len(self._glow))]
+        if self._expand != self._open or self._call_lit != self._in_call or self._glow != lit:
+            return self.FRAME_MS
+        since = now - self._since
+        return (self.FRAME_MS if since < dotart.MORPH_S else self.STATE_FRAME_MS) if dotart.moves(self._state, since) else 0
+
+    def _frame(self) -> None:
+        self._frame_job = None
+        now = time.monotonic()
+        step = now - self._frame_at if animations_wanted() else 1.0
+        start, began = self._expand_from
+        done = min(1.0, (now - began) / (self.OPEN_S if self._open else self.CLOSE_S)) if step < 1.0 else 1.0
+        self._expand = start + (self._open - start) * dotart.ease(done)
+        self._call_lit = towards(self._call_lit, float(self._in_call), step / self.CALL_FADE_S)
+        self._glow = [towards(g, float(i == self._hover_item), step / self.GLOW_S) for i, g in enumerate(self._glow)]
+        target = loudness(self._level) if self._state in ("listening", "handsfree") else 0.0
+        # up at once, down slowly, like the needle of a level meter
+        self._loudness += (target - self._loudness) * min(1.0, step * (30 if target > self._loudness else 9))
+        self._paint()
+
+    def _move_to(self, opened: bool) -> None:
+        if opened != self._open:
+            self._open = opened
+            self._expand_from = (self._expand, time.monotonic())
+
+    # ------------------------------------------------------------------ hover
+    def _over(self, ev) -> int | None:
+        """The button under the pointer."""
+        if not self._open or self._expand < 0.6:
+            return None
+        return dotart.item_at(ev.x_root - self._x, ev.y_root - self._y, len(self._items), self._side, self._scale)
+
+    def _hover(self, ev) -> None:
+        if self._drag:
+            return
+        if not self._open and self.call_spec and self._hover_job is None:
+            self._hover_job = self._root.after(self.HOVER_MS, self._unfold)
+        self._point_at(self._over(ev))
+
+    def _point_at(self, item: int | None) -> None:
+        if item != self._hover_item:
+            self._hover_item = item
+            self._root.configure(cursor="hand2" if item is not None else "")
+            self._paint()
+            self._plan_hint()
+
+    def _plan_hint(self) -> None:
+        """Name the button the pointer rests on; at once when the name of its neighbour is showing."""
+        if self._hint_job is not None:
+            self._root.after_cancel(self._hint_job)
+            self._hint_job = None
+        if self._hover_item is None or self._pressed is not None:
+            if self._hint_shown:
+                self._hint_shown = False
+                self._hint.hide()
+        else:
+            self._hint_job = self._root.after(1 if self._hint_shown else self.HINT_MS, self._show_hint)
+
+    def _show_hint(self) -> None:
+        self._hint_job = None
+        if self._hover_item is None or self._hover_item >= len(self._items):
+            return
+        left, top, right, _bottom = self._screen()
+        x = self._x + round(dotart.CELL * (self._hover_item + 1) * self._scale) * (1 if self._side == "right" else -1)
+        x = min(max(x - self._hint.width // 2, left), right - self._hint.width)
+        gap = round(16 * self._scale)
+        y = self._y - gap - self._hint.height
+        if y < top:
+            y = self._y + gap
+        self._hint.paint(dotart.hint(self._items[self._hover_item][0], self._scale), x, y)
+        self._hint.show()
+        self._hint_shown = True
 
     def _unhover(self, _ev) -> None:
         if self._hover_job is not None:
             self._root.after_cancel(self._hover_job)
             self._hover_job = None
+        self._point_at(None)
 
-    def _show_panel(self) -> None:
+    def _unfold(self) -> None:
         self._hover_job = None
         items = self.call_spec()
-        if not items or (self._drag and self._drag[4]):
+        if not items or self._drag:
             return
-        tk, root = self._tk, self._root
-        first = self._panel is None
-        if first:
-            self._panel = tk.Toplevel(root, bg=BG)
-            self._panel.withdraw()
-            self._panel.overrideredirect(True)
-            # Tk drops a topmost style it was not told about when it shows the window, and the panel
-            # would then open behind the window in use
-            self._panel.attributes("-topmost", True)
-            self._panel.attributes("-alpha", 0.96)
-        panel = self._panel
-        for child in panel.winfo_children():
-            child.destroy()
-        for text, command in items:
-            def run(command=command) -> None:
-                self._hide_panel()
-                command()
-
-            flat_button(tk, panel, text, run).pack(side="left", padx=2, pady=2, fill="y")
-        panel.update_idletasks()
-        w = panel.winfo_reqwidth()
-        x, y = self._panel_place(w)
-        panel.geometry(f"{w}x{self.PANEL_H}+{x}+{y}")
-        if first:
-            no_activate(panel)
+        self._items = items
+        if self._expand == 0.0:
+            _left, _top, right, _bottom = self._screen()
+            self._side = "left" if self._x + dotart.width(len(items), self._scale) > right else "right"
         self._left_at = time.monotonic()
-        if not self._panel_shown:
-            self._panel_shown = True
-            panel.deiconify()
-            root.after(100, self._watch_pointer)
-
-    def _panel_place(self, w: int) -> tuple[int, int]:
-        """Right of the dot, or left of it near the right edge of the monitor."""
-        x, y = self._root.winfo_x(), self._root.winfo_y()
-        left, top, right, bottom = self._screen()
-        px = x + self.W + self.PANEL_GAP
-        if px + w > right:
-            px = max(left, x - self.PANEL_GAP - w)
-        return px, min(max(top, y + (self.H - self.PANEL_H) // 2), bottom - self.PANEL_H)
+        if not self._open:
+            self._move_to(True)
+            self._root.after(60, self._watch_pointer)
+        self._paint()
 
     def _screen(self) -> tuple[int, int, int, int]:
         """Edges of the monitor the dot is on."""
-        return monitor_rect(self._hwnd()) or (0, 0, self._root.winfo_screenwidth(), self._root.winfo_screenheight())
+        return monitor_rect(self._window.hwnd) or (0, 0, self._root.winfo_screenwidth(), self._root.winfo_screenheight())
 
     def _pointer(self) -> tuple[int, int]:
         return self._root.winfo_pointerxy()
 
     def _watch_pointer(self) -> None:
-        if not self._panel_shown:
+        if not self._open:
             return
         px, py = self._pointer()
-        gap = self.PANEL_GAP
-        for win in (self._root, self._panel):
-            x, y = win.winfo_x(), win.winfo_y()
-            if x - gap <= px < x + win.winfo_width() + gap and y - gap <= py < y + win.winfo_height() + gap:
-                self._left_at = time.monotonic()
+        if dotart.covers(px - self._x, py - self._y, len(self._items), self._side, self._scale):
+            self._left_at = time.monotonic()
         if time.monotonic() - self._left_at >= self.LEAVE_MS / 1000:
-            self._hide_panel()
+            self._fold()
         else:
-            self._root.after(100, self._watch_pointer)
+            self._root.after(60, self._watch_pointer)
 
-    def _hide_panel(self) -> None:
+    def _fold(self) -> None:
         self._unhover(None)
-        if self._panel_shown:
-            self._panel_shown = False
-            self._panel.withdraw()
+        self._pressed = None
+        self._move_to(False)
+        self._paint()
+
+    def _shut(self) -> None:
+        """Close without the animation, for a dot that is about to be hidden."""
+        self._fold()
+        self._expand, self._expand_from = 0.0, (0.0, 0.0)
 
     # ------------------------------------------------------------------ mouse
     def _press(self, ev) -> None:
-        self._drag = (ev.x_root, ev.y_root, self._root.winfo_x(), self._root.winfo_y(), False)
+        self._pressed = self._over(ev)
+        if self._pressed is None:
+            self._drag = (ev.x_root, ev.y_root, self._x, self._y, False)
+        self._plan_hint()
+        self._paint()
 
     def _motion(self, ev) -> None:
         if not self._drag:
+            self._point_at(self._over(ev))  # sliding off a pressed button takes the press back
             return
-        sx, sy, wx, wy, moved = self._drag
+        sx, sy, x, y, moved = self._drag
         dx, dy = ev.x_root - sx, ev.y_root - sy
-        if moved or abs(dx) > 3 or abs(dy) > 3:
-            self._drag = (sx, sy, wx, wy, True)
-            self._hide_panel()
-            self._root.geometry(f"+{wx + dx}+{wy + dy}")
+        if moved or abs(dx) > 3 * self._scale or abs(dy) > 3 * self._scale:
+            self._drag = (sx, sy, x, y, True)
+            self._x, self._y = x + dx, y + dy
+            if self._open or self._hover_job is not None:
+                self._fold()
+            else:
+                self._paint()
 
     def _release(self, ev) -> None:
-        if not self._drag:
-            return
-        moved = self._drag[4]
-        self._drag = None
-        if moved:
-            x, y = self._root.winfo_x(), self._root.winfo_y()
+        drag, self._drag = self._drag, None
+        pressed, self._pressed = self._pressed, None
+        action = None
+        if pressed is not None:
+            if pressed == self._over(ev) and pressed < len(self._items):
+                action = self._items[pressed][1]
+                self._fold()
+            else:
+                self._paint()
+        elif drag and drag[4]:
+            def action():
+                self.on_moved(round(self._x / self._scale) - self.SAVED_AS, round(self._y / self._scale) - self.SAVED_AS)
+        elif drag:
+            action = self.on_click
+        if action is not None:
             try:
-                self.on_moved(x, y)
+                action()
             except Exception:
-                log.exception("on_moved failed")
-        else:
-            try:
-                self.on_click()
-            except Exception:
-                log.exception("on_click failed")
+                log.exception("the dot could not do that")
 
     def _popup(self, ev) -> None:
-        self._hide_panel()
+        self._fold()
         tk = self._tk
         try:
             menu = self._build_menu(tk.Menu(self._root, tearoff=0), self.menu_spec())

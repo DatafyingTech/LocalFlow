@@ -70,7 +70,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   comes out as a lead-in line with a proper bullet list under it.
 - **Transcribes your files too.** Right-click a video or audio file in Explorer, choose
   **Transcribe with LocalFlow**, and get a `.txt` next to it. [How it works](#transcribe-a-file).
-- **Captions your calls.** Hover over the dot and press **Call** to see what both sides say as they
+- **Captions your calls.** Hover over the dot and click the headphones to see what both sides say as they
   say it, and get a transcript when you stop. [How it works](#caption-a-call).
 - **Whisper-quiet input works.** Every clip is volume-normalized before transcription, so you can
   dictate at a near-silent murmur in a shared room.
@@ -80,7 +80,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   and has a one-click **Pause (free GPU)** for gaming sessions. **Low VRAM mode** in the same menu
   swaps in a compact speech model that uses about 0.6 GB instead of 3.0 GB — in our tests it
   produced word-for-word identical transcripts and cost about a third of a second per dictation.
-- **A dot, not a window.** A 22-pixel status dot you can drag anywhere. It never steals focus from
+- **A dot, not a window.** A small status dot you can drag anywhere. It never steals focus from
   whatever you're typing into.
 - **Your words stay yours.** A local history file you own, and nothing else. No telemetry at all.
 - **Works from your phone (optional).** An Android app puts the same dot on your phone screen. It
@@ -212,7 +212,8 @@ and names the one that is short.
 
 **4. Double-click `run.bat`.**
 
-A blue dot appears near the bottom of your screen while it loads; when it turns grey, you're ready.
+A dot appears near the bottom of your screen, with a blue arc turning in it while it loads. When the arc
+becomes a small white light, you're ready.
 A tray icon appears by the clock at the same time. The first load takes longest, 5-20 seconds.
 
 ### Keep it running
@@ -268,7 +269,7 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | **Paste that again** | **Shift+Alt+Z** |
 | **Extra-polished version** | Hold **Ctrl+Win+Alt** instead (slower, rewrites for clarity) |
 | **Free up the GPU for a game** | Right-click the dot → **Pause (free GPU)**, or **Low VRAM mode** to hand back 2.4 GB and keep dictating |
-| **Caption a call** | Hover over the dot and press **Call**; press **Stop** when it is over. [Details](#caption-a-call) |
+| **Caption a call** | Hover over the dot and click the headphones; click the square when it is over. [Details](#caption-a-call) |
 | **Transcribe a video or audio file** | Right-click the dot → **Right-click a file to transcribe** (once), then right-click the file in Explorer. [Details](#transcribe-a-file) |
 | **Update to the latest version** | Double-click `update.bat` |
 | **It is stuck or misbehaving** | Right-click the dot → **Restart LocalFlow** |
@@ -286,22 +287,22 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 
 ### What the dot is telling you
 
-![The Flow Dot in each of its states](docs/images/flow-dot-states.png)
+![The dot in each of its states](docs/images/dot-states.png)
 
 | Dot | Meaning |
 |---|---|
-| Blue, steady | Loading the speech model, 5-20 s after launch, longer the first time |
-| Grey | Ready and listening for your hotkey |
-| Red, pulsing with your voice | Recording |
-| Orange/red with a ring | Hands-free mode is on. It stays like this for the whole speech, then turns blue while it transcribes and cleans |
-| Blue, blinking | Thinking — your text is coming |
-| Green | Just pasted |
-| Red ring | Something went wrong (check `localflow.log`) |
-| Hollow grey ring | Paused, GPU freed |
+| Blue arc, turning | Loading the speech model, 5-20 s after launch, longer the first time |
+| Small white light | Ready and listening for your hotkey |
+| Red bars, moving with your voice | Recording |
+| Orange disc with bars | Hands-free mode is on. It stays like this for the whole speech, until you stop it |
+| Three blue dots | Thinking: your text is coming |
+| Green tick | Just pasted |
+| Red exclamation mark | Something went wrong (check `localflow.log`) |
+| Grey moon | Paused, GPU freed |
 
 Drag the dot anywhere you like; it remembers. Right-click it for the full menu.
 
-While a call is being captioned, a red ring surrounds the dot in every state.
+While a call is being captioned, the rim of the dot is lit red in every state.
 
 ---
 
@@ -311,10 +312,10 @@ See what both sides of a call say while they say it, and keep a transcript. It w
 softphone, Teams, Zoom or a call in the browser, because it listens to your speakers and your
 microphone, not to the app.
 
-1. **Hover over the dot** and press **Call**. The same entry is in the right-click menu.
+1. **Hover over the dot** and click the headphones. **Call** in the right-click menu does the same.
 2. A caption window opens. Speech from your speakers is labelled **Caller**, your microphone **Me**.
    Drag it, resize it, or press **Hide**; the call goes on without it.
-3. Press **Stop**, in the window or on the dot. The transcript opens from the same place.
+3. Press **Stop** in the window, or the square on the dot. The transcript opens from the same place.
 
 **Tell the people on the call.** Many countries and states require everyone's consent before a
 conversation is recorded or transcribed. Asking for it is up to you.

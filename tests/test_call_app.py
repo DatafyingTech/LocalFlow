@@ -57,7 +57,7 @@ def labels(app):  # noqa: F811
 
 def test_the_real_parts_fit_together(app):  # noqa: F811
     assert isinstance(app.calls, lf.CallManager)
-    assert [b[0] for b in app.call_spec()] == ["Call"]
+    assert [b[0] for b in app.call_spec()] == ["headphones"]
     app.calls._on_active(True)
     assert app.pill.in_call is True
 
@@ -66,12 +66,12 @@ def test_menu_and_dot_start_and_stop_a_call(ready):
     assert ready.log == ["load", "recover"]
     assert "Stop call transcript" not in labels(ready)
     labels(ready)["Start call transcript"]()
-    assert [b[0] for b in ready.call_spec()] == ["Stop", "Captions"]
+    assert [b[0] for b in ready.call_spec()] == ["stop", "captions"]
     assert "Start call transcript" not in labels(ready)
     labels(ready)["Show captions"]()
     ready.call_spec()[0][1]()
     ready.calls.last_transcript = "a file"
-    assert [b[0] for b in ready.call_spec()] == ["Call", "Last transcript"]
+    assert [b[0] for b in ready.call_spec()] == ["headphones", "transcript"]
     ready.call_spec()[1][1]()
     labels(ready)["Open transcripts folder"]()
     assert ready.log[2:] == ["call start", "captions", "call stop", "open last", "open folder"]

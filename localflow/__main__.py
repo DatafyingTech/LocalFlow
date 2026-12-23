@@ -299,12 +299,12 @@ class App:
 
     # ------------------------------------------------------------------ calls
     def call_spec(self) -> list:
-        """Buttons of the panel next to the dot."""
+        """Buttons beside the dot while the mouse is over it: (icon, callback)."""
         if self.calls.active:
-            return [("Stop", self.stop_call), ("Captions", self.calls.show_captions)]
-        items = [("Call", self.start_call)]
+            return [("stop", self.stop_call), ("captions", self.calls.show_captions)]
+        items = [("headphones", self.start_call)]
         if self.calls.last_transcript is not None:
-            items.append(("Last transcript", self.open_last_call))
+            items.append(("transcript", self.open_last_call))
         return items
 
     def start_call(self) -> None:
@@ -337,7 +337,8 @@ class App:
     # ------------------------------------------------------------------ state / settings
     def set_state(self, state: str, text: str | None = None) -> None:
         self.state = state
-        self.pill.set_state(state, text)
+        # the dot must not look ready again while nothing can be transcribed
+        self.pill.set_state(state, lasting=bool(self.load_error) or self.paused)
         self.tray.set_state(state)
 
     def save_cfg(self) -> None:
@@ -728,7 +729,7 @@ class App:
                 size = download_size(self.cfg)
                 msg = (
                     f"Downloading the speech model ({size}). This happens once and can take "
-                    "several minutes on a normal connection. The dot turns grey when LocalFlow is ready."
+                    "several minutes on a normal connection. The blue arc in the dot stops when LocalFlow is ready."
                 )
                 log.info("Speech model is not cached yet - downloading it now (%s, one time).", size)
                 self.tray.set_state("loading", "LocalFlow — downloading speech model (one time)…")

@@ -14,7 +14,7 @@ from ctypes import wintypes
 from typing import Any, Callable
 
 from .filetranscribe import clock
-from .ui import BG, BUTTON, HANDSFREE_PULSE, STATES, TEXT, flat_button, no_activate
+from .ui import BG, BUTTON, HANDSFREE_PULSE, STATES, TEXT, flat_button, no_activate, sharp_on_scaled_displays
 from .winfocus import monitor_rect
 
 log = logging.getLogger("localflow.captions")
@@ -29,7 +29,6 @@ FONT = "Segoe UI"
 GREY = STATES["idle"][0]
 LIVE = "#9ca3af"
 COLOURS = {"me": STATES["done"][0], "caller": HANDSFREE_PULSE[1]}
-SYSTEM_DPI_AWARE = -2
 EXCLUDE_FROM_CAPTURE = 0x11
 MONITOR_DEFAULTTONULL = 0
 
@@ -90,9 +89,7 @@ class CaptionWindow:
     # ------------------------------------------------------------------ tk thread
     def _run(self) -> None:
         try:
-            u32 = ctypes.WinDLL("user32")
-            u32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
-            u32.SetThreadDpiAwarenessContext(SYSTEM_DPI_AWARE)  # sharp text on a scaled display
+            sharp_on_scaled_displays()
             self._build()
         except Exception as e:  # the call and its transcript do not need the window
             log.error("the caption window is unavailable: %s", e)

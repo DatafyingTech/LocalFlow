@@ -827,8 +827,8 @@ if ($Update) {
     exit 0
 }
 Write-Host "   Next step:  double-click run.bat" -ForegroundColor White
-Write-Host "               a blue dot appears near the bottom of the screen while it loads;" -ForegroundColor Gray
-Write-Host "               when it turns grey, you are ready (5-20 s, longer the first time)" -ForegroundColor Gray
+Write-Host "               a dot with a turning blue arc appears near the bottom of the screen;" -ForegroundColor Gray
+Write-Host "               when the arc is gone, you are ready (5-20 s, longer the first time)" -ForegroundColor Gray
 Write-Host ""
 Write-Host "   Then:       click into any text box, hold Ctrl+Win, talk, let go." -ForegroundColor White
 Write-Host ""
