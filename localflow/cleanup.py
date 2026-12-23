@@ -228,7 +228,7 @@ def tidy(text: str, heard: str = "") -> str:
         end = m.start()
         if m.group(1)[0] == "." and (m.string[end - 1: end] == "." or is_abbreviation(m.string, end)):
             return m.group(0)
-        before = re.search(r"\S+$", m.string[: end + 1])
+        before = re.search(r"\S+$", m.string[max(0, end - 40): end + 1])
         if known and before and (before.group(0), re.match(r"\w+", m.group(2)).group(0)) in known:
             return m.group(0)
         return m.group(1) + upper_first(m.group(2))

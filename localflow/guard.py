@@ -23,14 +23,14 @@ _CHATTY = re.compile(
     r"\b(?:sort|kind) of,|, (?:sort|kind) of\b|^(?:so|and|okay|well)?,? ?basically\b|(?-i:\b(?:uh|um)\b)", re.IGNORECASE)
 _SAID_TWICE = re.compile(r"\b([\w']+(?:[ \t]+[\w']+){1,4}),?[ \t]+\1\b|\b(\w{2,}),?[ \t]+\2\b", re.IGNORECASE)
 _EVERYDAY = {"correction", "oops", "i mean", "actually"}  # judged by their place in the sentence, not on sight
-_LONG, _VERY_LONG = 32, 50  # words in a sentence without / with a comma that suggest missing punctuation
+_LONG, _VERY_LONG = 40, 60  # words in a sentence without / with a comma that suggest missing punctuation
 
 
 def _needs_help(sentence: str, extra: list[str]) -> bool:
     if corrections.left_over(sentence, extra) or _CHATTY.search(sentence):
         return True
     n = len(sentence.split())
-    if n >= 4 and sentence[-1] not in ".!?:;,\"')…":
+    if n >= 6 and sentence[-1] not in ".!?:;,\"')…":
         return True
     if n >= _VERY_LONG or (n >= _LONG and not re.search(r"[,;:]", sentence)):
         return True

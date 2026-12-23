@@ -82,7 +82,7 @@ def plain(word: str) -> str:
 
 def is_abbreviation(text: str, dot: int) -> bool:
     """Is the full stop at `dot` part of an abbreviation ("p.m.", "Mrs.", "U.S.", "J. Smith")?"""
-    m = re.search(r"[\w.&]*$", text[:dot])
+    m = re.search(r"[\w.&]*$", text[max(0, dot - 40):dot])
     word = m.group(0).lower() if m else ""
     if not word:
         return False
@@ -98,12 +98,12 @@ _END = re.compile(r"[.!?]+[\"”')\]]*(?=\s|$)|\n+")
 
 def sentence_ends(text: str) -> list[int]:
     """Positions right after each sentence (its closing mark included, the space after it not)."""
-    ends = []
+    ends, length = [], len(text.rstrip())
     for m in _END.finditer(text):
         if text[m.start()] == "." and m.group(0)[:2] != ".." and is_abbreviation(text, m.start()):
-            word = re.search(r"[\w.&]*$", text[: m.start()]).group(0).lower()
-            follow = re.match(r"\s+([A-Z][\w']*)", text[m.end():])
-            whole = m.end() >= len(text.rstrip())
+            word = re.search(r"[\w.&]*$", text[max(0, m.start() - 40): m.start()]).group(0).lower()
+            follow = re.match(r"\s+([A-Z][\w']*)", text[m.end(): m.end() + 40])
+            whole = m.end() >= length
             if not whole and not (word in _CAN_END and follow and plain(follow.group(1)) in FUNCTION_WORDS | VERBS):
                 continue
         ends.append(m.end())

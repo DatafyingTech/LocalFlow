@@ -91,7 +91,7 @@ def test_clean_text_is_not_sent(text):
 @pytest.mark.parametrize("text", [
     "send it to Sarah and cc me", "He was like, you know, tired.", "The red one, no wait, I think we need something else.",
     "I think that we should first go to the store and then we should drive over to the office and pick up the "
-    "papers and after that we can have lunch somewhere near the river if there is time.",
+    "papers and after that we can have lunch somewhere near the river if there is time left before we have to pick up the kids from school.",
 ])
 def test_text_with_something_to_fix_is_sent(text):
     assert guard.needs_model(text)

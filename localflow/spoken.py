@@ -115,7 +115,7 @@ class _Hit:
 
 def _before(text: str, pos: int, n: int = 4) -> list[str]:
     """Up to n words directly before `pos`, nearest first, with no punctuation in between."""
-    m = re.search(r"((?:[\w'’.-]+[ \t]+)*)$", text[:pos])
+    m = re.search(r"((?:[\w'’.-]+[ \t]+)*)$", text[max(0, pos - 120):pos])
     words = [w for w in (m.group(1).split() if m else [])]
     out: list[str] = []
     for w in reversed(words):
