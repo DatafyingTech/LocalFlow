@@ -115,3 +115,81 @@ def test_llm_keep_alive_parsing():
     assert not c.needs_warm()
     c.last_ok = time.monotonic() - 590
     assert c.needs_warm()  # within the 30 s margin of unloading
+
+
+# ---------------------------------------------------------------- the clipboard is read ahead
+class Clip:
+    """A clipboard with a sequence number, like the one of Windows."""
+
+    def __init__(self, monkeypatch, text="before"):
+        self.text, self.number, self.reads, self.sent = text, 7, 0, []
+        monkeypatch.setattr(inject, "_clip_number", lambda: self.number)
+        monkeypatch.setattr(inject, "_clip_get", self.get)
+        monkeypatch.setattr(inject, "_clip_set", self.set)
+        monkeypatch.setattr(inject, "wait_modifiers_released", lambda: True)
+        monkeypatch.setattr(inject, "_kb", self)
+        monkeypatch.setattr(inject, "_seen", None)
+
+    def get(self):
+        self.reads += 1
+        return self.text
+
+    def set(self, text):
+        self.text, self.number = text, self.number + 1
+        return True
+
+    def press(self, key): self.sent.append((key, self.text))
+    def release(self, key): pass
+
+
+def looked():
+    import threading
+
+    inject.look_at_clipboard()
+    [t.join(5) for t in threading.enumerate() if t.name == "clipboard"]
+
+
+def test_the_clipboard_is_not_read_again_when_nothing_changed(monkeypatch):
+    clip = Clip(monkeypatch)
+    looked()
+    assert clip.reads == 1 and inject._clip_before() == "before" and clip.reads == 1
+    assert inject._clip_before() == "before" and clip.reads == 2  # one look serves one paste
+
+
+def test_something_copied_in_between_is_what_comes_back(monkeypatch):
+    import time
+
+    clip = Clip(monkeypatch)
+    looked()
+    clip.set("copied while the text was made")
+    assert inject.inject("dictated", restore_ms=50)
+    assert clip.sent[1] == ("v", "dictated")
+    time.sleep(0.3)
+    assert clip.text == "copied while the text was made"
+
+
+def test_a_clipboard_that_changes_all_the_time_is_read_when_it_is_needed(monkeypatch):
+    clip = Clip(monkeypatch)
+
+    def restless():
+        clip.number += 1
+        clip.reads += 1
+        return "new"
+
+    monkeypatch.setattr(inject, "_clip_get", restless)
+    looked()
+    assert inject._seen is None and inject._clip_before() == "new"
+
+
+def test_a_slow_paste_says_what_took_long(monkeypatch, caplog):
+    import time
+
+    clip = Clip(monkeypatch)
+    monkeypatch.setattr(inject, "_clip_get", lambda: time.sleep(0.09) or "before")
+    with caplog.at_level("INFO"):
+        inject.inject("dictated")
+        assert "slow paste" in caplog.text and "before" not in caplog.text and "dictated" not in caplog.text
+        caplog.clear()
+        monkeypatch.setattr(inject, "_clip_get", clip.get)
+        inject.inject("dictated")
+        assert "slow paste" not in caplog.text

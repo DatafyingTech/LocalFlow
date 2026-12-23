@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from . import gpu
+from . import cpu, gpu
 from .ahead import Stopped
 from .config import resolve_path
 from .spare import WithSpare
@@ -26,8 +26,8 @@ from .spare import WithSpare
 log = logging.getLogger("localflow.asr")
 
 
-# Thread caps on the CPU, so that a call or another program next to it stays usable: 4 for a file
-# (`cpu_only`), and 3 in the app, because live captions use a fourth.
+# Most threads on the CPU, so that a call or another program next to it stays usable: 4 for a file
+# (`cpu_only`), and 3 in the app, because live captions use a fourth. Fewer with fewer fast cores.
 CPU_ONLY_THREADS = 4
 CPU_APP_THREADS = 3
 
@@ -35,8 +35,8 @@ CPU_APP_THREADS = 3
 def cpu_threads(cpu_only: bool) -> int:
     """Threads for an engine that runs on the CPU, or 0 for the library's own choice."""
     if cpu_only:
-        return min(CPU_ONLY_THREADS, os.cpu_count() or 1)
-    return 0 if gpu.speech_on_nvidia() else min(CPU_APP_THREADS, os.cpu_count() or 1)
+        return cpu.threads(CPU_ONLY_THREADS)
+    return 0 if gpu.speech_on_nvidia() else cpu.threads(CPU_APP_THREADS)
 
 
 # On the card, clips are padded to this length. ONNX Runtime then sees one shape only: any other one
@@ -446,6 +446,7 @@ class ParakeetEngine(Engine):
         if threads:
             so.intra_op_num_threads = threads
             so.add_session_config_entry("session.intra_op.allow_spinning", "0")  # idle threads would burn CPU
+            so.enable_cpu_mem_arena = False  # 280 MB less in use, for about 5 % more time
         t = time.perf_counter()
         folder = parakeet_folder(self.cfg, self.quant)
         if folder is None and self.model_name == PARAKEET_MODEL and self.quant in PARAKEET_FILES:

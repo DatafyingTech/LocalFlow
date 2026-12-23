@@ -17,6 +17,9 @@ STEP = 1 / 4096
 WORD = int(0.24 * SR)
 
 
+CPU = dict(once=True, min_s=8.0, rest=1.0)
+
+
 class Speech:
     """`script` spoken: a word takes 0.24 s, then comes a gap (0.02 s, or a longer one after "|")."""
 
@@ -102,7 +105,7 @@ def test_a_long_recording_reads_as_if_transcribed_in_one_go(seed):
 
 
 @pytest.mark.parametrize("seed", range(6))
-@pytest.mark.parametrize("pace", [dict(keep_s=12.0, min_s=0.6), dict(keep_s=5.0, min_s=5.0, rest=2.0)], ids=["card", "cpu"])
+@pytest.mark.parametrize("pace", [dict(keep_s=12.0, min_s=0.6), CPU], ids=["card", "cpu"])
 def test_the_text_made_during_the_recording_is_the_same(seed, pace):
     s = Speech(long_script(seed))
     a, audio = live(s, **pace)
@@ -136,6 +139,16 @@ def test_join():
     assert join("a b c d".split(), "x y z".split()) is None
     assert join("one two one two one two".split(), "one two one two one two one two".split()) is None
     assert join([], ["a"]) is None and join(["a"], []) is None
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_one_long_sentence_with_pauses_is_not_kept_for_the_end(seed):
+    rnd = random.Random(seed)
+    s = Speech(" ".join(f"w{i}" + (" |" if rnd.random() < 0.2 else "") for i in range(160)) + ". |")
+    a, audio = live(s, cost=0.4, **CPU)
+    s.runs.clear()
+    assert a.finish(audio).lower() == s.text.replace(" .", ".").lower()
+    assert sum(s.runs) < 16
 
 
 def test_a_full_stop_at_a_pause_counts_only_if_the_model_keeps_it():
@@ -174,14 +187,17 @@ def test_noise_is_not_taken_for_silence():
 
 def test_a_short_dictation_on_the_cpu_costs_nothing_extra():
     s = Speech("Send it | to Sarah. |")
-    a, audio = live(s, keep_s=5.0, min_s=5.0, rest=2.0)
+    a, audio = live(s, **CPU)
     assert s.runs == [] and a.finish(audio) == s.text and len(s.runs) == 1
 
 
-def test_the_cpu_rests_most_of_the_time():
-    s = Speech(long_script(3))
-    a, _ = live(s, cost=0.6, keep_s=5.0, min_s=5.0, rest=2.0)
-    assert len(s.runs) * 0.6 < 0.4 * s.audio.size / SR
+def test_the_cpu_does_nothing_twice_but_the_overlap():
+    for seed in range(4):
+        s = Speech(long_script(seed))
+        a, audio = live(s, cost=0.6, **CPU)
+        during = sum(s.runs)
+        assert a.finish(audio) == s.text
+        assert during < 1.6 * audio.size / SR and sum(s.runs) - during <= ahead.MAX_WINDOW_S
 
 
 def test_long_silence_moves_on():

@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, explorer_menu, gpu, inject, llm, modelfetch, winfocus
+from . import autostart, cleanup, config, cpu, explorer_menu, gpu, inject, llm, modelfetch, winfocus
 from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
 from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, model_is_cached,
@@ -855,6 +855,7 @@ class App:
         ahead, self._ahead = self._ahead, None
         if ahead is not None:
             ahead.close()
+        inject.look_at_clipboard()
         self._queue.put((audio, polish, from_handsfree, ahead))
 
     def toggle_handsfree(self) -> None:
@@ -930,15 +931,16 @@ class App:
 
     # ------------------------------------------------------------------ transcribing during the recording
     def _start_ahead(self) -> Ahead | None:
-        """Transcribe this recording while it is made, and keep a graphics card awake meanwhile. On the
-        CPU it starts later and rests in between: a short dictation gains little, and a laptop gets hot."""
+        """Transcribe this recording while it is made, and keep a graphics card awake meanwhile. The
+        processor of a laptop is spared: it does nothing until 8 s were said, and nothing twice."""
         engine = self.engine
         on_card = getattr(engine, "on_gpu", bool)()
         pieces = getattr(engine, "in_pieces", False) and self._window_s() > 0
         if not pieces and not on_card:
             return None
         number = self.recorder.number
-        pace = dict(keep_s=12.0, min_s=0.6, rest=0.5) if on_card else dict(keep_s=5.0, min_s=5.0, rest=2.0)
+        pace = dict(keep_s=12.0, long_s=15.0, min_s=0.6, rest=0.5) if on_card else \
+            dict(once=True, min_s=8.0, rest=1.0)
         return Ahead(
             lambda first: self.recorder.blocks(first, number), self._decode_ahead if pieces else None,
             stop=Stop, free=self._engine_idle, wake=self._wake_card if on_card else None,
@@ -980,7 +982,8 @@ class App:
                 raise Stopped
         try:
             t = time.perf_counter()
-            text = self.engine.transcribe(audio, stop) if self.engine.can_stop else self.engine.transcribe(audio)
+            with cpu.full_speed():
+                text = self.engine.transcribe(audio, stop) if self.engine.can_stop else self.engine.transcribe(audio)
             seconds = len(audio) / self.recorder.sr
             if seconds > 3:
                 cost = (time.perf_counter() - t) / seconds
@@ -1068,7 +1071,7 @@ class App:
 
         faster-whisper windows long audio itself, so Whisper always gets the whole clip.
         """
-        with self.engine_lock():
+        with self.engine_lock(), cpu.full_speed():
             max_s = self._window_s()
             sr = getattr(getattr(self, "recorder", None), "sr", 16000)
             if getattr(self.engine, "name", "") == "whisper" or max_s <= 0 or len(prepared) <= max_s * sr:

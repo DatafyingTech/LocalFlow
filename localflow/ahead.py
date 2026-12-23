@@ -3,8 +3,9 @@
 `Stitcher` keeps the text of a growing recording. The part that is not final yet is transcribed again
 at each pause, so the model always hears whole sentences. A sentence becomes final when the model,
 having heard what follows, still ends it at the same pause; the audio is then cut there. A window
-that grows too long without such a place is cut anyway: the next one starts a few seconds earlier,
-and the words that both heard join the two.
+that grows long without such a place is cut inside a sentence, at a pause up to which two passes heard
+the same words if there is one: the next window starts a few seconds earlier, and the words that both
+heard join the two. A processor is spared the second pass (`once`): every window is cut that way.
 
 `Ahead` runs a Stitcher beside a recording, so that at most the last sentences are left to do when
 the key is released, and nothing if the user had paused first.
@@ -103,9 +104,11 @@ class Stitcher:
     """
 
     def __init__(self, decode: Callable[[np.ndarray], str], sr: int = 16000, max_s: float = MAX_WINDOW_S,
-                 keep_s: float = 0.0):
+                 keep_s: float = 0.0, long_s: float = MAX_WINDOW_S, once: bool = False):
         self.decode, self.sr, self.max_s = decode, sr, max_s
         self.keep_s = keep_s  # shorter windows are left whole
+        self.long_s = long_s  # longer ones are cut inside a sentence too
+        self.once = once  # do not transcribe anything twice to be sure of it, except the overlap
         self.start = 0  # sample
         self.done: list[str] = []  # final words
         self._before: list[str] = []  # after a cut inside a sentence: the words up to `_cut`, from the last window
@@ -117,14 +120,21 @@ class Stitcher:
         start = self.start
         words = self._words(audio)
         size = audio.size - (self.start - start)
-        if at_pause and size > self.keep_s * self.sr:
-            for upto, heard in reversed(self._pauses):
-                n = len(heard)
-                if n < len(words) and _ends_sentence(words[n - 1]) and [*map(_plain, heard)] == [*map(_plain, words[:n])]:
+        if at_pause and self.once:
+            if words:
+                self._go_on(audio[audio.size - size:], words, size)
+        elif at_pause:
+            sure = [(upto, len(heard), heard) for upto, heard in reversed(self._pauses)  # heard twice, with the same words
+                    if len(heard) < len(words) and [*map(_plain, heard)] == [*map(_plain, words[: len(heard)])]]
+            for upto, n, heard in sure if size > self.keep_s * self.sr else ():
+                if _ends_sentence(heard[-1]) and _ends_sentence(words[n - 1]):
                     self._final(words[:n], upto)
                     return words[n:]
-        if at_pause and words and _ends_sentence(words[-1]):
-            self._pauses.append((size, words))
+            if words:
+                self._pauses.append((size, words))
+            if sure and size > self.long_s * self.sr:
+                upto, n, _ = sure[0]
+                self._go_on(audio[audio.size - size:], words[:n], upto)
         return words
 
     def _words(self, audio: np.ndarray) -> list[str]:
@@ -152,14 +162,20 @@ class Stitcher:
         if self.start != start:  # it has just moved
             at -= self.start - start
             audio = audio[self.start - start:]
-        again = at / self.sr - OVERLAP_S
-        if not words or again < 2.0:
+        if not words or not self._go_on(audio, words, at):
             self._final(words, at)
-            return
+
+    def _go_on(self, audio: np.ndarray, words: list[str], at: int) -> bool:
+        """`words` were heard up to `at`, inside a sentence: the next window starts a little earlier.
+        False if that is hardly any progress."""
+        again = at / self.sr - OVERLAP_S
+        if again < 2.0:
+            return False
         back = quietest(audio, self.sr, max(1.0, again - 2.0), again)
         self._before, self._pauses = words, []
         self._cut = at - back
         self.start += back
+        return True
 
     def finish(self, audio: np.ndarray) -> str:
         """The whole text. `audio` is everything from `start` to the end of the recording."""
@@ -179,7 +195,7 @@ class Ahead:
     """Transcribes a recording while it is made.
 
     `blocks(n)` gives the recorder's 20 ms blocks from the nth on. `decode(audio, stop)` transcribes;
-    `free()` says whether the engine may be used now. `cost_s(seconds)` is how long a window of that
+    `free()` says whether the engine may be used now. It works when `min_s` of speech are new. `cost_s(seconds)` is how long a window of that
     length takes here, `rest` how many times as long as it worked the engine then rests. `wake()` keeps
     a graphics card fast. `repair()` is tried once when the engine fails, while the user still speaks.
     """
@@ -190,12 +206,12 @@ class Ahead:
 
     def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
                  stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], None] | None = None,
-                 repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S, keep_s: float = 12.0, min_s: float = 0.6,
+                 repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S, keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False,
                  rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
         self._blocks, self._decode, self._new_stop, self._free = blocks, decode, stop, free
         self._wake, self._repair = wake, repair
         self.sr, self.max_s, self.min_s, self.rest, self.cost_s = sr, max_s, min_s, rest, cost_s
-        self._text = Stitcher(self._run, sr, max_s, keep_s)
+        self._text = Stitcher(self._run, sr, max_s, keep_s, long_s, once)
         self._got: list[np.ndarray] = []  # blocks from `_first` on
         self._lv: list[float] = []  # their loudness
         self._first = 0  # sample
@@ -292,11 +308,13 @@ class Ahead:
         if length >= self.max_s - 0.5:
             return "cut"
         loud = np.flatnonzero(lv > pause_level(lv))
-        if length < self.min_s or not loud.size:
+        if not loud.size:
             return ""
         last = int(loud[-1]) + 1  # the last block with speech in it
-        if self._heard and self._first + last * FRAME_S * self.sr <= self._heard[0]:
-            return ""  # nothing new
+        heard = self._heard[0] if self._heard else self._text.start
+        new = (self._first + last * FRAME_S * self.sr - heard) / self.sr
+        if new <= 0 or new < self.min_s and (self._text.once or length < self.min_s):
+            return ""
         need = min(max(PAUSE_S, self.cost_s(length)), 0.8)  # no longer than the work itself would take
         return "hear" if (lv.size - last) * FRAME_S >= need else ""
 
