@@ -23,17 +23,16 @@ from typing import Any, Iterable
 from . import corrections, layout
 from .spoken import spoken_punctuation
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, TITLES, is_abbreviation,
-                    is_number, plain, sentence_ends, upper_first)
+                    is_number, plain, sentence_ends, two_clauses, upper_first)
 
-# words that legitimately repeat
-_REPEAT_ALLOW = {"had", "that", "very", "no", "ha", "bye", "so", "is", "do", "you", "we", "were", "it", "in", "on"}
-# only these are collapsed: a stutter falls on a small word or on the verb that opens a clause. Any other
-# repeated word may be meant ("a long, long day", "555 555 1234", "Duran Duran").
-_SMALL_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | CONJUNCTIONS | {"please"}) - _REPEAT_ALLOW - {
-    "over", "never", "not", "there", "through", "around", "up", "down", "than", "as"}
-_COMMA_MEANT = PREPOSITIONS - {"to", "of", "for", "with", "from", "about", "into", "until"}  # "log in, in case it is needed"
-_STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "have", "make", "take", "tell", "call", "put", "see", "give",
-                    "let", "like", "said", "went", "got"}
+# Said twice in a row, these are always a stutter.
+_NEVER_TWICE = {"the", "a", "an", "my", "your", "our", "their", "its", "his", "and", "or", "but", "because"}
+# These may also end one clause and open the next, so the sentence decides (words.two_clauses). Any other repeated
+# word may be meant ("a long, long day", "555 555 1234", "Duran Duran", "had had", "that that").
+_SELDOM_TWICE = ({"to", "of", "for", "with", "from", "about", "into", "he", "she", "they", "please"} | MODALS | AUXILIARIES
+                 | {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let", "like",
+                    "said", "went", "got"}) - {"had", "is", "do", "were", "never", "not", "it's", "that's"}
+_SMALL_WORDS = _NEVER_TWICE | _SELDOM_TWICE | PRONOUNS | DETERMINERS | PREPOSITIONS
 _PHRASE_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
                  "want", "think", "need", "know"}) - {"over"}
 
@@ -108,6 +107,8 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
                 return m.group(0)  # "555, uh, 555 1234"
             if not shouted and re.search(r"\b[A-Z]{2,}\b", m.group(2)):
                 return m.group(0)  # "the ER the nurse works in"
+            if plain(m.group(1).split()[0]) in AUXILIARIES | MODALS and two_clauses(m.string[: m.start()]):
+                return m.group(0)  # "what he did, uh, did not help"
             return m.group(1)
 
         text = again.sub(once, text)
@@ -158,7 +159,7 @@ def _between_items(text: str, start: int, end: int) -> bool:
     """Is a filler at start..end between two items of a list ("milk, um, eggs, uh, and bread")?"""
     after = re.match(r"(?:and |or )?([\w' -]{1,30})(?:[,.]| and | or |$)", text[end:])
     before = re.search(r"([\w'-]+)$", text[:start])
-    if not after or not before or plain(before.group(1)) in _SMALL_WORDS | _REPEAT_ALLOW:
+    if not after or not before or plain(before.group(1)) in _SMALL_WORDS:
         return False
     words = [plain(w) for w in after.group(1).split()]
     if any(w in PRONOUNS | AUXILIARIES | MODALS | CONJUNCTIONS for w in words):
@@ -171,15 +172,27 @@ def collapse_repeats(text: str) -> str:
     """Stutters: "the the" -> "the", "we should, we should go" -> "we should go"."""
     def one(m: re.Match) -> str:
         w = m.group(1).lower()
-        small = (w in _SMALL_WORDS and not ("," in m.group(0) and w in _COMMA_MEANT)) or (w in _STUTTERED_VERBS and "," not in m.group(0))
-        return m.group(1) if small and not m.group(2).isupper() else m.group(0)
+        if m.group(2).isupper() or (w in MODALS and (w == "may" or m.group(2)[0].isupper()
+                                                     or re.search(r"\b(?:the|a|his|her|my|your|this|that)\s+$", m.string[: m.start()], re.IGNORECASE))):
+            return m.group(0)  # "Will Will come?", "the will will be read"
+        if w in _NEVER_TWICE:
+            return m.group(1)
+        # "I did, did I?", "we should, should it rain, stay home"
+        paused = "," in m.group(0) and w not in ("to", "of", "for", "with", "from", "about", "into")
+        small = w in _SELDOM_TWICE and not paused and not two_clauses(m.string[: m.start()])
+        return m.group(1) if small else m.group(0)
 
-    text = re.sub(r"\b([A-Za-z']{2,})(?:,?[ \t]+(\1)\b)+(?=[ \t]+\w)", one, text, flags=re.IGNORECASE)
     text = re.sub(r"\bI(?:,?[ \t]+I\b)+(?=[ \t]+[a-z])", "I", text)
+    text = re.sub(r"\b([A-Za-z']{1,})(?:,?[ \t]+(\1)\b)+(?=[ \t]+\w)", one, text, flags=re.IGNORECASE)
 
     def phrase(m: re.Match) -> str:
         words = [plain(w) for w in m.group(1).split()]
-        return m.group(1) if all(w in _PHRASE_WORDS for w in words) and not {"no", "yes"} & set(words) else m.group(0)
+        before = m.string[: m.start()]
+        starts = not before.strip() or before.rstrip()[-1] in ".!?\n"
+        if (not all(w in _PHRASE_WORDS for w in words) or {"no", "yes"} & set(words) or two_clauses(before)
+                or (words[0] in AUXILIARIES | MODALS and not starts) or words[0] in ("if", "when", "what", "how")):
+            return m.group(0)  # "if you want to do it do it now", "if I can I can help"
+        return m.group(1)
 
     # said twice and then continued: "I don't, I don't really"
     return re.sub(r"\b([\w']+(?:[ \t]+[\w']+){1,3}),?[ \t]+\1(?=[ \t]+\w)", phrase, text, flags=re.IGNORECASE)

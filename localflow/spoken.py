@@ -212,7 +212,7 @@ def spoken_punctuation(text: str) -> str:
     hits = _hits(text)
     if hits:
         text = _build(text, hits)
-    # an address said in plain words: "john.smith at example.com", "my e-mail is kevin at example.com"
+    # an address said in plain words: "john.smith at example.com", "my e-mail is robin at example.com"
     text = re.sub(rf"(?<![\w@])(\w+(?:[._+-]\w+)+|\w*\d\w*) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", _address, text)
     text = re.sub(rf"(\be-?mail(?: address)? is )(\w+) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", r"\1\2@", text, flags=re.IGNORECASE)
     text = re.sub(r"(?<![\w.])www dot (?=\w)", "www.", text, flags=re.IGNORECASE)

@@ -5,7 +5,7 @@ $at = (Resolve-Path -LiteralPath $Folder).Path.TrimEnd('\')
 # only ever a folder that LocalFlow was installed into, never a drive or the user's own folder
 if (-not (Test-Path -LiteralPath "$at\localflow\__init__.py") -or -not (Test-Path -LiteralPath "$at\.venv\pyvenv.cfg") -or
     $at -eq $env:USERPROFILE -or (Split-Path $at -Parent) -eq '') { Write-Host "$at is not a LocalFlow folder. Nothing was removed."; exit 1 }
-$mine = 'localflow', 'tests', 'tools', 'docs', 'models', '.venv', 'packaging', 'config.yaml', 'config.example.yaml', 'history.jsonl', 'localflow.log', 'llm_trial.json',
+$mine = 'localflow', 'tests', 'tools', 'docs', 'models', '.venv', 'packaging', '.pytest_cache', 'config.yaml', 'config.example.yaml', 'history.jsonl', 'localflow.log', 'llm_trial.json',
     'README.md', 'CHANGELOG.md', 'CODE_OF_CONDUCT.md', 'CONTRIBUTING.md', 'LICENSE', 'SECURITY.md', 'doctor.bat', 'install.bat', 'install.ps1',
     'run.bat', 'run.ps1', 'update.bat', 'uninstall-autostart.bat', 'Uninstall LocalFlow.bat',
     'requirements.txt', 'requirements-cpu.txt', 'requirements-dev.txt', 'requirements-whisper.txt'

@@ -15,7 +15,7 @@ from typing import Iterable
 
 from . import corrections
 from .words import (AUXILIARIES, DETERMINERS, FUNCTION_WORDS, MODALS, NEGATIONS, PRONOUNS, WORD,
-                    is_number, plain, sentence_ends)
+                    is_number, plain, sentence_ends, two_clauses)
 
 # ---------------------------------------------------------------- which sentences need a model
 _CHATTY = re.compile(
@@ -109,6 +109,11 @@ class _Words:
         return len(self.raw)
 
 
+def _start(w: _Words, i: int) -> int:
+    """Where word i starts in the text."""
+    return sum(len(g) for g in w.gap[: i + 1]) + sum(len(r) for r in w.raw[:i])
+
+
 def _negative(word: str) -> bool:
     return word in NEGATIONS or word.endswith("n't")
 
@@ -123,7 +128,7 @@ def _may_drop(w: _Words, i: int, j: int) -> bool:
     before, after = w.key[i - 1] if i else "", w.key[j] if j < len(w) else ""
     comma_after, comma_before = "," in w.gap[j], "," in w.gap[i]
     opens = i == 0 or re.search(r"[.!?\n]", w.gap[i]) is not None
-    if not any(_negative(x) for x in span):
+    if not any(_negative(x) for x in span) and not two_clauses(w.text[: _start(w, i)]):
         n = j - i
         if n >= 2 and (w.key[j: j + n] == span or w.key[max(0, i - n): i] == span) and not {"very", "really", "again", "over"} & set(span):
             return True
@@ -172,6 +177,8 @@ def _regions(w: _Words) -> list[tuple[int, int, int, int]]:
             cue.strength == corrections.STRONG and len(cue.phrases) > 1)
         if not (set_off or sure):
             continue
+        if all(p in corrections._NEED_PAUSE for p in cue.phrases) and end < len(w) and not re.search(r"[,.!;:\u2014-]", w.gap[end]):
+            continue  # "no Monday meetings, no Tuesday meetings"
         back = first
         while back > 0 and first - back < 14 and (back == first or not re.search(r"[.!?\n]", w.gap[back])):
             back -= 1

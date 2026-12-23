@@ -151,6 +151,21 @@ def is_number(word: str) -> bool:
         "-" in w and all(p in NUMBER_WORDS for p in w.split("-")))
 
 
+_CLAUSE_WORDS = _set("who whom whose which what where when why how that whoever whatever whichever wherever whenever if as once "
+                     "while until unless than though although one ones those all everything anything")
+
+
+def two_clauses(before: str) -> bool:
+    """May one clause end and the next begin right after `before`? Then a doubled word can be grammar: "what he did
+    did not help", "the car he has has a dent"."""
+    clause = [plain(w) for w in re.split(r"[.,;:!?\n]", before[-160:])[-1].split()]
+    if any(w in _CLAUSE_WORDS for w in clause):
+        return True
+    return any(w in ("i", "you", "he", "she", "it", "we", "they") and clause[k] not in CONJUNCTIONS | MODALS | AUXILIARIES
+               and not (w in ("it", "you") and clause[k] in VERBS | PREPOSITIONS)  # "send it to to me"
+               for k, w in enumerate(clause[1:]))
+
+
 def upper_first(text: str) -> str:
     """Capital first letter, unless the first word has its own spelling ("iPhone", "setup.exe", "bob@example.com")."""
     m = re.match(r"[\"“'(]*([a-z][\w.@'’/\\-]*)", text)
