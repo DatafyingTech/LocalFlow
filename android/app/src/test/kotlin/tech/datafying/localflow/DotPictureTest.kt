@@ -12,6 +12,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tech.datafying.localflow.DotView.State
+import kotlin.math.abs
 
 /** The real dot, drawn off screen at the size and density of a large phone. */
 @RunWith(RobolectricTestRunner::class)
@@ -37,6 +38,7 @@ class DotPictureTest {
         var now = 1_000L
         val mode = if (before == State.LISTENING || before == State.HANDSFREE) before else state
         m.tickAtHome = left || mode != State.HANDSFREE
+        m.handOver(pill, now - 500)
         m.go(before, now)
         if (closing) m.open(true, now)
         while (now < start) {
@@ -53,6 +55,7 @@ class DotPictureTest {
             m.at(now)
         }
         val view = DotView(context, motion = m, asPill = pill)
+        view.blank = false
         view.opensLeft = left
         view.clock = { now }
         return Pictures.of(view, if (pill) view.pillPx() else view.touchPx(), view.touchPx())
@@ -133,6 +136,34 @@ class DotPictureTest {
             frame(State.LISTENING, 4000, pill = true, quiet = 0f), frame(State.HANDSFREE, 4000, pill = true, quiet = 0f),
             frame(State.LISTENING, 4000, pill = true, cancel = true), frame(State.HANDSFREE, 4000, pill = true, cancel = true),
         ))
+    }
+
+    /** While both windows are on the screen it must look as if there were one dot. */
+    @Test
+    fun handingOverIsNotSeen() {
+        val m = DotMotion()
+        m.go(State.PROCESSING, 0)
+        val dot = DotView(context, motion = m)
+        val pill = DotView(context, motion = m, asPill = true)
+        fun both(now: Long, withPill: Boolean): Bitmap {
+            val b = Bitmap.createBitmap(dot.pillPx(), dot.touchPx(), Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawColor(-1)
+            dot.clock = { now }
+            pill.clock = { now }
+            c.drawBitmap(Pictures.of(dot, dot.touchPx(), dot.touchPx()), (dot.pillPx() - dot.touchPx()).toFloat(), 0f, null)
+            if (withPill) c.drawBitmap(Pictures.of(pill, dot.pillPx(), dot.touchPx()), 0f, 0f, null)
+            return b
+        }
+        val alone = both(1000, false)
+        pill.blank = false
+        m.handOver(true, 1000)
+        for (ms in listOf(0L, 30L, 60L)) {
+            val over = both(1000 + ms, true)
+            var worst = 0
+            for (y in 0 until over.height) for (x in 0 until 30) worst = maxOf(worst, abs((over.getPixel(over.width - 1 - x, y) and 255) - (alone.getPixel(over.width - 1 - x, y) and 255)))
+            assertTrue("differs by $worst after $ms ms", worst <= 24)
+        }
     }
 
     @Test
