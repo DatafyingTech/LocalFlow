@@ -20,7 +20,7 @@ from typing import Any, Callable
 import numpy as np
 import pyperclip
 
-from . import callaudio, callecho, callname, calltranscript, cleanup, wasapi
+from . import callaudio, callecho, callname, callnotes, calltranscript, cleanup, wasapi
 from .callasr import CallEngine, Decoder
 from .callaudio import RATE, Segment, Source
 
@@ -438,15 +438,23 @@ class CallManager:
                  open_file: Callable[[str], None] | None = None, detector: Callable[[], Any] = callaudio.load_detector,
                  clock: Callable[[], float] = time.perf_counter,
                  name_model: Callable[[], tuple[Any, Any] | None] = lambda: None,
-                 needed: Callable[[], bool] = lambda: False):
+                 needed: Callable[[], bool] = lambda: False, notes_model: Any = None,
+                 resting: Callable[[], bool] = lambda: False, on_notes: Callable[[], None] = lambda: None):
         """`name_model`: the language model that names transcripts, see callname.Namer. `needed`: somebody
-        is dictating, so the computer has no time for that now."""
+        is dictating, so the computer has no time for that now. `notes_model`: a notesmodel.NotesModel, and
+        `resting`: it must wait although nobody dictates. `on_notes`: `notes_state` is another now."""
         self.cfg, self.clock, self.detector = cfg, clock, detector
         self._namer = callname.Namer(str(cfg["call"]["my_name"]), str(cfg["call"]["caller_name"]), model=name_model,
                                      busy=lambda: self.busy or needed(), renamed=self._renamed)
+        self._notes_model, self._on_notes = notes_model, on_notes
+        self._notes = callnotes.Writer(cfg, notes_model, busy=lambda: self.busy or needed() or resting(), done=self._noted)
+        self._notes_told: set[str] = set()
+        self._naming = 0  # transcripts that do not have their final name yet
+        self._opened: set[Path] = set()
         self.debug = bool(cfg.get("debug"))
         self.decoder = Decoder(engine, float(cfg["call"]["partial_interval_s"]))
         self.last_transcript: Path | None = None
+        self.last_notes: Path | None = None  # those of `last_transcript`
         self._captions, self._notify, self._on_active = captions, notify, on_active
         self._devices, self._open_file = devices, open_file
         self._needed = needed
@@ -491,6 +499,7 @@ class CallManager:
     def shutdown(self, timeout: float = 8.0) -> None:
         """Save every call before the app goes away. Speech not decoded in time becomes a note."""
         self._closing = True
+        self._notes.close(0)
         self.stop()
         deadline = time.monotonic() + timeout
         calls = list(self._unfinished)
@@ -499,14 +508,17 @@ class CallManager:
         for call in calls:
             call.hurry()
             call.thread.join(2.0)
+        self._notes.close()
 
     def recover(self) -> None:
         """Save the calls that were cut off when LocalFlow last closed."""
         where = calltranscript.folders(self.cfg)
         saved = [path for folder in where for path in calltranscript.recover(folder)]
-        self.last_transcript = self.last_transcript or calltranscript.latest(where)
+        if self.last_transcript is None:
+            self.last_transcript = calltranscript.latest(where)
+            self.last_notes = callnotes.find(self.last_transcript) if self.last_transcript else None
         for path in saved:
-            self._name(path)
+            self._name(path, opens=False)
         if saved:
             log.info("recovered %d call transcript(s)", len(saved))
             self._notify("A call that was cut off has been saved. Hover over the dot to open the last transcript.")
@@ -545,11 +557,72 @@ class CallManager:
         except pyperclip.PyperclipException:
             self._notify("The clipboard is in use by another app. Try again.")
 
-    def _name(self, path: Path, done: Callable[[Path], None] | None = None) -> None:
+    # -------------------------------------------------------------- notes
+    @property
+    def notes_state(self) -> str:
+        """"there", "writing" or "missing" for the last call, and "" when there was none."""
+        if self.last_transcript is None:
+            return ""
+        if self.last_notes is not None:
+            return "there"
+        coming = self._naming and self._notes_wanted and self._notes_model.ready
+        return "writing" if coming or self._notes.writing(self.last_transcript) else "missing"
+
+    @property
+    def _notes_wanted(self) -> bool:
+        return self._notes_model is not None and self.cfg["call"].get("notes", "auto") not in (False, "off", "false", "no")
+
+    def write_notes(self, transcript: Path | None = None) -> None:
+        """Write the notes of a call because somebody asked for them."""
+        transcript = transcript or self.last_transcript
+        if transcript is None or not transcript.exists():
+            self._notify("The transcript of the last call is not there any more.")
+            return
+        self._notes.add(transcript, "asked")
+        self._on_notes()
+
+    def open_last_notes(self) -> None:
+        notes = self.last_notes
+        if notes is not None and notes.exists():
+            self._opened.add(notes)
+            self._open(notes)
+            return
+        self.last_notes = None
+        self._notify("There are no notes for the last call.")
+
+    def _noted(self, transcript: Path, notes: Path | None, problem: str, why: str) -> None:
+        """The writer is done with a call."""
+        with self._lock:
+            if notes is not None and self.last_transcript == transcript:
+                self.last_notes = notes
+        self._on_notes()
+        if notes is None:
+            if why == "asked" or (problem != callnotes.TOO_SHORT and problem not in self._notes_told):
+                self._notes_told.add(problem)
+                self._notify(problem)
+        elif why == "asked" or (why != "recovered" and self.cfg["call"].get("notes_open_when_done", True)):
+            self._open_done(notes)
+
+    # -------------------------------------------------------------- when a transcript is saved
+    def _name(self, path: Path, opens: bool, why: str = "recovered") -> None:
+        """Give the file its name, open it if somebody waits for it, and write the notes."""
+        def named(path: Path) -> None:
+            if opens:
+                self._open_done(path)
+            if self._notes_wanted and not self._closing:
+                self._notes_model.refresh()
+                if self._notes_model.ready:
+                    self._notes.add(path, why)
+            with self._lock:
+                self._naming -= 1
+            self._on_notes()
+
+        with self._lock:
+            self._naming += 1
         if self.cfg["call"].get("name_files", True):
-            self._namer.name(path, done)
-        elif done is not None:
-            done(path)
+            self._namer.name(path, named, soon=opens)
+        else:
+            threading.Thread(target=named, args=(path,), name="call-saved", daemon=True).start()
 
     @property
     def _opens_when_done(self) -> bool:
@@ -559,7 +632,8 @@ class CallManager:
         """A window that opens takes the keyboard, so never while somebody dictates or is in the next call."""
         while (self._needed() or self.active) and not self._closing:
             time.sleep(0.2)
-        if not self._closing:
+        if not self._closing and path not in self._opened:
+            self._opened.add(path)
             self._open(path)
 
     def _renamed(self, old: Path, new: Path) -> None:
@@ -603,10 +677,10 @@ class CallManager:
         with self._lock:
             self._unfinished.remove(call)
             if path is not None:
-                self.last_transcript = path
+                self.last_transcript, self.last_notes = path, None
         if path is not None:
             opens = self._opens_when_done
-            self._name(path, self._open_done if opens else None)
+            self._name(path, opens, "")
             if opens:
                 return
         if self._shown is call and self._captions.visible:

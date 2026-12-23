@@ -491,8 +491,20 @@ def _c_call_folder(cfg: dict[str, Any]) -> tuple[str, str]:
     from . import calltranscript
 
     where = calltranscript.folders(cfg)[0]
-    count = len(list(where.glob("*.txt"))) if where.is_dir() else 0
+    count = sum(not p.stem.endswith(" - notes") for p in where.glob("*.txt")) if where.is_dir() else 0
     return INFO, f"{_safe_path(where)} ({count} saved)"
+
+
+def _c_call_notes(cfg: dict[str, Any]) -> tuple[str, str]:
+    from . import notesmodel
+
+    if (cfg.get("call") or {}).get("notes") is False:
+        return INFO, "switched off (call.notes)"
+    model = notesmodel.NotesModel(cfg)
+    model.refresh()
+    if model.ready:
+        return OK, f"written by {model.name}"
+    return INFO, "not set up; the notepad beside the dot offers it after a call"
 
 
 def _c_deps() -> tuple[str, str]:
@@ -637,6 +649,7 @@ def report() -> str:
     _check("Call audio", lambda: _c_call_audio(cfg))
     _check("Live captions", lambda: _c_captions(cfg))
     _check("Transcripts", lambda: _c_call_folder(cfg))
+    _check("Call notes", lambda: _c_call_notes(cfg))
 
     _lines.append("")
     _lines.append("-- packages / paths -------------------------------------------------")

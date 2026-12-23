@@ -31,6 +31,7 @@ from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
 from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, model_is_cached,
                   parakeet_quantization)
+from . import notesmodel
 from .call import CallManager
 from .callasr import SharedEngine, StreamingEngine
 from .captions import CaptionWindow
@@ -164,6 +165,7 @@ class App:
             enabled=bool(cfg["ui"].get("overlay", True)),
         )
         self.tray = Tray(menu_spec=self.menu_spec)
+        self.notes_model = notesmodel.NotesModel(cfg)
         self.calls = CallManager(
             cfg, SharedEngine(self) if gpu.speech_on_nvidia() else StreamingEngine(self),
             captions=CaptionWindow(cfg["call"], on_stop=self.stop_call, on_open=self.open_last_call,
@@ -172,7 +174,13 @@ class App:
             on_active=lambda active: self.pill.set_call(active),
             name_model=self._naming_model,
             needed=lambda: self.busy() or self._pipe_lock.locked(),
+            notes_model=self.notes_model,
+            resting=lambda: self.paused,
+            on_notes=self.pill.refresh,
         )
+        self.notes_setup = notesmodel.Setup(self._notes_set_up)
+        self._notes_for: Path | None = None  # the call whose notes were asked for before there was a model
+        self._notes_window = self._names_window = None  # used on the thread of the dot
         self.hotkeys = Hotkeys(
             cfg["hotkeys"],
             on_ptt_start=self.start_recording,
@@ -227,7 +235,8 @@ class App:
             self.llm.warm_now(level=level)
 
     def _try_llm(self, level: str) -> None:
-        why = self.llm_trial.run(level, idle=lambda: not (self.llm.hold() or self.busy() or self._pipe_lock.locked()))
+        why = self.llm_trial.run(level, idle=lambda: not (
+            self.llm.hold() or self.busy() or self._pipe_lock.locked() or self.calls.notes_state == "writing"))
         if llm.looks_unreachable(why):
             self.llm_mon.mark_down(why)  # another trial when it is back
 
@@ -298,7 +307,9 @@ class App:
             *calls,
             *([("cmd", "Copy unsaved call transcript", self.calls.copy_unsaved)] if self.calls.unsaved else []),
             ("cmd", "Open last call transcript", self.open_last_call),
+            *self._notes_entry(),
             ("cmd", "Open transcripts folder", self.calls.open_folder),
+            ("menu", "Call notes", self._notes_items),
             ("sep",),
             ("cmd", "Re-paste last (Shift+Alt+Z)", self.repaste),
             pause_item,
@@ -339,6 +350,8 @@ class App:
         items = [("headphones", self.start_call)]
         if self.calls.last_transcript is not None:
             items.append(("transcript", self.open_last_call))
+            notes = {"there": "notes", "writing": "notes_busy"}.get(self.calls.notes_state, "notes_new")
+            items.append(("notes_setup" if self.notes_setup.running and notes == "notes_new" else notes, self.call_notes))
         return items
 
     def start_call(self) -> None:
@@ -355,6 +368,110 @@ class App:
 
     def open_last_call(self) -> None:
         self.calls.open_last()
+
+    # ------------------------------------------------------------------ call notes
+    def _notes_entry(self) -> list:
+        """The same as the button beside the dot."""
+        state = self.calls.notes_state
+        if state == "there":
+            return [("cmd", "Open last call notes", self.call_notes)]
+        if state == "writing":
+            return [("label", "Writing the notes for the last call")]
+        if self.notes_setup.running:
+            return [("cmd", f"Setting up call notes ({100 * self.notes_setup.done // self.notes_setup.total} %)", self.call_notes)]
+        return [("cmd", "Write notes for the last call", self.call_notes)] if state else []
+
+    def _notes_items(self) -> list:
+        ccfg = self.cfg["call"]
+        if self.notes_model.ready:
+            items = [("check", "Write notes after each call", lambda: ccfg.get("notes") is not False, self.toggle_notes),
+                     ("check", "Open them when they are ready", lambda: bool(ccfg.get("notes_open_when_done")), self.toggle_notes_open)]
+        else:
+            items = [("cmd", "Set up call notes...", self.set_up_notes)]
+        items.append(("cmd", "Your name for e-mails...", self.ask_names))
+        size = notesmodel.on_disk()
+        if size and not self.notes_setup.running:
+            items += [("sep",), ("cmd", f"Remove the AI model for notes ({size / 1e9:.1f} GB)", self.remove_notes_model)]
+        return items
+
+    def call_notes(self) -> None:
+        """Open the notes of the last call, or have them written, which may need the model first."""
+        state = self.calls.notes_state
+        if state == "there":
+            self.calls.open_last_notes()
+        elif state == "writing":
+            self.tray.notify("The notes are being written. They open when they are ready.")
+        else:
+            self.set_up_notes(self.calls.last_transcript)
+
+    def set_up_notes(self, transcript: Path | None = None) -> None:
+        """Offer to set up the model if there is none, and write the notes of the call that was clicked on."""
+        def look() -> None:
+            if not self.notes_setup.running:
+                self._notes_for = transcript
+                self.notes_model.refresh()
+                if self.notes_model.ready:
+                    self._notes_set_up("")
+                    return
+            self.pill.do(self._show_notes_setup)
+
+        threading.Thread(target=look, name="notes-look", daemon=True).start()
+
+    def _show_notes_setup(self, root, near: int) -> None:
+        from .noteswindow import SetupWindow
+
+        if self._notes_window is not None and self._notes_window.seen:
+            return
+        self._notes_window = SetupWindow(
+            root, self.notes_setup, self._start_notes_setup, near=near, ready_text=lambda:
+            "The notes of your last call are being written and open by themselves." if self._notes_for else
+            "From now on they are written after each call.")
+
+    def _start_notes_setup(self) -> None:
+        self.notes_setup.start()
+        self.pill.refresh()
+
+    def _notes_set_up(self, problem: str) -> None:
+        self.pill.refresh()
+        if problem:
+            if self._notes_window is None or not self._notes_window.seen:
+                self.tray.notify(f"Call notes could not be set up. {problem}")
+            return
+        if self._notes_for is not None:
+            self.calls.write_notes(self._notes_for)
+        elif self._notes_window is None or not self._notes_window.seen:
+            self.tray.notify("Call notes are ready. They are written after each call from now on.")
+
+    def toggle_notes(self) -> None:
+        self.cfg["call"]["notes"] = "auto" if self.cfg["call"].get("notes") is False else False
+        self.save_cfg()
+
+    def toggle_notes_open(self) -> None:
+        self.cfg["call"]["notes_open_when_done"] = not self.cfg["call"].get("notes_open_when_done")
+        self.save_cfg()
+
+    def ask_names(self) -> None:
+        def show(root, near: int) -> None:
+            from .noteswindow import NamesWindow
+
+            if self._names_window is None or not self._names_window.seen:
+                call = self.cfg["call"]
+                self._names_window = NamesWindow(root, str(call.get("technician") or ""), str(call.get("team") or ""), save, near=near)
+
+        def save(technician: str, team: str) -> None:
+            self.cfg["call"].update(technician=technician, team=team)
+            self.save_cfg()
+
+        self.pill.do(show)
+
+    def remove_notes_model(self) -> None:
+        if self.calls.notes_state == "writing":
+            self.tray.notify("The model is writing notes right now. Try again when it is done.")
+        elif notesmodel.remove():
+            self.tray.notify("The AI model for call notes is removed. You can set it up again at any time.")
+        else:
+            self.tray.notify("Some files of the AI model are in use and could not be removed. Restart LocalFlow and try again.")
+        self.pill.refresh()
 
     def _captions_moved(self, x: int, y: int, w: int, h: int) -> None:
         self.cfg["call"].update(caption_x=x, caption_y=y, caption_w=w, caption_h=h)
@@ -1626,6 +1743,7 @@ class App:
         self._finish_in_flight()
         if self.calls is not None:
             self.calls.shutdown()  # before the hard exit below can cut it off
+        self.notes_setup.cancel(1.0)
         pid = os.getpid()
         repo = str(config.PROJECT_DIR)
         pyw = str(Path(sys.executable).with_name("pythonw.exe"))
@@ -1662,6 +1780,7 @@ class App:
             self.recorder.close()
             if self.calls is not None:
                 self.calls.shutdown()
+            self.notes_setup.cancel(1.0)
             self.pill.stop()
             srv, self.server = self.server, None
             if srv is not None:

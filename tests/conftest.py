@@ -29,6 +29,14 @@ def _own_appdata(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_ollama(monkeypatch):
+    """No test asks the Ollama of this computer for a model that writes notes."""
+    notesmodel = sys.modules.get("localflow.notesmodel")
+    if notesmodel is not None:
+        monkeypatch.setattr(notesmodel, "_ollama_models", lambda host: [])
+
+
+@pytest.fixture(autouse=True)
 def _own_clipboard(monkeypatch):
     """No test reads what is on the real clipboard."""
     inject = sys.modules.get("localflow.inject")

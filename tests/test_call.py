@@ -9,8 +9,9 @@ import pytest
 np = pytest.importorskip("numpy")
 
 from localflow import call as call_mod  # noqa: E402
-from localflow import calltranscript, config  # noqa: E402
+from localflow import callname, callnotes, calltranscript, config  # noqa: E402
 from localflow.callaudio import RATE, energy_detector  # noqa: E402
+from localflow.notesmodel import Draft  # noqa: E402
 
 # the fake engine knows who said what by how loud it is
 TEXTS = {0.05: "Hi, this is Ann.", 0.1: "Hello Ann.", 0.15: "Can you hear me?", 0.2: "Yes, clearly."}
@@ -96,6 +97,24 @@ class Tape:
     def close(self): self.closed = True
 
 
+class NotesModel:
+    """`gate`: the model is still writing. It gives way as soon as somebody needs the computer."""
+
+    def __init__(self):
+        self.ready, self.asked, self.draft = True, 0, Draft(["Answered a question."], "", "")
+        self.gate = threading.Event()
+        self.gate.set()
+
+    def refresh(self): pass
+
+    def write(self, lines, me, caller, busy):
+        self.asked += 1
+        while not self.gate.wait(0.01):
+            if busy():
+                raise callname.Interrupted
+        return self.draft
+
+
 class Clock:
     now = 5000.0
 
@@ -117,6 +136,7 @@ def track(seconds, *said, seed=0):
 def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(call_mod, "POLL_S", 0)
     monkeypatch.setattr(call_mod, "SAVE_RETRY_S", 0.05)
+    monkeypatch.setattr(callnotes, "MIN_WORDS", 5)
 
     class Rig:
         cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path), "name_files": False, "open_when_done": False},
@@ -125,13 +145,16 @@ def rig(tmp_path, monkeypatch):
         notes, active, opened, tapes = [], [], [], []
 
         def __init__(self):
+            self.model = NotesModel()
+            self.model.ready = False
             self.manager = self.new_manager()
+            self.manager._notes._quiet_s = 0.1
 
         def new_manager(self):
             return call_mod.CallManager(
                 self.cfg, self.engine, captions=self.captions, notify=self.notes.append, on_active=self.active.append,
                 devices=lambda: self.tapes[-1], open_file=self.opened.append, detector=lambda: energy_detector,
-                clock=self.clock)
+                clock=self.clock, notes_model=self.model)
 
         def play(self, me, caller, wait=True, ends=True, **kw):
             self.tapes.append(Tape(self.clock, me, caller, self.manager.stop if ends else lambda: None, **kw))
@@ -209,6 +232,128 @@ def test_nothing_opens_while_somebody_dictates_or_when_the_app_closes(rig):
     rig.manager.shutdown()
     time.sleep(0.3)
     assert len(rig.opened) == 1
+
+
+def until(done, seconds=8):
+    deadline = time.time() + seconds
+    while not done():
+        assert time.time() < deadline, "it did not happen"
+        time.sleep(0.01)
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_the_notes_open_after_the_transcript_and_have_its_name(rig, tmp_path, named):
+    rig.model.ready = True
+    rig.cfg["call"].update(open_when_done=True, name_files=named)
+    assert rig.manager.notes_state == ""
+    rig.model.gate.clear()
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: rig.model.asked)
+    assert rig.manager.notes_state == "writing" and len(rig.opened) == 1
+    rig.model.gate.set()
+    until(lambda: len(rig.opened) == 2)
+    transcript, notes = rig.opened
+    assert notes == transcript[:-4] + " - notes.txt" and (" - Ann - " in notes) == named
+    assert rig.manager.notes_state == "there" and str(rig.manager.last_notes) == notes
+    assert calltranscript.latest([tmp_path]) == rig.manager.last_transcript  # not the notes
+    again = rig.new_manager()
+    again.recover()
+    assert again.last_notes == rig.manager.last_notes and rig.model.asked == 1
+
+
+@pytest.mark.parametrize("change", [{"notes": False}, {}])
+def test_notes_that_are_off_or_not_set_up_are_only_written_when_asked_for(rig, change):
+    rig.model.ready = bool(change)
+    rig.cfg["call"].update(open_when_done=False, **change)
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: not rig.manager._naming)
+    time.sleep(0.2)
+    assert not rig.model.asked and rig.manager.notes_state == "missing" and not rig.notes and not rig.opened
+    rig.manager.write_notes()
+    until(lambda: rig.opened)
+    assert rig.manager.notes_state == "there"
+
+
+def test_notes_do_not_open_during_dictation_and_never_twice(rig):
+    rig.model.ready = True
+    busy = [False]
+    rig.manager._needed = lambda: busy[0]
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.model.gate.clear()
+    until(lambda: rig.model.asked)
+    busy[0] = True
+    rig.model.gate.set()
+    until(lambda: rig.manager.last_notes)
+    time.sleep(0.3)
+    assert not rig.opened
+    rig.manager.open_last_notes()  # somebody was faster
+    busy[0] = False
+    time.sleep(0.4)
+    assert rig.opened == [str(rig.manager.last_notes)]
+
+
+def test_the_next_call_interrupts_the_notes_and_gets_its_own(rig, tmp_path):
+    rig.model.ready = True
+    rig.model.gate.clear()
+    rig.cfg["call"]["auto_stop_min"] = 0  # the fake clock runs fast
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: rig.model.asked)
+    first = rig.manager.last_transcript
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False, ends=False)
+    time.sleep(0.2)
+    rig.model.gate.set()
+    time.sleep(0.4)
+    assert callnotes.find(first) is None and not rig.opened
+    rig.manager.stop()
+    until(lambda: len(rig.opened) == 2)
+    assert callnotes.find(first) and callnotes.find(rig.manager.last_transcript) == rig.manager.last_notes
+    assert rig.manager.last_transcript != first
+
+
+def test_notes_that_failed_are_told_once_and_can_be_asked_for_again(rig):
+    rig.model.ready, rig.model.draft = True, None
+    for _ in range(2):
+        rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+        until(lambda: rig.manager.notes_state == "missing" and not rig.manager._naming)
+    assert rig.notes == [callnotes.FAILED]
+    rig.manager.write_notes()
+    until(lambda: len(rig.notes) == 2)
+    rig.model.draft = Draft(["Answered a question."], "", "")
+    rig.manager.write_notes()
+    until(lambda: rig.opened)
+
+
+def test_closing_the_app_does_not_wait_for_the_notes(rig, tmp_path):
+    rig.model.ready = True
+    rig.model.gate.clear()
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: rig.model.asked)
+    began = time.time()
+    rig.manager.shutdown()
+    assert time.time() - began < 1 and not rig.notes and not rig.opened and len(list(tmp_path.iterdir())) == 1
+
+
+def test_notes_and_transcripts_that_were_deleted(rig):
+    rig.model.ready = True
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: rig.manager.last_notes and rig.opened)
+    rig.manager.last_notes.unlink()
+    rig.manager.open_last_notes()
+    assert "no notes" in rig.notes[-1] and rig.manager.notes_state == "missing" and len(rig.opened) == 1
+    rig.manager.last_transcript.unlink()
+    rig.manager.write_notes()
+    assert "not there any more" in rig.notes[-1]
+
+
+def test_a_recovered_call_gets_notes_but_opens_nothing(rig, tmp_path):
+    cut_off = calltranscript.Transcript([tmp_path], "Me", "Caller", dt.datetime(2026, 12, 22, 14, 3))
+    cut_off.line("me", "mic-1", 1.0, 2.0, "Hello Ann, how are you doing today?")
+    cut_off._close_file()
+    rig.model.ready = True
+    rig.manager.recover()
+    until(lambda: rig.manager.last_notes)
+    time.sleep(0.2)
+    assert not rig.opened
 
 
 def test_a_silent_call_says_so_with_the_captions_gone(rig):
@@ -402,7 +547,7 @@ def test_a_killed_call_is_recovered_at_the_next_start(rig):
 
 
 def test_a_full_disk_at_the_end_is_retried(rig, tmp_path, monkeypatch):
-    real, tries = calltranscript._write_checked, []
+    real, tries = calltranscript.write_checked, []
 
     def full_twice(*a):
         tries.append(1)
@@ -410,7 +555,7 @@ def test_a_full_disk_at_the_end_is_retried(rig, tmp_path, monkeypatch):
             raise OSError(28, "No space left on device")
         return real(*a)
 
-    monkeypatch.setattr(calltranscript, "_write_checked", full_twice)
+    monkeypatch.setattr(calltranscript, "write_checked", full_twice)
     monkeypatch.setattr(calltranscript, "folders", lambda cfg: [tmp_path])
     rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
     rig.wait(lambda m: rig.captions.messages)

@@ -78,6 +78,12 @@ class FakePill(FakeTray):
     def set_call(self, active):
         self.in_call = active
 
+    def refresh(self):
+        pass
+
+    def do(self, make):
+        self.asked_for = make
+
 
 class FakeRecorder:
     sr = 16000
