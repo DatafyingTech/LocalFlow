@@ -42,7 +42,7 @@ class FakeCall:
 
     def open_segments(self): return self.open
     def finished(self, seg, text, took): self.done.append((seg.id, text))
-    def skipped(self, seg): self.lost.append(seg.id)
+    def give_up(self, seg, why): self.lost.append(seg.id)
     def engine_stopped(self, stopped): self.stopped.append(stopped)
     def live(self, seg_id, kind, t0, text): self.shown.append((seg_id, text))
 

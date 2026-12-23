@@ -233,6 +233,33 @@ def test_shutdown_saves_what_is_there_and_says_what_is_missing(rig, tmp_path):
     assert not list(tmp_path.glob("*.jsonl"))  # late text does not start a new journal
 
 
+def test_text_on_screen_is_saved_when_the_app_closes_before_it_is_decoded(rig, tmp_path, monkeypatch):
+    monkeypatch.setattr(call_mod, "POLL_S", 0.005)  # slow enough for the live text to follow
+    rig.engine.own_thread = True
+    rig.engine.gate.clear()
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False, ends=False)
+    rig.wait(lambda m: {t for _, _, t in list(m._recording._live.values())} == set(TEXTS.values()))
+    rig.manager.shutdown(timeout=0.2)
+    lines = [ln.split("] ", 1)[1] for ln in rig.text().splitlines()[3:]]
+    assert lines[:4] == ["Caller: Hi, this is Ann.", "Me: Hello Ann.", "Caller: Can you hear me?", "Me: Yes, clearly."]
+    assert "(Me) is only in its live version: LocalFlow was closed" in rig.text()
+    assert rig.captions.messages == [(True, "Saved")]
+    rig.engine.gate.set()
+    time.sleep(0.2)
+    assert rig.text().count("Hello Ann.") == 1 and len(list(tmp_path.iterdir())) == 1
+
+
+def test_speech_that_was_given_up_is_never_called_silence(rig):
+    rig.engine.gate.clear()
+    rig.engine.partial = lambda seg_id, audio: ""
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.wait(lambda m: not m.active)
+    rig.manager.shutdown(timeout=0.2)
+    rig.engine.gate.set()
+    assert rig.captions.messages == [(True, "Saved")]
+    assert "(Caller) was not transcribed: LocalFlow was closed" in rig.text()
+
+
 def test_a_killed_call_is_recovered_at_the_next_start(rig):
     rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False, ends=False)
     rig.wait(lambda m: len(m._recording._lines) == 4)

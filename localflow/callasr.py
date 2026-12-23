@@ -173,7 +173,7 @@ class Decoder:
                 oldest = same.pop(0)
                 self._queue.remove(oldest)
                 waiting -= oldest[1].audio.size
-                call.skipped(oldest[1])
+                call.give_up(oldest[1], "the computer could not keep up")
             self._cond.notify_all()
 
     def oldest_waiting(self, call: Any) -> float | None:

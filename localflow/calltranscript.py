@@ -89,10 +89,11 @@ class Transcript:
             self._flush()
 
     # -------------------------------------------------------------- at the end
-    def finish(self, t_end: float) -> Path | None:
-        """Write the .txt and delete the journal. None when nothing was said. Raises OSError."""
+    def finish(self, t_end: float, always: bool = False) -> Path | None:
+        """Write the .txt and delete the journal. None when nothing was said, unless `always`.
+        Raises OSError."""
         out = None
-        if any(r["type"] == "line" for r in self._records):
+        if always or any(r["type"] == "line" for r in self._records):
             text = render(self._records, self._names, self._started, t_end)
             self._where.mkdir(parents=True, exist_ok=True)
             out = _write_checked(self._where, self._stem(), text)

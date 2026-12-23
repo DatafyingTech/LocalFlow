@@ -137,8 +137,8 @@ class Call:
         self._lines: collections.deque[tuple[str, float, float, str]] = collections.deque(maxlen=50)
         self._live: dict[str, tuple[str, float, str]] = {}  # segment id -> (source id, start, text)
         self._closed: collections.deque[str] = collections.deque(maxlen=200)  # segment ids done with
-        self._pending: dict[str, float] = {}  # segment id -> seconds of audio not decoded yet
-        self._skipped: dict[str, float] = {}  # side -> seconds given up because of the backlog
+        self._pending: dict[str, Segment] = {}  # by id: those not decoded yet
+        self._given_up = collections.Counter()  # (side, reason, live text was used) -> seconds
         self._decoded = threading.Condition(self._text_lock)
         self._engine_down = False
         self._stop = threading.Event()
@@ -241,7 +241,7 @@ class Call:
             seg.suspect = score >= callecho.SUSPECT
             self.stats["segments"] += 1
             with self._text_lock:
-                self._pending[seg.id] = seg.audio.size / RATE
+                self._pending[seg.id] = seg
             self._m.decoder.put(self, seg)
 
     def _rivals(self, src: Source) -> list[Source]:
@@ -254,17 +254,17 @@ class Call:
         self._m._show(self, "finishing")
         with self._decoded:
             self._decoded.wait_for(lambda: not self._pending or self._hurry.is_set())
-            lost = sum(self._pending.values())
-            self._pending.clear()
+            rest = list(self._pending.values())
         self._m.decoder.abandon(self)
-        for kind, seconds in self._skipped.items():
-            self._note(t_end, f"{_length(seconds)} of speech ({self._names[kind]}) was skipped: the computer could not keep up")
-        if lost:
-            self._note(t_end, f"The last {_length(lost)} of speech was not transcribed: LocalFlow was closed")
+        for seg in rest:
+            self.give_up(seg, "LocalFlow was closed")
+        for (kind, why, shown), seconds in self._given_up.items():
+            how = "is only in its live version" if shown else "was not transcribed"
+            self._note(t_end, f"{_length(seconds)} of speech ({self._names[kind]}) {how}: {why}")
         while True:
             try:
                 with self._text_lock:
-                    path = self._transcript.finish(t_end)
+                    path = self._transcript.finish(t_end, always=bool(self._given_up))
                 break
             except OSError as e:
                 log.warning("the call transcript cannot be written yet (%s)", type(e).__name__)
@@ -309,16 +309,25 @@ class Call:
         self._m._show(self, "show", seg_id, kind, t0, text, True)
 
     def finished(self, seg: Segment, text: str, took: float) -> None:
+        self.stats["decode_ms"] += round(took * 1000)
+        self.stats["audio_ms"] += round(seg.audio.size / RATE * 1000)
         try:
-            self._take(seg, text, took)
+            self._take(seg, self._dictionary(text))
         finally:  # a segment that is never marked done would keep the call from ending
             self._done(seg)
 
-    def _take(self, seg: Segment, text: str, took: float) -> None:
-        text = self._dictionary(text)
+    def give_up(self, seg: Segment, why: str) -> None:
+        """The segment will not be decoded. Its live text is kept if there is any."""
+        with self._text_lock:
+            if seg.id in self._closed:
+                return  # decoded just now
+            text = self._live.get(seg.id, ("", 0.0, ""))[2]
+            self._given_up[seg.kind, why, bool(text)] += seg.audio.size / RATE
+        self._take(seg, text)
+        self._done(seg)
+
+    def _take(self, seg: Segment, text: str) -> None:
         now = self._now()
-        self.stats["decode_ms"] += round(took * 1000)
-        self.stats["audio_ms"] += round(seg.audio.size / RATE * 1000)
         with self._audio_lock:
             rivals = {s.source_id for s in self._rivals(self._sources[seg.source_id])}
         with self._text_lock:
@@ -331,18 +340,14 @@ class Call:
             self._forget(seg.id)
         else:
             with self._text_lock:
+                if seg.id in self._closed:
+                    return  # given up while it was being decoded
                 self._live.pop(seg.id, None)
                 self._closed.append(seg.id)
                 self._lines.append((seg.source_id, seg.t0, seg.t1, text))
                 self._transcript.line(seg.kind, seg.id, seg.t0, seg.t1, text)
                 self._delays.append(now - seg.t1)
             self._m._show(self, "show", seg.id, seg.kind, seg.t0, text, False)
-
-    def skipped(self, seg: Segment) -> None:
-        with self._text_lock:
-            self._skipped[seg.kind] = self._skipped.get(seg.kind, 0.0) + seg.audio.size / RATE
-        self._forget(seg.id)
-        self._done(seg)
 
     def engine_stopped(self, stopped: bool) -> None:
         if stopped and not self._engine_down:
