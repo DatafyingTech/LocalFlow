@@ -449,6 +449,8 @@ class CallManager:
         self.last_transcript: Path | None = None
         self._captions, self._notify, self._on_active = captions, notify, on_active
         self._devices, self._open_file = devices, open_file
+        self._needed = needed
+        self._closing = False
         self._lock = threading.Lock()
         self._recording: Call | None = None
         self._shown: Call | None = None  # the call the caption window belongs to
@@ -488,6 +490,7 @@ class CallManager:
 
     def shutdown(self, timeout: float = 8.0) -> None:
         """Save every call before the app goes away. Speech not decoded in time becomes a note."""
+        self._closing = True
         self.stop()
         deadline = time.monotonic() + timeout
         calls = list(self._unfinished)
@@ -542,9 +545,22 @@ class CallManager:
         except pyperclip.PyperclipException:
             self._notify("The clipboard is in use by another app. Try again.")
 
-    def _name(self, path: Path) -> None:
+    def _name(self, path: Path, done: Callable[[Path], None] | None = None) -> None:
         if self.cfg["call"].get("name_files", True):
-            self._namer.name(path)
+            self._namer.name(path, done)
+        elif done is not None:
+            done(path)
+
+    @property
+    def _opens_when_done(self) -> bool:
+        return bool(self.cfg["call"].get("open_when_done", True)) and not self._closing
+
+    def _open_done(self, path: Path) -> None:
+        """A window that opens takes the keyboard, so never while somebody dictates or is in the next call."""
+        while (self._needed() or self.active) and not self._closing:
+            time.sleep(0.2)
+        if not self._closing:
+            self._open(path)
 
     def _renamed(self, old: Path, new: Path) -> None:
         with self._lock:
@@ -572,11 +588,14 @@ class CallManager:
         with self._lock:  # a call that starts now must not be told of before this one's end
             self._recording = None
             self._on_active(False)
+        if self._opens_when_done and self._shown is call:
+            self._captions.hide()
         if call.reason:
             self._notify(call.reason)
 
     def _cannot_save(self, call: Call) -> None:
         self._show(call, "unsaved")
+        self._show(call, "reveal")  # its button copies the text
         self._notify("The call transcript cannot be saved: the disk is full or the folder cannot be used. It is only in "
                      "memory, and lost when LocalFlow closes. Right-click the dot to copy it.")
 
@@ -586,7 +605,10 @@ class CallManager:
             if path is not None:
                 self.last_transcript = path
         if path is not None:
-            self._name(path)
+            opens = self._opens_when_done
+            self._name(path, self._open_done if opens else None)
+            if opens:
+                return
         if self._shown is call and self._captions.visible:
             self._captions.saved(path is not None, message)
         else:

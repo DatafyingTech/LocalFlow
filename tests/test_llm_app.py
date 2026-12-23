@@ -28,7 +28,7 @@ def ready(app, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(lf, "create_engine", lambda cfg: SimpleNamespace(
         name="parakeet", load=lambda: None, warmup=lambda: 0.0, unload=lambda: None, on_gpu=lambda: False))
     monkeypatch.setattr(lf, "model_is_cached", lambda cfg: True)
-    monkeypatch.setattr(lf, "beep", lambda *a: None)
+    monkeypatch.setattr(lf.sounds, "play", lambda *a: None)
     monkeypatch.setattr(lf.modelfetch, "fetch_missing", lambda cfg: None)
     monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "Notes")
     monkeypatch.setattr(lf.threading, "Thread", lambda target, args=(), kwargs=None, **k: SimpleNamespace(

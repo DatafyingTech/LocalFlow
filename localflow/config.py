@@ -143,6 +143,7 @@ DEFAULTS: dict[str, Any] = {
     "ui": {
         "overlay": True,  # show the Flow Bar pill
         "sounds": True,
+        "sound_volume": 40,  # 0-100; the menu has Quiet (20), Medium (40) and Loud (80)
         "pill_x": None,  # remembered when you drag the pill; null = bottom-center
         "pill_y": None,
         # withdraw the dot while a fullscreen app is in front; off by default (the dot is useful in games),
@@ -161,6 +162,7 @@ DEFAULTS: dict[str, Any] = {
         "caller_name": "Caller",
         "speaker": "",  # substring of one output device; "" = listen to every output
         "folder": "",  # where transcripts go; "" = %LOCALAPPDATA%\LocalFlow\calls
+        "open_when_done": True,  # when a call ends, hide the captions and open the transcript
         "name_files": True,  # "1.35 PM - Pat Lee - Printer offline - 2026-12-23"; False = "2026-12-23 13-35 call"
         "caption_font_size": 14,
         "caption_x": None,  # remembered when you move or resize the caption window

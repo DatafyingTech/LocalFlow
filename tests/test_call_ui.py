@@ -145,6 +145,11 @@ def test_the_captions_button_hides_the_window_and_shows_it_again(window):
         window._poll()
         pump(window._root)
         assert window.visible == bool(window._root.winfo_viewable()) == shown_now
+    window.toggle()
+    window.hide()
+    window._poll()
+    pump(window._root)
+    assert not window.visible and not window._root.winfo_viewable()
     window._show("a", "caller", 1.0, "Said while it was hidden.", False)
     window.toggle()
     window._poll()

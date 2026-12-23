@@ -629,33 +629,3 @@ class Tray:
             self.icon.stop()
         except Exception:
             pass
-
-
-def beep(kind: str, enabled: bool = True) -> None:
-    if not enabled:
-        return
-
-    def _do():
-        try:
-            import winsound
-
-            if kind == "start":
-                winsound.Beep(880, 50)
-            elif kind == "stop":
-                winsound.Beep(660, 50)
-            elif kind == "handsfree":
-                winsound.Beep(880, 50)
-                time.sleep(0.02)
-                winsound.Beep(1175, 70)
-            elif kind == "handsfree_off":
-                winsound.Beep(1175, 50)
-                time.sleep(0.02)
-                winsound.Beep(880, 70)
-            elif kind == "error":
-                winsound.Beep(300, 150)
-            elif kind == "cancel":
-                winsound.Beep(440, 80)
-        except Exception:
-            pass
-
-    threading.Thread(target=_do, daemon=True).start()

@@ -43,7 +43,7 @@ def ready(app, monkeypatch):  # noqa: F811
     log = []
     monkeypatch.setattr(lf, "create_engine", lambda cfg: Engine(log))
     monkeypatch.setattr(lf, "model_is_cached", lambda cfg: True)
-    monkeypatch.setattr(lf, "beep", lambda *a: None)
+    monkeypatch.setattr(lf.sounds, "play", lambda *a: None)
     app.llm.available = lambda: False
     app.calls = Calls(log)
     app.load_models()

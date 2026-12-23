@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, winfocus
+from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, sounds, winfocus
 from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
 from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, model_is_cached,
@@ -37,7 +37,7 @@ from .captions import CaptionWindow
 from .history import History
 from .locks import FairLock
 from .hotkeys import Hotkeys
-from .ui import FlowBar, Tray, beep
+from .ui import FlowBar, Tray
 
 log = logging.getLogger("localflow")
 LOG_PATH = config.PROJECT_DIR / "localflow.log"
@@ -315,7 +315,7 @@ class App:
             ("check", "Show Flow Bar", lambda: self.pill.enabled, self.toggle_overlay),
             ("check", "Start with Windows", lambda: self._autostart_on, self.toggle_autostart),
             ("check", "Right-click a file to transcribe", explorer_menu.is_enabled, self.toggle_explorer_menu),
-            ("check", "Sounds", lambda: bool(self.cfg["ui"].get("sounds", True)), self.toggle_sounds),
+            ("menu", "Sounds", self._sound_items),
             ("sep",),
             ("check", "Enable phone access", lambda: bool(self.cfg["server"].get("enabled", False)), self.toggle_server),
             ("cmd", "Phone setup", self.phone_setup),
@@ -465,9 +465,12 @@ class App:
             if want else "Removed from the right-click menu."
         )
 
-    def toggle_sounds(self) -> None:
-        self.cfg["ui"]["sounds"] = not self.cfg["ui"].get("sounds", True)
+    def set_volume(self, level: int) -> None:
+        self.cfg["ui"]["sounds"] = level > 0
+        if level:
+            self.cfg["ui"]["sound_volume"] = level
         self.save_cfg()
+        sounds.play("handsfree", level)  # what it sounds like now
 
     def toggle_force_scancode(self) -> None:
         self.cfg["inject"]["force_scancode"] = not self.cfg["inject"].get("force_scancode", False)
@@ -603,7 +606,7 @@ class App:
             self.resume()
 
     def pause(self, auto: bool = False) -> None:
-        """Unload Parakeet and evict gemma from VRAM. PTT only beeps until Resume."""
+        """Unload Parakeet and evict gemma from VRAM. A dictation only gives the error sound until Resume."""
         if auto and self.calls is not None and self.calls.busy:
             return  # the call itself may be the fullscreen window
         if not auto and self._call_needs_engine():
@@ -692,8 +695,14 @@ class App:
         self.cfg["ui"]["pill_x"], self.cfg["ui"]["pill_y"] = int(x), int(y)
         self.save_cfg()
 
-    def _sounds(self) -> bool:
-        return bool(self.cfg["ui"].get("sounds", True))
+    def _volume(self) -> int:
+        return sounds.volume(self.cfg["ui"])
+
+    def _sound_items(self) -> list:
+        now = self._volume()
+        nearest = min((v for _, v in sounds.VOLUMES), key=lambda v: abs(v - now)) if now else 0
+        return [("radio", name, (lambda v=v: nearest == v), (lambda v=v: self.set_volume(v)))
+                for name, v in (("Off", 0), *sounds.VOLUMES)]
 
     # ------------------------------------------------------------------ startup
     # Failure sentences for the notification. Each one names what actually went wrong; the
@@ -825,7 +834,7 @@ class App:
         if not self.ready or self.state in ("listening", "handsfree"):
             return
         if self.paused:
-            beep("error", self._sounds())  # engines unloaded: Resume from the tray / dot menu first
+            sounds.play("error", self._volume())  # engines unloaded: Resume from the tray / dot menu first
             return
         self.polish_mode = polish
         self._prepare_llm("high" if polish else self._level_for_window(inject.foreground_window_title()))
@@ -837,7 +846,7 @@ class App:
             return
         self._ahead = self._start_ahead()
         self.set_state("listening")
-        beep("start", self._sounds())
+        sounds.play("start", self._volume())
         self._start_level_feed()
 
     def _start_level_feed(self) -> None:
@@ -858,7 +867,7 @@ class App:
             self.set_state("idle")
             return
         self._submit(self.recorder.stop(), self.polish_mode, False)
-        beep("stop", self._sounds())
+        sounds.play("stop", self._volume())
 
     def _submit(self, audio, polish: bool | str, from_handsfree: bool) -> None:
         """Queue a finished recording. The state changes first: the next one may start right away."""
@@ -873,14 +882,14 @@ class App:
         if not self.ready:
             return
         if self.paused and not self.handsfree:
-            beep("error", self._sounds())
+            sounds.play("error", self._volume())
             return
         if self.handsfree:
             self.handsfree = False
             # whole: the text of the whole speech at once, cleaned at the enhanced level
             self._submit(self.recorder.stop(),
                          self.cfg["cleanup"].get("handsfree_level", "high") if self._handsfree_whole() else False, True)
-            beep("handsfree_off", self._sounds())
+            sounds.play("handsfree_off", self._volume())
             log.info("hands-free off")
         else:
             chunked = not self._handsfree_whole()
@@ -900,7 +909,7 @@ class App:
             self._prepare_llm(self.cfg["cleanup"].get("handsfree_level", "high") if not chunked
                               else self.cfg["cleanup"].get("level", "light"))
             self.set_state("handsfree")
-            beep("handsfree", self._sounds())
+            sounds.play("handsfree", self._volume())
             self._start_level_feed()
             if chunked:
                 log.info("hands-free on (chunked: paste at each %d ms pause)",
@@ -928,7 +937,7 @@ class App:
             self._drop_recording()
             self.handsfree = False
             self.set_state("idle")
-            beep("cancel", self._sounds())
+            sounds.play("cancel", self._volume())
             log.info("cancelled")
 
     def _insert_method(self) -> str:
@@ -1257,7 +1266,7 @@ class App:
         except ASRError:
             log.exception("ASR failed")
             self._after_state(ok=False)
-            beep("error", self._sounds())
+            sounds.play("error", self._volume())
             return
         if res.empty:
             if res.reason.startswith("silence"):

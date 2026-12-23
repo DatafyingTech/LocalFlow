@@ -320,7 +320,8 @@ microphone, not to the app.
 1. **Hover over the dot** and click the headphones. **Start call transcript** in the right-click menu does the same.
 2. A caption window opens. Speech from your speakers is labelled **Caller**, your microphone **Me**.
    Drag it, resize it, or press **Hide**; the call goes on without it.
-3. Press **Stop** in the window, or the square on the dot. The transcript opens from the same place.
+3. Press **Stop** in the window, or the square on the dot. The captions close and the transcript opens.
+   (`call.open_when_done: false` keeps the window, with a button to open it.)
 
 The button beside the square hides the captions and shows them again; the call goes on either way.
 

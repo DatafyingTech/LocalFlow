@@ -60,6 +60,8 @@ class Captions:
     def unsaved(self): self.order.append("unsaved")
     def saved(self, has_file, message): self.messages.append((has_file, message))
     def toggle(self): self.visible = not self.visible
+    def hide(self): self.visible = False
+    def reveal(self): self.visible = True
 
 
 class Tape:
@@ -117,7 +119,8 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(call_mod, "SAVE_RETRY_S", 0.05)
 
     class Rig:
-        cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path), "name_files": False}, "debug": True})
+        cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path), "name_files": False, "open_when_done": False},
+                                              "debug": True})
         clock, engine, captions = Clock(), Engine(), Captions()
         notes, active, opened, tapes = [], [], [], []
 
@@ -176,6 +179,42 @@ def test_the_transcript_is_named_after_the_caller_and_still_opens(rig, tmp_path)
     rig.manager.open_last()
     assert rig.opened == [str(p) for p in tmp_path.iterdir()] and " - Ann - " in rig.opened[0]
     assert calltranscript.latest([tmp_path]) == rig.manager.last_transcript
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_after_a_call_the_captions_go_and_the_transcript_opens(rig, tmp_path, named):
+    rig.cfg["call"].update(open_when_done=True, name_files=named)
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    deadline = time.time() + 5
+    while not rig.opened and time.time() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    assert rig.opened == [str(p) for p in tmp_path.iterdir()] and (" - Ann - " in rig.opened[0]) == named
+    assert not rig.captions.visible and not rig.captions.messages and not rig.notes
+
+
+def test_nothing_opens_while_somebody_dictates_or_when_the_app_closes(rig):
+    rig.cfg["call"].update(open_when_done=True)
+    busy = [True]
+    rig.manager._needed = lambda: busy[0]
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    time.sleep(0.4)
+    assert not rig.opened
+    busy[0] = False
+    deadline = time.time() + 5
+    while not rig.opened and time.time() < deadline:
+        time.sleep(0.01)
+    assert len(rig.opened) == 1
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False, ends=False)
+    rig.manager.shutdown()
+    time.sleep(0.3)
+    assert len(rig.opened) == 1
+
+
+def test_a_silent_call_says_so_with_the_captions_gone(rig):
+    rig.cfg["call"].update(open_when_done=True)
+    rig.play(track(4), track(4))
+    assert not rig.opened and "No speech" in rig.notes[-1]
 
 
 def test_echo_in_the_microphone_is_dropped(rig):

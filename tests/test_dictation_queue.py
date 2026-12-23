@@ -34,7 +34,7 @@ def quick(app, monkeypatch):  # noqa: F811
     app.cfg["cleanup"]["level"] = app.cfg["cleanup"]["handsfree_level"] = "none"
     app._start_level_feed = lambda: None
     app.ready, app.state, app.pasted = True, "idle", []
-    monkeypatch.setattr(lf, "beep", lambda *a: None)
+    monkeypatch.setattr(lf.sounds, "play", lambda *a: None)
     monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "Notes")
     monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
     monkeypatch.setattr(lf.inject, "inject", lambda text, **k: app.pasted.append(text.strip()) or True)

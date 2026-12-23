@@ -194,6 +194,7 @@ inject:
 ui:
   overlay: true                 # show the Flow Dot
   sounds: true
+  sound_volume: 40              # 0-100; the menu has Quiet (20), Medium (40) and Loud (80)
   pill_x: null                  # saved automatically when you drag the dot
   pill_y: null
   hide_when_fullscreen: false   # hide the dot while a fullscreen app is in front (fixes some stutter)
@@ -218,6 +219,7 @@ call:
   caller_name: Caller
   speaker: ''                   # part of one output device's name; '' = listen to every output
   folder: ''                    # where transcripts go; '' = %LOCALAPPDATA%\LocalFlow\calls
+  open_when_done: true          # when a call ends, hide the captions and open the transcript
   name_files: true              # name transcripts by time, caller and subject; false = "2026-12-23 13-35 call"
   caption_font_size: 14
   caption_x: null               # remembered when you move or resize the caption window

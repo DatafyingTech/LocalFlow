@@ -50,7 +50,7 @@ def talk(app, monkeypatch, tmp_path):  # noqa: F811
     rec.ensure_open = lambda: None
     rec.on_chunk, rec.on_max_duration = app._on_chunk, app._on_max_duration
     monkeypatch.setattr(lf, "FAILED_AUDIO_DIR", tmp_path / "failed")
-    monkeypatch.setattr(lf, "beep", lambda *a: None)
+    monkeypatch.setattr(lf.sounds, "play", lambda *a: None)
     monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "Notes")
     monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
     monkeypatch.setattr(lf.inject, "inject", lambda text, **k: app.pasted.append(text.strip()) or True)

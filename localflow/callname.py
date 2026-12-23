@@ -26,6 +26,7 @@ WHO_MAX, ABOUT_MAX = 40, 60  # characters
 READ_WORDS, LAST_WORDS = 1100, 250  # what the model sees of a long call: its beginning and its end
 MIN_WORDS = 12  # a shorter call has no subject worth a guess
 TRIES = 3
+OPEN_AFTER_S = 8.0  # the longest that somebody waits for a transcript to open because of its name
 
 # "1.35 PM - Pat Lee - Printer offline - 2026-12-23.txt", and the names used before and while saving
 NAMED = re.compile(r"\d{1,2}\.\d\d [AP]M - .*\d{4}-\d\d-\d\d( \(\d+\))?|\d{4}-\d\d-\d\d \d\d-\d\d call( \(\d+\))?")
@@ -227,24 +228,32 @@ class Namer:
         self._busy, self._renamed, self._quiet_s = busy, renamed, quiet_s
         self._one = threading.Lock()
 
-    def name(self, path: Path) -> threading.Thread:
-        thread = threading.Thread(target=self._work, args=(path,), name="call-name", daemon=True)
+    def name(self, path: Path, done: Callable[[Path], None] | None = None) -> threading.Thread:
+        """`done` gets the file under its final name: somebody wants to open it, and an open file must
+        not change its name. So the model has only a moment then."""
+        thread = threading.Thread(target=self._run, args=(path, done), name="call-name", daemon=True)
         thread.start()
         return thread
 
-    def _work(self, path: Path) -> None:
+    def _run(self, path: Path, done: Callable[[Path], None] | None) -> None:
+        path = self._work(path, time.monotonic() + OPEN_AFTER_S if done else None)
+        if done:
+            done(path)
+
+    def _work(self, path: Path, until: float | None) -> Path:
         try:
             with self._one:
                 text = path.read_text(encoding="utf-8")
                 started, lines = started_at(text), read(text)
                 if started is None:
-                    return
+                    return path
                 path = self._rename(path, stem(started, *who_and_about(lines, self._me, self._caller, None)))
-                answer = self._ask(lines) if lines else None
+                answer = self._ask(lines, until) if lines else None
                 if answer:
-                    self._rename(path, stem(started, *who_and_about(lines, self._me, self._caller, answer)))
+                    path = self._rename(path, stem(started, *who_and_about(lines, self._me, self._caller, answer)))
         except Exception as e:  # the transcript is saved; only its name is missing. The message could hold call text
             log.warning("the call transcript could not be named: %s", type(e).__name__)
+        return path
 
     def _rename(self, path: Path, wanted: str) -> Path:
         new = rename(path, wanted)
@@ -252,18 +261,21 @@ class Namer:
             self._renamed(path, new)
         return new
 
-    def _ask(self, lines: list[tuple[str, str]]) -> dict[str, str] | None:
+    def _ask(self, lines: list[tuple[str, str]], until: float | None) -> dict[str, str] | None:
         for _ in range(TRIES):
             quiet = 0.0
             while quiet < self._quiet_s:
+                if until is not None and time.monotonic() >= until:
+                    return None
                 time.sleep(0.1)
                 quiet = 0.0 if self._busy() else quiet + 0.1
             model = self._model()
-            if model is None:
+            if model is None or until is not None and not model[1]:  # no model, or one that takes too long
                 return None
             began = time.perf_counter()
             try:
-                answer = ask(*model, lines, self._me, self._caller, self._busy)
+                limit = {} if until is None else {"timeout": max(0.5, until - time.monotonic())}
+                answer = ask(*model, lines, self._me, self._caller, self._busy, **limit)
                 log.info("call transcript named in %.1f s", time.perf_counter() - began)
                 return answer
             except Interrupted:

@@ -109,7 +109,7 @@ def ollama():
 
 @pytest.fixture
 def namer(tmp_path, ollama):
-    made = callname.Namer("Me", "Caller", model=lambda: (ollama.client, 0), busy=lambda: made.is_busy,
+    made = callname.Namer("Me", "Caller", model=lambda: (ollama.client, 1800), busy=lambda: made.is_busy,
                           renamed=lambda old, new: made.moves.append((old.name, new.name)), quiet_s=0.1)
     made.is_busy, made.moves = False, []
     made.path = tmp_path / "2026-12-23 13-05 call.txt"
@@ -155,6 +155,25 @@ def test_dictation_interrupts_the_model_and_the_name_comes_later(namer, ollama):
     ollama.delay, namer.is_busy = 0.0, False
     thread.join(10)
     assert len(ollama.asked) == 2 and "Printer offline" in namer.names()[0]
+
+
+def test_a_transcript_that_is_to_be_opened_waits_only_a_moment_for_its_name(namer, ollama, monkeypatch):
+    opened = []
+    namer.name(namer.path, opened.append).join(5)
+    assert [p.name for p in opened] == namer.names() == ["1.05 PM - Sandra - Printer offline - 2026-12-23.txt"]
+    monkeypatch.setattr(callname, "OPEN_AFTER_S", 0.6)
+    ollama.delay = 3.0
+    namer.path.write_text(TEXT, encoding="utf-8")
+    began = time.monotonic()
+    namer.name(namer.path, opened.append).join(5)
+    assert opened[1].name == "1.05 PM - Sandra - 2026-12-23.txt" and opened[1].exists() and time.monotonic() - began < 2
+
+
+def test_a_slow_model_is_not_asked_when_the_transcript_opens(namer, ollama):
+    namer._model = lambda: (ollama.client, 0)  # 0: unloaded right after, as on a computer where it is slow
+    opened = []
+    namer.name(namer.path, opened.append).join(5)
+    assert opened[0].name == "1.05 PM - Sandra - 2026-12-23.txt" and not ollama.asked
 
 
 def test_long_calls_are_shortened_for_the_model(ollama):

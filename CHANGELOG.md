@@ -18,6 +18,10 @@ All notable changes to LocalFlow are documented here. The format follows
 - A button says what it does when the mouse rests on it.
 - **Call transcripts are named after what is in them**: the time, the caller, a few words about the call and
   the date. Everything happens on your computer. `call.name_files: false` keeps the old names.
+- **When a call ends, its transcript opens** and the captions close. `call.open_when_done: false` turns
+  that off.
+- **The volume of the sounds can be set**: right-click the dot, **Sounds**. They are soft notes now, much
+  quieter than the old beeps.
 - **The captions can be hidden and shown again** during a call, from the dot and from the menu.
 
 ### Changed
