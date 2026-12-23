@@ -330,8 +330,9 @@ Good to know:
 - **Everything your speakers play is captioned**, music and notification sounds with words included.
   To listen to one device only, put part of its name in `call.speaker`.
 - **It tells you and the other side apart, not the people on the other side** from one another.
-- **You can dictate during a call.** Dictation goes first. What you dictate is also in the transcript,
-  because the microphone hears it.
+- **You can dictate during a call.** Dictation goes first, so without an NVIDIA GPU the corrected text
+  of the call can come up to about ten seconds later while you do. What you dictate is also in the
+  transcript, because the microphone hears it.
 - **If the PC or LocalFlow stops during a call**, the transcript up to the last few seconds is
   restored at the next start.
 - **A forgotten call ends by itself** after 15 minutes without speech (`call.auto_stop_min`).

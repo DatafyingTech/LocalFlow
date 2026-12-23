@@ -16,11 +16,13 @@ dot and press **Call**. Dictation is also much faster on computers without an NV
 - **Call mode.** It listens to your speakers and your microphone, so it works with any softphone,
   Teams, Zoom or browser call. A caption window shows **Caller** and **Me** as they speak, and a plain
   text transcript is saved when you press **Stop**. Everything runs on your computer, and no audio is
-  saved. Dictation keeps working during a call.
+  saved. Dictation keeps working during a call and goes first. Use a headset: with loudspeakers, words
+  you say while the caller is talking can be missing.
 - **A panel on the dot** with **Call** and **Last transcript**, or **Stop** and **Captions** during a
   call, shown while the mouse is over it. The same entries are in the menu.
 - **A transcript survives a crash.** A call that was cut off is restored at the next start, up to the
-  last few seconds.
+  last few seconds. When the folder for transcripts cannot be used, the default one is; when neither
+  can, LocalFlow says so and lets you copy the text.
 - **`llm.enabled`** (`auto`, `true` or `false`) decides whether AI cleanup is used at all.
 - **`--doctor` checks call mode** and says whether AI cleanup is used, and why not.
 
@@ -28,7 +30,7 @@ dot and press **Call**. Dictation is also much faster on computers without an NV
 
 - **Without an NVIDIA GPU, the compact (int8) speech model is the default** and uses three processor
   threads. Existing installs download it once (about 0.7 GB) and use it from the next start. To keep
-  full precision, set `asr.parakeet_quantization: fp32`.
+  full precision, set `asr.parakeet_quantization: fp32`. The same goes for installs made with `-CPU`.
 - **Without an NVIDIA GPU, AI cleanup is timed once.** If the model cannot start answering in time, it
   is switched off and Ollama is no longer contacted, so dictations stop waiting for it. With an NVIDIA
   GPU nothing changes.
@@ -38,9 +40,12 @@ dot and press **Call**. Dictation is also much faster on computers without an NV
 ### Fixed
 
 - **The speech model is downloaded at a fixed revision.** Its repository changed this month, so new
-  installs were getting different files than the ones LocalFlow was tested with, and switching between
-  normal and Low VRAM mode could fail.
-- **A dictation is no longer lost when you start it before the text of the previous one appears.**
+  installs were getting different files than the ones LocalFlow was tested with.
+- **Switching between normal and Low VRAM mode no longer breaks dictation.** When the other model was
+  not on disk yet, the switch failed and left LocalFlow without a speech engine. The model is now
+  downloaded first, while you keep dictating, and if that fails nothing changes.
+- **Quick dictations in a row are no longer lost.** One that you started before the text of the previous
+  ones appeared could be cut off or dropped.
 - **`cleanup.level: none` no longer starts, probes or warms up Ollama.**
 - **A cleanup model that never answers is no longer asked every 38 seconds for ever.** The checks get
   rarer, and after a quarter of an hour happen only when you dictate.
