@@ -8,6 +8,7 @@ queue so hands-free chunks are pasted strictly in order.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import gc
 import logging
 import os
@@ -905,7 +906,9 @@ class App:
                     self._process(audio, polish, from_handsfree)
             except Exception:
                 log.exception("pipeline failed")
+                saved = self._save_failed_audio(audio)
                 self._set_worker_state("error")
+                self._notify_failed("This dictation could not be finished.", saved)
             finally:
                 self._queue.task_done()
 
@@ -1366,19 +1369,20 @@ class App:
         except Exception as e2:
             log.error("ASR still failing after an engine reload: %s", str(e2).splitlines()[0][:200])
             saved = self._save_failed_audio(prepared)
-            try:
-                self.tray.notify("The speech engine could not recover. Right-click the dot and "
-                                 "choose Restart LocalFlow." + (f" The recording was saved to {saved}." if saved else ""),
-                                 "LocalFlow")
-            except Exception:  # noqa: BLE001
-                pass
+            self._notify_failed("The speech engine could not recover. Right-click the dot and choose Restart LocalFlow.", saved)
             raise ASRError(str(e2)) from first_error
         log.info("speech engine reloaded in %.0f ms (GPU=%s); the dictation was recovered",
                  reload_ms, self.engine.on_gpu())
         return raw, ms_asr
 
+    def _notify_failed(self, what: str, saved: str) -> None:
+        try:
+            self.tray.notify(what + (f" The recording was saved to {saved}." if saved else ""), "LocalFlow")
+        except Exception:  # noqa: BLE001
+            pass
+
     def _save_failed_audio(self, audio) -> str:
-        """Keep a recording the speech engine could not transcribe (failed_audio/*.wav), so an
+        """Keep a recording that could not be turned into text (failed_audio/*.wav), so an
         utterance is never simply gone. Returns the path, or "" if it could not be written."""
         try:
             import wave
@@ -1387,7 +1391,7 @@ class App:
 
             d = FAILED_AUDIO_DIR
             d.mkdir(parents=True, exist_ok=True)
-            p = d / time.strftime("%Y%m%d-%H%M%S.wav")
+            p = d / f"{dt.datetime.now():%Y%m%d-%H%M%S-%f}.wav"
             sr = int(getattr(getattr(self, "recorder", None), "sr", 16000))
             with wave.open(str(p), "wb") as w:
                 w.setnchannels(1)

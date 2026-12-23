@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 
 from localflow import gpu
@@ -19,4 +21,8 @@ def nvidia(monkeypatch):
 @pytest.fixture(autouse=True)
 def _own_appdata(monkeypatch, tmp_path_factory):
     """Files that go to the default folders stay out of the real ones."""
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path_factory.mktemp("appdata")))
+    folder = tmp_path_factory.mktemp("appdata")
+    monkeypatch.setenv("LOCALAPPDATA", str(folder))
+    app = sys.modules.get("localflow.__main__")
+    if app is not None:  # it reads the variable once, when it is imported
+        monkeypatch.setattr(app, "FAILED_AUDIO_DIR", folder / "LocalFlow" / "failed_audio")

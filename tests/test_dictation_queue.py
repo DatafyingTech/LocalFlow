@@ -78,6 +78,25 @@ def test_a_dictation_right_after_hands_free_and_the_other_way_round(quick):
     assert settled(quick) == ["Word 1.", "Word 2.", "Word 3.", "Word 4."] and quick.state == "done"
 
 
+def test_the_recording_is_kept_when_something_unexpected_fails(quick, monkeypatch, tmp_path):
+    monkeypatch.setattr(lf, "FAILED_AUDIO_DIR", tmp_path / "failed")
+    real, left = quick.run_pipeline, [1, 1]
+
+    def run(audio, **kw):
+        if left:
+            left.pop()
+            raise MemoryError
+        return real(audio, **kw)
+
+    quick.run_pipeline = run
+    for _ in range(3):
+        press(quick)
+    assert settled(quick) == ["Word 3."]
+    kept = sorted((tmp_path / "failed").glob("*.wav"))
+    assert len(kept) == 2 and all(p.stat().st_size > 32000 for p in kept)
+    assert [str(p) in m for p, (_, m) in zip(kept, quick.tray.notes)] == [True, True]
+
+
 def test_cancel_drops_only_the_recording_it_was_meant_for(quick):
     press(quick)
     press(quick)

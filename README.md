@@ -492,7 +492,7 @@ Three things are written elsewhere, only when they apply:
   what everyone said and when. LocalFlow never deletes it, so delete the ones you do not need;
 - the transcript of a file you chose to transcribe, next to that file, or in
   `%LOCALAPPDATA%\LocalFlow\transcripts` if that folder is read-only;
-- a recording the speech engine failed on, in `%LOCALAPPDATA%\LocalFlow\failed_audio`.
+- a recording that LocalFlow failed to turn into text, in `%LOCALAPPDATA%\LocalFlow\failed_audio`.
 
 `history.jsonl` is the one to know about. It is readable plain text on your disk, so anyone who
 can read your files can read what you dictated. That is a deliberate trade for being able to
@@ -790,9 +790,9 @@ below a quiet speaking voice, so chunked mode works far better than it did. Rais
 A very long hands-free speech (about two minutes or more) used to fail outright with Parakeet: the
 speech engine ran out of its GPU memory, failed again after reloading itself, and the speech was
 lost. Long recordings are now transcribed in pieces of up to 30 seconds (`asr.max_chunk_s`), cut
-at the quietest moment, so a pause between sentences rather than a word. If the speech engine
-ever does fail for good, the recording is saved to `%LOCALAPPDATA%\LocalFlow\failed_audio\` and
-the notification tells you the file name.
+at the quietest moment, so a pause between sentences rather than a word. If a dictation ever does
+fail for good, the recording is saved to `%LOCALAPPDATA%\LocalFlow\failed_audio\` and the
+notification tells you the file name.
 </details>
 
 <details>

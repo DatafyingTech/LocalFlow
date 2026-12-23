@@ -44,8 +44,12 @@ dot and press **Call**. Dictation is also much faster on computers without an NV
 - **Switching between normal and Low VRAM mode no longer breaks dictation.** When the other model was
   not on disk yet, the switch failed and left LocalFlow without a speech engine. The model is now
   downloaded first, while you keep dictating, and if that fails nothing changes.
+- **A switch made while LocalFlow is paused now applies when you resume**, not only after a restart.
 - **Quick dictations in a row are no longer lost.** One that you started before the text of the previous
   ones appeared could be cut off or dropped.
+- **A recording is kept when anything goes wrong with a dictation**, in
+  `%LOCALAPPDATA%\LocalFlow\failed_audio`, and a notification says so. Until now this only happened when
+  the speech engine failed.
 - **`cleanup.level: none` no longer starts, probes or warms up Ollama.**
 - **A cleanup model that never answers is no longer asked every 38 seconds for ever.** The checks get
   rarer, and after a quarter of an hour happen only when you dictate.
