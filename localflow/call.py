@@ -134,6 +134,7 @@ class Call:
         self._segmenting = {"end_silence_ms": cfg["end_silence_ms"], "max_segment_s": cfg["max_segment_s"]}
         self._audio_lock = threading.Lock()  # guards the sources
         self._sources: dict[str, Source] = {}
+        self._held: list[Segment] = []  # finished, but not with the decoder yet (_queue)
         self._text_lock = threading.Lock()  # guards everything below
         self._lines: collections.deque[tuple[str, float, float, str]] = collections.deque(maxlen=50)
         self._live: dict[str, tuple[str, float, str]] = {}  # segment id -> (source id, start, text)
@@ -232,19 +233,25 @@ class Call:
         return closed, sound
 
     def _queue(self, closed: list[Segment]) -> None:
+        """Hand finished segments to the decoder. One that sounded like echo is judged by what the caller
+        said, so it waits until the caller's segment is finished too."""
         for seg in closed:
-            with self._audio_lock:
-                src = self._sources[seg.source_id]
-                score = callecho.score(src, self._rivals(src), seg.t0, seg.t1)
-            certain = score >= callecho.CERTAIN and seg.t1 - seg.t0 >= callecho.CERTAIN_S
-            if seg.noise or certain:
-                self.stats["echo"] += certain
+            if seg.noise:
                 self._forget(seg.id)
                 continue
-            seg.suspect = score >= callecho.SUSPECT
+            with self._audio_lock:
+                src = self._sources[seg.source_id]
+                seg.echo = callecho.score(src, self._rivals(src), seg.t0, seg.t1)
             self.stats["segments"] += 1
             with self._text_lock:
                 self._pending[seg.id] = seg
+            self._held.append(seg)
+        with self._audio_lock:
+            early = [seg for seg in self._held if seg.echo >= callecho.SUSPECT and any(
+                src.speaking_before(seg.t1) for src in self._rivals(self._sources[seg.source_id]))]
+        ready = [seg for seg in self._held if seg not in early]
+        self._held = early
+        for seg in sorted(ready, key=lambda seg: seg.echo >= callecho.SUSPECT):
             self._m.decoder.put(self, seg)
 
     def _rivals(self, src: Source) -> list[Source]:
@@ -329,7 +336,8 @@ class Call:
             if seg.id in self._closed:
                 return  # decoded just now
             text = self._live.get(seg.id, ("", 0.0, ""))[2]
-            self._given_up[seg.kind, why, bool(text)] += seg.audio.size / RATE
+            if not callecho.certain(seg):
+                self._given_up[seg.kind, why, bool(text)] += seg.audio.size / RATE
         self._take(seg, text)
         self._done(seg)
 
@@ -340,10 +348,9 @@ class Call:
         with self._text_lock:
             said = [(a, b, t) for sid, a, b, t in self._lines if sid in rivals]
             said += [(a, now, t) for sid, a, t in self._live.values() if sid in rivals]
-        if not re.search(r"\w", text):
-            self._forget(seg.id)
-        elif callecho.repeats(seg, text, said, seg.suspect):
-            self.stats["echo"] += 1
+        own = callecho.own_words(seg, text, said) if re.search(r"\w", text) else ""
+        if not own:
+            self.stats["echo"] += bool(text)
             self._forget(seg.id)
         else:
             with self._text_lock:
@@ -351,10 +358,10 @@ class Call:
                     return  # given up while it was being decoded
                 self._live.pop(seg.id, None)
                 self._closed.append(seg.id)
-                self._lines.append((seg.source_id, seg.t0, seg.t1, text))
-                self._transcript.line(seg.kind, seg.id, seg.t0, seg.t1, text)
+                self._lines.append((seg.source_id, seg.t0, seg.t1, own))
+                self._transcript.line(seg.kind, seg.id, seg.t0, seg.t1, own)
                 self._delays.append(now - seg.t1)
-            self._m._show(self, "show", seg.id, seg.kind, seg.t0, text, False)
+            self._m._show(self, "show", seg.id, seg.kind, seg.t0, own, False)
 
     def engine_stopped(self, stopped: bool) -> None:
         if stopped and not self._engine_down:

@@ -321,10 +321,12 @@ conversation is recorded or transcribed. Asking for it is up to you.
 Good to know:
 
 - **Nothing is uploaded, and no audio is saved.** Only the text is kept, in
-  `%LOCALAPPDATA%\LocalFlow\calls` (`call.folder` changes that). It is not added to `history.jsonl`.
-- **Use a headset if you can.** With loudspeakers, your microphone also hears the caller. LocalFlow
-  recognises that echo and leaves it out, but when you both talk at once some of the caller's words
-  can end up in your line.
+  `%LOCALAPPDATA%\LocalFlow\calls` (`call.folder` changes that; if your folder cannot be used, the
+  transcript goes to the default one and LocalFlow says so). It is not added to `history.jsonl`.
+- **Use a headset.** With loudspeakers, your microphone also hears the caller. LocalFlow takes that
+  echo out again, but it cannot always tell the voices apart: words you say while the caller is
+  talking can be missing from the transcript, one or two words almost always are, and some of the
+  caller's words can end up in your line.
 - **Everything your speakers play is captioned**, music and notification sounds with words included.
   To listen to one device only, put part of its name in `call.speaker`.
 - **It tells you and the other side apart, not the people on the other side** from one another.

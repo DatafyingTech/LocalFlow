@@ -165,8 +165,40 @@ def test_a_two_sided_call_becomes_a_transcript(rig, tmp_path, caplog):
 def test_echo_in_the_microphone_is_dropped(rig):
     voice = track(12, *CALLER) * np.repeat(np.random.default_rng(3).uniform(0.2, 1, 120), RATE // 10).astype(np.float32)
     mic = np.concatenate([np.zeros(1600, np.float32), voice])[: voice.size] * 0.3 + track(12, (9.5, 1.5, 0.2), seed=1)
+    heard = {f"{src}-{n}": text for src in ("out1", "mic") for n, text in ((1, "Hi, this is Ann."), (2, "Can you hear me?"))}
+    rig.engine.final = lambda seg_id, audio: heard.get(seg_id) or rig.engine._text(audio)
     rig.play(mic, voice)
     assert rig.text().count("Me:") == 1 and "Me: Yes, clearly." in rig.text()
+
+
+def test_words_said_over_the_callers_echo_are_kept(rig):
+    voice = track(12, *CALLER) * np.repeat(np.random.default_rng(3).uniform(0.2, 1, 120), RATE // 10).astype(np.float32)
+    mic = np.concatenate([np.zeros(1600, np.float32), voice])[: voice.size] * 0.3
+    texts = {"out1-1": "Send me the invoice.", "out1-2": "By Friday if you can.",
+             "mic-1": "Send me the invoice.", "mic-2": "By Friday Yes, that is fine. if you can."}
+    rig.engine.final = lambda seg_id, audio: texts[seg_id]
+    rig.play(mic, voice)
+    assert [ln.split("] ", 1)[1] for ln in rig.text().splitlines()[3:]] == [
+        "Caller: Send me the invoice.", "Me: Yes, that is fine.", "Caller: By Friday if you can."]
+
+
+def test_echo_waits_for_the_callers_words(rig):
+    """The speakers send nothing while silent, so the microphone's copy of a phrase ends first."""
+    voice = track(12, *CALLER) * np.repeat(np.random.default_rng(3).uniform(0.2, 1, 120), RATE // 10).astype(np.float32)
+    order = []
+    rig.engine.final = lambda seg_id, audio: order.append(seg_id) or "Some words were said."
+    rig.play(np.concatenate([np.zeros(1600, np.float32), voice])[: voice.size] * 0.3, voice)
+    assert order == ["out1-1", "mic-1", "out1-2", "mic-2"] and "Me:" not in rig.text()
+
+
+def test_echo_that_was_not_decoded_is_not_reported_as_lost(rig):
+    voice = track(12, *CALLER) * np.repeat(np.random.default_rng(3).uniform(0.2, 1, 120), RATE // 10).astype(np.float32)
+    rig.engine.gate.clear()
+    rig.play(np.concatenate([np.zeros(1600, np.float32), voice])[: voice.size] * 0.3, voice, wait=False)
+    rig.wait(lambda m: not m.active)
+    rig.manager.shutdown(timeout=0.2)
+    rig.engine.gate.set()
+    assert "(Caller)" in rig.text() and "(Me)" not in rig.text()
 
 
 def test_a_lost_device_ends_its_phrase_and_the_call_goes_on(rig):

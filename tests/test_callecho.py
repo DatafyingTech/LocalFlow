@@ -72,8 +72,8 @@ def test_short_speech_is_left_to_the_text_test():
     assert scores(room(CALLER), [(2, 2.8)]) == [-1]
 
 
-def line(t0, t1):
-    return Segment("m-1", "me", "mic", t0, t1, np.zeros(0, np.int16))
+def line(t0, t1, echo=-1.0):
+    return Segment("m-1", "me", "mic", t0, t1, np.zeros(0, np.int16), echo=echo)
 
 
 SAID = [(10.0, 14.0, "Can you send me the invoice by Friday?")]
@@ -88,11 +88,28 @@ SAID = [(10.0, 14.0, "Can you send me the invoice by Friday?")]
     (line(14.8, 17.0), "send me the invoice by Friday", False),  # he repeats it afterwards
 ])
 def test_repeated_text(seg, text, expected):
-    assert callecho.repeats(seg, text, SAID) is expected
+    assert callecho.own_words(seg, text, SAID) == ("" if expected else text)
 
 
 def test_a_line_that_also_sounded_like_the_caller_needs_fewer_matching_words():
-    seg, text = line(10.2, 14.2), "can you sent the invoices by Friday"
-    assert not callecho.repeats(seg, text, SAID)
-    assert callecho.repeats(seg, text, SAID, suspect=True)
-    assert not callecho.repeats(seg, "yes I will do that today", SAID, suspect=True)
+    text = "can you sent the invoices by Friday"
+    assert callecho.own_words(line(10.2, 14.2), text, SAID) == text
+    assert callecho.own_words(line(10.2, 14.2, echo=0.75), text, SAID) == ""
+    other = "yes I will do that today"
+    assert callecho.own_words(line(10.2, 14.2, echo=0.75), other, SAID) == other
+
+
+@pytest.mark.parametrize("echo", [0.75, 0.9])
+@pytest.mark.parametrize("text,own", [
+    ("Can you send me the invoice Yes, I'll do it. by Friday?", "Yes, I'll do it."),
+    ("Wait a moment. Can you send me the invoice by Friday? Sure I can.", "Wait a moment. Sure I can."),
+    ("Can you send me the voice buy Friday?", ""),  # two words in a row were misheard
+    ("Can you send me the in voice buy Friday?", ""),  # three, but they sound like his
+])
+def test_words_said_over_the_caller_are_kept_without_the_echo(echo, text, own):
+    assert callecho.own_words(line(10.2, 14.2, echo), text, SAID) == own
+
+
+def test_sure_echo_without_the_callers_text_is_dropped():
+    assert callecho.own_words(line(10.2, 14.2, echo=0.9), "can you send me the invoice", []) == ""
+    assert callecho.own_words(line(10.2, 11.7, echo=0.9), "can you send me", []) == "can you send me"  # too short to be sure

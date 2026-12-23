@@ -84,7 +84,7 @@ class Segment:
     t1: float  # end of the last speech; the audio runs a little longer
     audio: np.ndarray  # int16
     noise: bool = False  # too little speech to be worth decoding
-    suspect: bool = False  # sounded somewhat like the caller's echo
+    echo: float = -1.0  # how much it sounded like the caller's echo (callecho.score)
 
 
 class Source:
@@ -152,6 +152,10 @@ class Source:
 
     def open_segment_id(self) -> str:
         return self._id() if self._start is not None else ""
+
+    def speaking_before(self, t: float) -> bool:
+        """A segment that started before `t` is still open."""
+        return self._start is not None and self._start < t * RATE
 
     def measured_until(self) -> float:
         """`loudness` is known up to here."""
