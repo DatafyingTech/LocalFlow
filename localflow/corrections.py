@@ -27,6 +27,10 @@ _BUILT_IN = {
     "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "rather": WEAK, "make that": STRONG,
     "make it": WEAK, "no make that": STRONG, "no make it": STRONG, "i'm sorry": WEAK, "excuse me": WEAK, "oh": WEAK,
 }
+# everyday words that correct something only when the speaker pauses after them: "Monday, no, Tuesday" does, "no Monday
+# meetings, no Tuesday meetings" and "cold on Monday, rather warm on Tuesday" do not
+_NEED_PAUSE = {"no", "sorry", "i'm sorry", "rather", "wait", "oh", "hold on", "excuse me", "correction", "let me rephrase",
+               "let me rephrase that"}
 _GAP = r"[\s,.!;:\u2013\u2014-]*"
 # "scratch that itch", "scratch that off the list", "you can scratch that"
 _ERASE_NOT_BEFORE = {"off", "itch", "idea", "one", "part", "from", "surface", "plan", "for", "line", "word", "item"}
@@ -36,6 +40,7 @@ _REACTIONS = {"really", "seriously", "wow", "honestly", "thanks", "sorry", "sure
               "worries", "idea", "doubt", "need", "longer", "matter", "later", "never", "always", "everything", "nothing"}
 
 
+_PAIRS = {"to", "by", "and", "or", "of", "out", "x"}
 _HEDGES = {"more", "like", "about", "maybe", "probably", "around", "almost", "closer", "to"}
 
 
@@ -58,6 +63,8 @@ def _strengths(strong: Iterable[str], weak: Iterable[str]) -> dict[str, int]:
         key = " ".join(str(p).lower().split())
         if key:
             out[key] = ERASE if key in _ERASE else _CONFIGURED.get(key, ERASE)  # a phrase of the user's own: delete
+            if key == "let me rephrase":
+                out["let me rephrase that"] = ERASE
     for p in weak:
         key = " ".join(str(p).lower().split())
         if key:
@@ -116,6 +123,18 @@ def _is_name(t: _Tok) -> bool:
             and t.low not in MONTHS)
 
 
+def _same_word(a: _Tok, b: _Tok) -> bool:
+    """The same word, in the singular or the plural."""
+    x, y = sorted((a.low, b.low), key=len)
+    return x == y or (len(x) > 2 and y in (x + "s", x + "es", x[:-1] + "ies"))
+
+
+def _is_thing(t: _Tok) -> bool:
+    """A plain word that can be counted: "five chairs, no, six stools"."""
+    return t.raw.islower() and t.low.isalpha() and t.low not in FUNCTION_WORDS | VERBS | _REACTIONS and not _kind(t) \
+        and t.low not in ("instead", "altogether", "total", "each", "extra", "maximum", "tops")
+
+
 def _name_run(toks: list[_Tok], i: int, text: str, step: int) -> int:
     """How many words next to toks[i] (itself included) belong to the same name, going by `step`."""
     n = 1
@@ -154,7 +173,7 @@ def _chunk(b: list[_Tok], text: str) -> list[_Tok]:
 def _joined(text: str, cut: int, new: int, new_end: int, kept: str, *, in_list: bool, set_off: bool) -> str:
     """text[:cut] + the new words + `kept` + the rest, with the comma that closed the correction removed."""
     head, fresh, rest = text[:cut], text[new:new_end], text[new_end:]
-    if set_off and not in_list and re.match(r",\s+(?!(?:and|but|or|so|which|who|because|then)\b)\w", rest):
+    if set_off and not in_list and re.match(r",\s+(?!(?:and|but|or|so|which|who|because|then|please|thanks|too)\b)\w", rest):
         rest = rest[1:]
     begins = not head.strip() or head.rstrip()[-1] in ".!?\n"
     if begins:
@@ -183,15 +202,18 @@ def _resolve(text: str, cue: _Cue) -> str | None:
     first_next = b[0].low if b else ""
     ordered = cue.strength == ERASE
     if ordered and "let me rephrase" not in cue.phrases:
-        if last_prev in _ERASE_NOT_AFTER or (first_next in _ERASE_NOT_BEFORE and not follow.strip(" ")):
+        if last_prev in _ERASE_NOT_AFTER:
             return None
+        if not follow.strip() and b and (first_next in _ERASE_NOT_BEFORE or not (
+                first_next in FUNCTION_WORDS | VERBS or _kind(b[0]) or _is_name(b[0]))):
+            return None  # "scratch that ticket"
     if not a and cue.start > 0 and not ordered:
         return None
     if cue.phrases == ("no",) and re.match(r"\.\s*\d", text[cue.end:]):
         return None  # "volume 3, no. 2"
-    if cue.phrases[-1] in ("wait", "oh", "hold on", "excuse me") and len(cue.phrases) == 1 and not follow.strip():
-        return None  # "wait 10 seconds"
-    if cue.phrases == ("correction",) and not (set_off and (follow.strip() or (b and _kind(b[0])))):
+    if cue.phrases[-1] in _NEED_PAUSE and all(p in _NEED_PAUSE for p in cue.phrases) and not follow.strip() and b:
+        return None  # "no Tuesday meetings", "wait 10 seconds", "let me rephrase the question"
+    if cue.phrases == ("correction",) and not (set_off and follow.strip()):
         return None
     in_list = text[a_start: cue.start].count(",") >= 2
     fresh_sentence = mark in (".", "!") or bool(re.search(r"[.!]", text[cue.start: after]))
@@ -199,6 +221,9 @@ def _resolve(text: str, cue: _Cue) -> str | None:
     def join(cut: int, new_end: int, kept: str = "", new: int = after) -> str:
         return _joined(text, cut, new, new_end, kept, in_list=in_list, set_off=set_off)
 
+    if ordered and fresh_sentence and mark in (".", "!") and a and len(a) <= 25 and (
+            len(b) >= 4 or (len(b) >= 2 and b[0].low in VERBS)):
+        return text[:a_start] + upper_first(text[after:])  # a whole new sentence for the old one
     if b and a:
         found = _same_start(text, cue, a, b, set_off, mark, join) or _same_kind(text, cue, a, b, set_off, fresh_sentence, join)
         if found is not None:
@@ -278,6 +303,8 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
         if len(old) > 12 or (cue.strength == STRONG and not clause and same < 2 and len(old) > 6):
             return None
         return join(old[0].start, b[0].start, new=b[0].start)
+    if "or rather" in cue.phrases:
+        return None  # "I like tea, or rather, I like the smell of it"
     need = 1 if cue.strength == ERASE else (2 if cue.strength == STRONG and mark != "." else 3)
     if cue.strength == STRONG and first == "let's":
         need = 1
@@ -321,6 +348,10 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
             while k < len(b) and _kind(b[k]) == "number" and not text[b[k - 1].end: b[k].start].strip():
                 end_of_new = b[k].end
                 k += 1
+        joint = b[skip + 1].low if skip + 2 < len(b) else ""
+        if kind == "number" and joint in _PAIRS and _kind(b[skip + 2]) == "number" and i >= 2 and a[i - 1].low == joint \
+                and _kind(a[i - 2]) == "number":
+            i -= 2  # "3 to 2, no, 4 to 2"
         old_end = i
         if kind == "number":
             while old_end + 1 < len(a) and _kind(a[old_end + 1]) == "number" and not text[a[old_end].end: a[old_end + 1].start].strip():
@@ -339,13 +370,20 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
             i = 1
         end_of_new = b[skip + _name_run(b, skip, text, 1) - 1].end
     left = a[old_end + 1:]
-    if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in CONJUNCTIONS for t in left):
+    follow = next((t for t in b if t.start >= end_of_new), None)
+    if follow is not None and i and not re.search(r"[,;:]\s*$", text[: a[i].start]) and (
+            follow.low in AUXILIARIES | MODALS or follow.low.rstrip("s") in VERBS and follow.low.endswith("s")) \
+            and not (left and _same_word(left[0], follow)):
+        return None  # "I asked for Monday. No, Tuesday is full": a clause of its own
+    pair = kind == "number" and len(left) >= 2 and left[0].low in _PAIRS and _kind(left[1]) == "number"
+    if not pair and any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in CONJUNCTIONS for t in left):
         return None
     if cue.strength == WEAK and "actually" in cue.phrases and not set_off:
         return None
     # what the speaker says again goes with the old words ("Monday at 9, no, Tuesday at 10"), the rest stays
     for t in [t for t in b if t.start >= end_of_new]:
-        if not left or not (t.low == left[0].low or (_kind(t) and _kind(t) == _kind(left[0]))):
+        if not left or not (_same_word(t, left[0]) or (_kind(t) and _kind(t) == _kind(left[0])) or (
+                kind == "number" and left[0].start == a[old_end + 1].start and _is_thing(t) and _is_thing(left[0]))):
             break
         end_of_new, left = t.end, left[1:]
     kept = text[left[0].start: left[-1].end] if left else ""
@@ -398,7 +436,8 @@ def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str,
 
 _LEFT = re.compile(
     r"(?<![\w'’-])(?:scratch that|strike that|delete that|no,? wait|wait,? no|no,? no|oops|i meant|i mean(?: to say)?|or rather|"
-    r"let me rephrase|make that)(?![\w'’-])|[,.] (?:no|sorry|wait|actually|correction|rather)\b,?", re.IGNORECASE)
+    r"let me rephrase|make that)(?![\w'’-])|[,.] (?:no|sorry|wait|actually|correction|rather)[,.]|"
+    r", actually\b", re.IGNORECASE)
 
 
 def left_over(text: str, extra: Iterable[str] = ()) -> bool:

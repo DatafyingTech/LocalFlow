@@ -290,6 +290,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         if pat is _COLON and not _ANNOUNCES.search(lead):
             continue
         items, joined = _split_items(body)
+        if len(items) > 3 and _VAGUE.match(items[0]):
+            lead, items = f"{lead} {items[0]}", items[1:]  # "I need a few things, milk, eggs, and bread"
         if len(items) < least or not _good_items(items, max_words) or len(lead.split()) > 25:
             continue
         if how == "named" and pat is _COLON:
@@ -413,7 +415,9 @@ def _with_lead(before: str, block: str, after: str) -> str:
 
 
 _HAS_LIST_LINE = re.compile(r"(?m)^\s*(?:[-*\u2022]|\d+[.)])\s")
-_HEADER = re.compile(r"^(?:here(?:'s| is) )?(?:my |the |our )?(?:shopping|grocery|packing|to-?do|to do) list(?: for [\w' ]{3,30})?[.:]?$", re.IGNORECASE)
+_VAGUE = re.compile(r"^(?:some|a few|a couple of|several|these|the following|a bunch of|\d+|two|three|four|five|six|seven|eight)(?: more| other)? "
+                    r"(?:things|items|groceries|supplies|ingredients|bits and pieces)$", re.IGNORECASE)
+_HEADER = re.compile(r"^(?:(?:okay|ok|so|alright|all right|right|well|now|and|then),? )*(?:here(?:'s| is) )?(?:my |the |our )?(?:shopping|grocery|packing|to-?do|to do) list(?: for [\w' ]{3,30})?[.:]?$", re.IGNORECASE)
 
 
 def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = None) -> tuple[str, bool]:
