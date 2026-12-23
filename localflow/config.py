@@ -51,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
     "asr": {
         "engine": "parakeet",  # parakeet | whisper
         "parakeet_model": "nemo-parakeet-tdt-0.6b-v2",
-        "parakeet_quantization": None,  # None (fp32) | "int8"
+        "parakeet_quantization": None,  # None = fp32 with an NVIDIA card, int8 without | "int8" | "fp32"
         "whisper_model": "turbo",  # large-v3-turbo; also distil-large-v3, large-v3
         "whisper_compute_type": "float16",
         "language": "en",

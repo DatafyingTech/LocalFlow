@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, explorer_menu, inject, llm, winfocus
+from . import autostart, cleanup, config, explorer_menu, gpu, inject, llm, modelfetch, winfocus
 from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
 from .call import CallManager
 from .callasr import SharedEngine
@@ -247,7 +247,8 @@ class App:
             ("menu", "Cleanup level", levels),
             ("menu", "ASR engine (restart to apply)", engines),
             ("menu", "Microphone", mics),
-            ("check", "Low VRAM mode (frees 2.4 GB, slower)", self.low_vram_on, self.toggle_low_vram),
+            ("check", "Low VRAM mode (frees 2.4 GB, slower)" if gpu.nvidia_present() else "Compact speech model (less memory)",
+             self.low_vram_on, self.toggle_low_vram),
             ("check", "Force keystroke typing", lambda: bool(self.cfg["inject"].get("force_scancode", False)), self.toggle_force_scancode),
             ("check", "Hide dot in fullscreen apps", lambda: bool(self.cfg["ui"].get("hide_when_fullscreen", False)), self.toggle_hide_fullscreen),
             ("check", "Auto-pause in fullscreen apps", lambda: bool(self.cfg["gpu"].get("auto_pause_fullscreen", False)), self.toggle_auto_pause),
@@ -422,7 +423,8 @@ class App:
 
         Measured on an RTX 4070 SUPER: 3,019 MB and 74 ms per dictation at full precision,
         625 MB and 429 ms at int8, with word-for-word identical transcripts on four real
-        recordings. So this trades about a third of a second for about 2.4 GB of VRAM.
+        recordings. So this trades about a third of a second for about 2.4 GB of VRAM. On a CPU
+        int8 is the faster one too, and the default (asr.parakeet_quantization).
         """
         if (self.cfg["asr"].get("engine") or "parakeet").lower() != "parakeet":
             self.tray.notify("Low VRAM mode applies to the Parakeet speech engine only.", "LocalFlow")
@@ -433,14 +435,16 @@ class App:
         if self._call_needs_engine():
             return
         want_int8 = not self.low_vram_on()
-        self.cfg["asr"]["parakeet_quantization"] = "int8" if want_int8 else None
+        full = None if gpu.nvidia_present() else "fp32"  # unset means int8 without an NVIDIA card
+        self.cfg["asr"]["parakeet_quantization"] = "int8" if want_int8 else full
         self.save_cfg()
         log.info("low VRAM mode -> %s", "on (int8)" if want_int8 else "off (full precision)")
         threading.Thread(target=self._reload_engine, args=(want_int8,), name="low-vram", daemon=True).start()
 
     def _reload_engine(self, want_int8: bool) -> None:
         """Rebuild the speech engine with the current config, off the menu thread."""
-        label = "Low VRAM mode" if want_int8 else "Full precision"
+        on_nvidia = gpu.nvidia_present()
+        label = "Full precision" if not want_int8 else "Low VRAM mode" if on_nvidia else "The compact speech model"
         if self.paused or not self.ready:
             self.tray.notify(f"{label} will be used the next time the speech model loads.", "LocalFlow")
             return
@@ -450,7 +454,8 @@ class App:
         try:
             if not model_is_cached(self.cfg):
                 size = download_size(self.cfg)
-                self.tray.notify(f"Downloading the compact speech model ({size}). This happens once.", "LocalFlow")
+                which = "compact" if want_int8 else "full-precision"
+                self.tray.notify(f"Downloading the {which} speech model ({size}). This happens once.", "LocalFlow")
             self.set_state("loading")
             t = time.perf_counter()
             try:
@@ -464,6 +469,7 @@ class App:
             ms = (time.perf_counter() - t) * 1000
             log.info("%s active: speech engine reloaded in %.0f ms (GPU=%s)", label, ms, self.engine.on_gpu())
             self.tray.notify(
+                f"{label} is active." if not on_nvidia else
                 "Low VRAM mode is on: the speech model now uses about 0.6 GB instead of 3.0 GB, "
                 "and each dictation takes about a third of a second longer."
                 if want_int8 else
@@ -732,6 +738,7 @@ class App:
         self.tray.set_state("idle", f"LocalFlow {__version__} — hold {'+'.join(sorted(self.hotkeys.ptt))} to talk")
         log.info("LocalFlow %s ready.", __version__)
         self.calls.recover()
+        threading.Thread(target=modelfetch.fetch_missing, args=(self.cfg,), name="model-fetch", daemon=True).start()
 
     # ------------------------------------------------------------------ recording
     def start_recording(self, polish: bool = False) -> None:

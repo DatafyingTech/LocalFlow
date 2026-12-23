@@ -14,6 +14,7 @@ pytest.importorskip("numpy")  # localflow.asr imports numpy at module level
 from localflow.asr import (  # noqa: E402
     PARAKEET_FILES,
     PARAKEET_VRAM_MB,
+    cpu_threads,
     download_size,
     model_is_cached,
     parakeet_quantization,
@@ -42,9 +43,34 @@ def put(models_dir, *names):
     ("int8", "int8"),
     ("INT8", "int8"),
     ("  int8  ", "int8"),
+    ("fp32", None),
 ])
 def test_parakeet_quantization_normalises(tmp_path, value, expected):
     assert parakeet_quantization(cfg(tmp_path, value)) == expected
+
+
+@pytest.mark.parametrize("value,on_disk,expected", [
+    (None, [], "int8"),                                 # a new install
+    (None, [None], None),                               # an update: fp32 until int8 is downloaded
+    (None, [None, "int8"], "int8"),
+    ("null", ["int8"], "int8"),
+    ("fp32", ["int8"], None),                           # a choice stays a choice
+    ("none", ["int8"], None),
+    ("int8", [None], "int8"),
+])
+def test_without_an_nvidia_card_int8_is_the_default(tmp_path, nvidia, value, on_disk, expected):
+    nvidia(False)
+    for q in on_disk:
+        put(tmp_path, *PARAKEET_FILES[q])
+    assert parakeet_quantization(cfg(tmp_path, value)) == expected
+    assert model_is_cached(cfg(tmp_path, value)) == (expected in on_disk)
+
+
+@pytest.mark.parametrize("has_nvidia,cpu_only,most", [(True, False, 0), (True, True, 4), (False, True, 4), (False, False, 3)])
+def test_threads_are_limited_on_a_cpu_only(nvidia, has_nvidia, cpu_only, most):
+    nvidia(has_nvidia)
+    n = cpu_threads(cpu_only)
+    assert n <= most and (n > 0) == (most > 0)
 
 
 # ---------------------------------------------------------------- which files are needed

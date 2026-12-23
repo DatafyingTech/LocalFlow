@@ -45,9 +45,11 @@ audio:
 asr:
   engine: parakeet              # parakeet (fast, English) | whisper (multilingual fallback)
   parakeet_model: nemo-parakeet-tdt-0.6b-v2
-  parakeet_quantization: null   # null = full precision (about 3.0 GB of VRAM, fastest)
+  parakeet_quantization: null   # null = the best one for this computer: fp32 with an NVIDIA card,
+                                #   int8 without one
+                                # fp32 = full precision (about 3.0 GB of VRAM, fastest on a GPU)
                                 # int8 = Low VRAM mode: about 0.6 GB, roughly a third of a second
-                                #   slower per dictation, same words. Also in the dot menu.
+                                #   slower per dictation on a GPU, same words. Also in the dot menu.
   whisper_model: turbo          # large-v3-turbo; use "small" on CPU-only machines
   whisper_compute_type: float16 # use int8 on CPU
   language: en                  # Whisper only: a code such as es or de, or null to detect it

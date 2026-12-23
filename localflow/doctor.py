@@ -282,10 +282,19 @@ def _c_asr_variant(cfg: dict[str, Any]) -> tuple[str, str]:
     if engine != "parakeet":
         return INFO, f"{engine}: Low VRAM mode applies to Parakeet only"
     try:
-        from .asr import PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, parakeet_quantization
+        from . import gpu
+        from .asr import PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, parakeet_quantization, waiting_for_int8
     except Exception as e:  # noqa: BLE001
         return WARN, f"cannot check ({type(e).__name__}: {e})"
     quant = parakeet_quantization(cfg)
+    if not gpu.nvidia_present():
+        if quant == "int8":
+            return OK, "compact model (int8), about 1.2 GB of memory; the faster one on a CPU"
+        if waiting_for_int8(cfg):
+            return INFO, ("full precision (fp32), about 2.8 GB of memory. The compact model is faster on a CPU; "
+                          "LocalFlow downloads it in the background (about 0.7 GB) and uses it from the next start")
+        return OK, ('full precision (fp32), about 2.8 GB of memory. "Compact speech model" in the menu needs less '
+                    "than half and is faster on a CPU")
     gb = PARAKEET_VRAM_LABEL.get(quant, "an unknown amount")
     mb = PARAKEET_VRAM_MB.get(quant)
     measured = f" (measured: {mb} MB)" if mb else ""

@@ -7,6 +7,8 @@ nvidia-curand-cu12 wheels installed in the venv.
 """
 from __future__ import annotations
 
+import ctypes
+import functools
 import glob
 import logging
 import os
@@ -33,6 +35,17 @@ def _site_dirs() -> list[str]:
             seen.add(d)
             out.append(d)
     return out
+
+
+@functools.lru_cache(maxsize=None)
+def nvidia_present() -> bool:
+    """True when the NVIDIA driver finds a card that can run CUDA."""
+    try:
+        cuda = ctypes.CDLL("nvcuda.dll" if sys.platform == "win32" else "libcuda.so.1")
+        count = ctypes.c_int()
+        return cuda.cuInit(0) == 0 and cuda.cuDeviceGetCount(ctypes.byref(count)) == 0 and count.value > 0
+    except (OSError, AttributeError):
+        return False
 
 
 CPU_MODE_NOTE = "CPU mode (as configured): running without CUDA"
