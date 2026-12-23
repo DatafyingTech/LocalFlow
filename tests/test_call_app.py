@@ -157,3 +157,17 @@ def test_the_caption_window_position_is_saved(ready):
     ready._captions_moved(10, 20, 700, 210)
     saved = lf.config.load(ready.cfg_path)["call"]
     assert [saved[f"caption_{k}"] for k in "xywh"] == [10, 20, 700, 210]
+
+
+@pytest.mark.parametrize("change, keeps", [
+    ({}, 1800),
+    ({"slow": True}, 0),  # too slow for dictation, but nobody waits for the name of a file
+    ({"enabled": False}, None), ({"level": "none"}, None), ({"gone": True}, None),
+])
+def test_which_model_names_the_transcripts(ready, change, keeps):
+    ready.llm.available = lambda: "gone" not in change
+    ready._llm_off = lambda: "too slow" if "slow" in change else ""
+    ready.cfg["llm"].update(enabled=change.get("enabled", "auto"))
+    ready.cfg["cleanup"]["level"] = change.get("level", "medium")
+    ready.llm.keep_alive = 1800
+    assert ready._naming_model() == (None if keeps is None else (ready.llm, keeps))
