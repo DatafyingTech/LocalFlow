@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 
 /**
  * The floating dot, or with [asPill] the recording pill that grows out of it: the X, the waveform and
- * the tick, with the tick where the dot was. Both draw the same [motion], so one can take over from the
+ * the tick. Both draw the same [motion], so one can take over from the
  * other without a jump. On the app's own screens it is a picture of a state at whatever size it is given.
  *
  * The view only draws; OverlayService interprets the gestures.
@@ -42,11 +42,11 @@ class DotView @JvmOverloads constructor(
 
         /**
          * Which control of the open pill is [along] pixels from the middle of the dot, towards the
-         * middle of the screen. The finger that opened the pill rests on the tick, on either side.
+         * middle of the screen. [tickAtHome]: the tick is where the dot was, the X at the far end.
          */
-        fun regionAt(along: Float, density: Float): Region = when {
-            along > (PILL_DP - TOUCH_DP) * density - TOUCH_DP / 2 * density -> Region.CANCEL
-            along < TOUCH_DP / 2 * density -> Region.CONFIRM
+        fun regionAt(along: Float, density: Float, tickAtHome: Boolean): Region = when {
+            along > (PILL_DP - TOUCH_DP) * density - TOUCH_DP / 2 * density -> if (tickAtHome) Region.CANCEL else Region.CONFIRM
+            along < TOUCH_DP / 2 * density -> if (tickAtHome) Region.CONFIRM else Region.CANCEL
             else -> Region.DOT
         }
     }

@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
  *
  * Gestures on the compact dot:
  *   hold      -> push-to-talk; release = send (release over [x] = discard)
- *   tap       -> hands-free on; tap the dot or [check] = send, [x] = discard
+ *   tap       -> hands-free on; tap the waveform or [check] = send, [x] = discard
  *   drag      -> move; snaps to the nearest edge and remembers
  *   tap while the red mark stays (the recording did not get through) -> send the kept audio again
  *
@@ -78,6 +78,8 @@ class OverlayService : Service(), View.OnTouchListener {
         private const val LOADING_POLL_MS = 3_000L
         private const val PAUSED_POLL_MS = 15_000L
         private const val SNAP_MS = 220L
+        /** The second tap of a double tap must not end the hands-free recording that the first one began. */
+        private const val DOUBLE_TAP_MS = 600L
 
         @Volatile
         var isRunning: Boolean = false
@@ -115,6 +117,7 @@ class OverlayService : Service(), View.OnTouchListener {
     /** The recording pill while it is on screen, closing included. */
     private var pill: DotView? = null
     private lateinit var pillLp: WindowManager.LayoutParams
+    private var pillOpenedAt = 0L
     private val pillClosed = Runnable { removePill() }
     private var leaving: DotView? = null
     private val dropLeavingPill = Runnable {
@@ -417,6 +420,10 @@ class OverlayService : Service(), View.OnTouchListener {
         main.removeCallbacks(pillClosed)
         landOnEdge()
         dot.opensLeft = onRight
+        // Holding: letting go where the finger rests always sends. Tapping: the X is on the left and the
+        // tick on the right, on either edge of the screen.
+        dot.motion.tickAtHome = currentMode == ApiClient.MODE_PTT || onRight
+        pillOpenedAt = SystemClock.uptimeMillis()
         dot.motion.speed = DotView.animationScale(this)
         if (pill != null) {                                      // still closing after the previous one
             dot.motion.open(true, SystemClock.uptimeMillis())
@@ -427,7 +434,8 @@ class OverlayService : Service(), View.OnTouchListener {
         p.setOnTouchListener(this)
         p.setOnClickListener { onTap(DotView.Region.CONFIRM) }
         p.onFirstDraw = {
-            if (recorder != null) dot.motion.open(true, SystemClock.uptimeMillis())
+            pillOpenedAt = SystemClock.uptimeMillis()
+            if (recorder != null) dot.motion.open(true, pillOpenedAt)
             dot.covered = true
         }
         pill = p
@@ -602,6 +610,7 @@ class OverlayService : Service(), View.OnTouchListener {
                 when {
                     pttFired -> if (region(ev) == DotView.Region.CANCEL) discard() else stopAndSend()
                     moved -> snapToEdge()
+                    state == DotView.State.HANDSFREE && ev.downTime - pillOpenedAt < DOUBLE_TAP_MS -> {}
                     else -> onTap(region(ev))
                 }
             }
@@ -613,13 +622,13 @@ class OverlayService : Service(), View.OnTouchListener {
         return true
     }
 
-    /** The control under the finger. The tick is where the dot was, whichever edge that is. */
+    /** The control under the finger. */
     private fun region(ev: MotionEvent): DotView.Region {
         if (pill == null || recorder == null) return DotView.Region.DOT
         val at = IntArray(2)
         dot.getLocationOnScreen(at)
         val along = ev.rawX - (at[0] + dot.width / 2f)
-        return DotView.regionAt(if (onRight) -along else along, resources.displayMetrics.density)
+        return DotView.regionAt(if (onRight) -along else along, resources.displayMetrics.density, dot.motion.tickAtHome)
     }
 
     private fun onTap(region: DotView.Region) {

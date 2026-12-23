@@ -35,6 +35,8 @@ class DotPictureTest {
         val m = DotMotion(speed)
         val start = 10_000L
         var now = 1_000L
+        val mode = if (before == State.LISTENING || before == State.HANDSFREE) before else state
+        m.tickAtHome = left || mode != State.HANDSFREE
         m.go(before, now)
         if (closing) m.open(true, now)
         while (now < start) {
@@ -110,6 +112,11 @@ class DotPictureTest {
                 listOf(frame(State.LISTENING, it, pill = true, left = left), frame(State.HANDSFREE, it, pill = true, left = left))
             })
         }
+        sheet("pill-closes-right", 2, times.flatMap {
+            listOf(State.LISTENING, State.HANDSFREE).map { mode ->
+                frame(State.PROCESSING, it, mode, pill = true, left = false, closing = true)
+            }
+        })
         sheet("pill-closes", 2, times.flatMap {
             listOf(
                 frame(State.PROCESSING, it, State.LISTENING, pill = true, closing = true),
@@ -125,6 +132,15 @@ class DotPictureTest {
             frame(State.LISTENING, 4000, pill = true, quiet = 0.12f), frame(State.HANDSFREE, 4000, pill = true, quiet = 0.12f),
             frame(State.LISTENING, 4000, pill = true, quiet = 0f), frame(State.HANDSFREE, 4000, pill = true, quiet = 0f),
             frame(State.LISTENING, 4000, pill = true, cancel = true), frame(State.HANDSFREE, 4000, pill = true, cancel = true),
+        ))
+    }
+
+    @Test
+    fun pillOnTheLeftEdge() {
+        sheet("pill-left-edge", 2, listOf(
+            frame(State.LISTENING, 4000, pill = true, left = false), frame(State.HANDSFREE, 4000, pill = true, left = false),
+            frame(State.LISTENING, 4000, pill = true, left = false, cancel = true),
+            frame(State.HANDSFREE, 4000, pill = true, left = false, quiet = 0.12f),
         ))
     }
 

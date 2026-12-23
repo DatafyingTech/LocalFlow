@@ -166,8 +166,8 @@ dot only when a text field is active* in the app; the change applies immediately
 
 | Do this | What happens |
 |---|---|
-| **Hold** the dot, talk, **release** | Push-to-talk. The dot stretches into a pill with an ✕, the live waveform and a ✓. The ✓ is under your finger, whichever edge the dot is on, so just let go: the pill closes, three blue dots show that the PC is at work, and the text appears at your cursor. Slide your finger onto the **✕** before releasing to throw the recording away; the ✕ lights up red and the rest goes dark. |
-| **Tap** the dot | Hands-free. The waveform is dark on orange; talk as long as you like (up to 20 minutes). Tap the same spot again (the **✓**) or the waveform when done, **✕** to discard. Cleaned as one speech, like the desktop double-tap mode. |
+| **Hold** the dot, talk, **release** | Push-to-talk. The dot stretches into a pill with an ✕, the live waveform and a ✓. The ✓ is under your finger, whichever edge the dot is on (on the left edge the ✓ is therefore on the left), so just let go: the pill closes, three blue dots show that the PC is at work, and the text appears at your cursor. Slide your finger onto the **✕** before releasing to throw the recording away; the ✕ lights up red and the rest goes dark. |
+| **Tap** the dot | Hands-free. The waveform is dark on orange; talk as long as you like (up to 20 minutes). The **✕** is always on the left and the **✓** on the right. Tap the ✓ or the waveform when done, the ✕ to discard. Taps in the first 0.6 seconds are ignored, so a double tap cannot end the recording it has just started. Cleaned as one speech, like the desktop double-tap mode. |
 | **Drag** | Move it. It glides to the nearest edge and remembers where, also when you turn the phone and back. |
 | Say "**press enter**" at the end | The PC strips the words and, if the switch in the app is on (default on), the phone presses Enter for you (sends the message, submits the search). |
 
