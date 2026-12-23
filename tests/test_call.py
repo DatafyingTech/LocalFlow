@@ -52,6 +52,7 @@ class Captions:
     def remove(self, seg_id): self.rows.pop(seg_id, None)
     def status(self, text, seconds, levels): self.states.append(text)
     def finishing(self): self.order.append("finishing")
+    def unsaved(self): self.order.append("unsaved")
     def saved(self, has_file, message): self.messages.append((has_file, message))
     def reveal(self): pass
 
@@ -276,7 +277,7 @@ def test_a_killed_call_is_recovered_at_the_next_start(rig):
     assert again.last_transcript and "cut off" in rig.notes[-1]
 
 
-def test_a_full_disk_at_the_end_is_retried(rig, monkeypatch):
+def test_a_full_disk_at_the_end_is_retried(rig, tmp_path, monkeypatch):
     real, tries = calltranscript._write_checked, []
 
     def full_twice(*a):
@@ -286,8 +287,54 @@ def test_a_full_disk_at_the_end_is_retried(rig, monkeypatch):
         return real(*a)
 
     monkeypatch.setattr(calltranscript, "_write_checked", full_twice)
+    monkeypatch.setattr(calltranscript, "folders", lambda cfg: [tmp_path])
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.wait(lambda m: rig.captions.messages)
+    assert "Hello Ann." in rig.text() and rig.captions.messages == [(True, "Saved")]
+
+
+@pytest.fixture
+def blocked(rig, tmp_path, monkeypatch):
+    """The chosen folder is a file. The default folder is `default`."""
+    (tmp_path / "file").write_text("x")
+    rig.cfg["call"]["folder"] = str(tmp_path / "file")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    yield tmp_path / "local" / "LocalFlow" / "calls"
+    rig.cfg["call"]["folder"] = str(tmp_path)
+
+
+def test_an_unusable_folder_means_the_default_one_and_the_user_is_told(rig, blocked):
     rig.play(track(12, *ME, seed=1), track(12, *CALLER))
-    assert len(tries) == 3 and "Hello Ann." in rig.text()
+    (saved,) = blocked.iterdir()
+    assert "Yes, clearly." in saved.read_text(encoding="utf-8") and str(blocked) in rig.notes[-1]
+    assert rig.captions.messages == [(True, "Saved")] and not any("Not saving" in s for s in rig.captions.states)
+    rig.manager.open_last()
+    rig.manager.open_folder()
+    assert rig.opened == [str(saved), str(blocked)]
+
+
+def test_a_transcript_that_cannot_be_saved_can_be_copied(rig, blocked, monkeypatch):
+    copied = []
+    monkeypatch.setattr(call_mod.pyperclip, "copy", copied.append)
+    blocked.parent.parent.write_text("the default folder cannot be made either")
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.wait(lambda m: m.unsaved)
+    assert "unsaved" in rig.captions.order and "Not saving: folder unavailable" in rig.captions.states
+    assert not rig.manager.busy  # the speech engine is free again
+    assert ["Right-click the dot to copy it" in n for n in rig.notes] == [True]
+    rig.manager.copy_unsaved()
+    assert all(copied[0].count(t) == 1 for t in TEXTS.values())
+    rig.manager.shutdown(timeout=0.2)
+    assert rig.captions.messages == [(False, "It could not be saved.")] and not rig.manager.unsaved
+
+
+def test_a_transcript_is_saved_as_soon_as_it_can_be(rig, blocked):
+    blocked.parent.parent.write_text("x")
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.wait(lambda m: m.unsaved)
+    blocked.parent.parent.unlink()
+    rig.wait(lambda m: rig.captions.messages)
+    assert rig.captions.messages == [(True, "Saved")] and len(list(blocked.iterdir())) == 1
 
 
 # ---------------------------------------------------------------- devices

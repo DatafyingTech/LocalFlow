@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
+import pyperclip
 
 from . import callaudio, callecho, calltranscript, cleanup, wasapi
 from .callasr import CallEngine, Decoder
@@ -126,7 +127,7 @@ class Call:
         self.t_start = self._clock()
         self._names = {"me": str(cfg["my_name"]), "caller": str(cfg["caller_name"])}
         self._transcript = calltranscript.Transcript(
-            calltranscript.folder(manager.cfg), self._names["me"], self._names["caller"], dt.datetime.now())
+            calltranscript.folders(manager.cfg), self._names["me"], self._names["caller"], dt.datetime.now())
         self._devices = manager.open_devices()
         self._detect: callaudio.Detector | None = None
         self._auto_stop_s = float(cfg.get("auto_stop_min") or 0) * 60
@@ -144,6 +145,7 @@ class Call:
         self._stop = threading.Event()
         self._hurry = threading.Event()
         self.reason = ""
+        self.unsaved = ""  # the transcript, while it cannot be written to disk
         self.stats = collections.Counter()
         self._delays: list[float] = []
         self.thread = threading.Thread(target=self._run, name="call", daemon=True)
@@ -176,7 +178,8 @@ class Call:
             self._finish(t_end)
         except Exception as e:
             log.error("finishing the call failed: %s", type(e).__name__)
-            self._m._finished(self, None, "Not saved yet. LocalFlow will try again when it next starts.")
+            self._m._finished(self, None, "Not saved yet. LocalFlow will try again when it next starts."
+                              if self._transcript.restorable() else "It could not be saved.")
 
     def _now(self) -> float:
         return self._clock() - self.t_start
@@ -267,11 +270,15 @@ class Call:
                     path = self._transcript.finish(t_end, always=bool(self._given_up))
                 break
             except OSError as e:
-                log.warning("the call transcript cannot be written yet (%s)", type(e).__name__)
-                self._m._show(self, "status", "Not saved yet: check the disk", t_end, {})
+                if not self.unsaved:
+                    log.warning("the call transcript cannot be written (%s)", type(e).__name__)
+                    self.unsaved = self._transcript.text(t_end)
+                    self._m._cannot_save(self)
                 if self._hurry.wait(SAVE_RETRY_S):
                     raise
         self._log_numbers(t_end)
+        if path and self._transcript.moved:
+            self._m._notify(f"The folder for call transcripts could not be used, so this one was saved in {path.parent}")
         self._m._finished(self, path, "Saved" if path else "No speech was heard, so nothing was saved")
 
     # -------------------------------------------------------------- from the decoder
@@ -438,8 +445,13 @@ class CallManager:
 
     @property
     def busy(self) -> bool:
-        """A call is being recorded, or its last text is still being decoded and saved."""
-        return bool(self._unfinished)
+        """A call is being recorded, or its last text is still being decoded."""
+        return any(not call.unsaved for call in self._unfinished)
+
+    @property
+    def unsaved(self) -> str:
+        """The transcripts that cannot be written to disk. They are lost when the app closes."""
+        return "\n".join(call.unsaved for call in self._unfinished if call.unsaved)
 
     def start(self) -> None:
         with self._lock:
@@ -471,8 +483,8 @@ class CallManager:
 
     def recover(self) -> None:
         """Save the calls that were cut off when LocalFlow last closed."""
-        where = calltranscript.folder(self.cfg)
-        saved = calltranscript.recover(where)
+        where = calltranscript.folders(self.cfg)
+        saved = [path for folder in where for path in calltranscript.recover(folder)]
         self.last_transcript = self.last_transcript or calltranscript.latest(where)
         if saved:
             log.info("recovered %d call transcript(s)", len(saved))
@@ -488,13 +500,25 @@ class CallManager:
             self._notify("There is no call transcript yet.")
 
     def open_folder(self) -> None:
-        where = calltranscript.folder(self.cfg)
-        try:
-            where.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            self._notify(f"The transcripts folder cannot be opened: {e.strerror}")
+        for where in calltranscript.folders(self.cfg):
+            try:
+                where.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                problem = e.strerror
+                continue
+            self._open(where)
             return
-        self._open(where)
+        self._notify(f"The transcripts folder cannot be opened: {problem}")
+
+    def copy_unsaved(self) -> None:
+        text = self.unsaved
+        if not text:
+            self._notify("The call transcript is saved.")
+            return
+        try:
+            pyperclip.copy(text)
+        except pyperclip.PyperclipException:
+            self._notify("The clipboard is in use by another app. Try again.")
 
     # -------------------------------------------------------------- from the calls
     def open_devices(self) -> Any:
@@ -520,6 +544,11 @@ class CallManager:
         self._on_active(False)
         if call.reason:
             self._notify(call.reason)
+
+    def _cannot_save(self, call: Call) -> None:
+        self._show(call, "unsaved")
+        self._notify("The call transcript cannot be saved: the disk is full or the folder cannot be used. It is only in "
+                     "memory, and lost when LocalFlow closes. Right-click the dot to copy it.")
 
     def _finished(self, call: Call, path: Path | None, message: str) -> None:
         with self._lock:

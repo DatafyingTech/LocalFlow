@@ -156,7 +156,7 @@ class App:
         self.calls = CallManager(
             cfg, SharedEngine(self) if gpu.nvidia_present() else StreamingEngine(self),
             captions=CaptionWindow(cfg["call"], on_stop=self.stop_call, on_open=self.open_last_call,
-                                   on_moved=self._captions_moved),
+                                   on_copy=lambda: self.calls.copy_unsaved(), on_moved=self._captions_moved),
             notify=self.tray.notify,
             on_active=lambda active: self.pill.set_call(active),
         )
@@ -261,6 +261,7 @@ class App:
             ("sep",),
             ("cmd", hf_label, self.toggle_handsfree),
             *calls,
+            *([("cmd", "Copy unsaved call transcript", self.calls.copy_unsaved)] if self.calls.unsaved else []),
             ("cmd", "Open last call transcript", self.open_last_call),
             ("cmd", "Open transcripts folder", self.calls.open_folder),
             ("sep",),

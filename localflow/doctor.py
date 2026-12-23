@@ -490,7 +490,7 @@ def _c_captions(cfg: dict[str, Any]) -> tuple[str, str]:
 def _c_call_folder(cfg: dict[str, Any]) -> tuple[str, str]:
     from . import calltranscript
 
-    where = calltranscript.folder(cfg)
+    where = calltranscript.folders(cfg)[0]
     count = len(list(where.glob("*.txt"))) if where.is_dir() else 0
     return INFO, f"{_safe_path(where)} ({count} saved)"
 

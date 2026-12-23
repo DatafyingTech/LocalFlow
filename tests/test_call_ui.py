@@ -57,7 +57,7 @@ def window(monkeypatch):
     monkeypatch.setattr(captions, "_on_a_screen", lambda x, y: True)
     cfg = dict(config.DEFAULTS["call"], caption_x=AWAY, caption_y=AWAY, caption_w=640, caption_h=200)
     calls = []
-    w = captions.CaptionWindow(cfg, on_stop=lambda: calls.append("stop"), on_open=lambda: calls.append("open"),
+    w = captions.CaptionWindow(cfg, on_stop=lambda: calls.append("stop"), on_open=lambda: calls.append("open"), on_copy=lambda: calls.append("copy"),
                                on_moved=lambda *a: calls.append(a))
     built(w._build)
     w.calls = calls
@@ -146,6 +146,21 @@ def test_header_follows_the_call(window):
     assert shown(window) == [] and window._stop.winfo_ismapped() and not window._open.winfo_ismapped()
 
 
+def test_an_unsaved_transcript_stays_on_screen_with_a_copy_button(window):
+    window._show("m-1", "me", 1.0, "Hello.", False)
+    window._finishing()
+    window._unsaved()
+    pump(window._root)
+    assert window._title.cget("text") == "Not saved" and window._copy.winfo_ismapped() and window._hide_job is None
+    window._copy.event_generate("<Button-1>")
+    window._copy.event_generate("<ButtonRelease-1>")
+    pump(window._root)
+    assert window.calls == ["copy"] and shown(window) == ["Me: Hello."]
+    window._saved(True, "Saved")
+    pump(window._root)
+    assert not window._copy.winfo_ismapped() and window._open.winfo_ismapped()
+
+
 def test_a_drag_moves_the_window_and_is_remembered(window):
     ev = lambda x, y: SimpleNamespace(x_root=x, y_root=y)  # noqa: E731
     window._draggable(window._title, resize=False)
@@ -173,7 +188,7 @@ def test_a_position_outside_every_screen_is_not_used(monkeypatch):
 
 
 def test_a_window_that_cannot_be_built_is_tried_again_at_the_next_call(monkeypatch):
-    w = captions.CaptionWindow(dict(config.DEFAULTS["call"]), on_stop=list, on_open=list, on_moved=list)
+    w = captions.CaptionWindow(dict(config.DEFAULTS["call"]), on_stop=list, on_open=list, on_copy=list, on_moved=list)
     monkeypatch.setattr(w, "_build", lambda: 1 / 0)
     w._thread = object()
     w._run()
@@ -182,7 +197,7 @@ def test_a_window_that_cannot_be_built_is_tried_again_at_the_next_call(monkeypat
 
 
 def test_a_half_built_window_is_never_replaced(monkeypatch):
-    w = captions.CaptionWindow(dict(config.DEFAULTS["call"]), on_stop=list, on_open=list, on_moved=list)
+    w = captions.CaptionWindow(dict(config.DEFAULTS["call"]), on_stop=list, on_open=list, on_copy=list, on_moved=list)
     w._root = object()
     monkeypatch.setattr(w, "_run", lambda: pytest.fail("built again"))
     w.begin()

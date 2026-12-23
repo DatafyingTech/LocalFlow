@@ -27,36 +27,44 @@ RECOVERED = "Recovered after LocalFlow closed unexpectedly"
 Record = dict[str, Any]
 
 
-def folder(cfg: dict[str, Any]) -> Path:
+def folders(cfg: dict[str, Any]) -> list[Path]:
+    """Where transcripts go: the folder in `call.folder`, then the default one if that cannot be used."""
+    default = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LocalFlow" / "calls"
     chosen = str((cfg.get("call") or {}).get("folder") or "")
-    if chosen:
-        return Path(os.path.expandvars(chosen)).expanduser()
-    return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LocalFlow" / "calls"
+    return list(dict.fromkeys([Path(os.path.expandvars(chosen)).expanduser() if chosen else default, default]))
 
 
-def latest(where: Path) -> Path | None:
-    """The newest transcript in the folder. Their names start with the date."""
-    try:
-        return max(where.glob("????-??-?? ??-?? call*.txt"), key=lambda p: p.stat().st_mtime, default=None)
-    except OSError:
-        return None
+def latest(where: list[Path]) -> Path | None:
+    """The newest transcript in the folders."""
+    found = []
+    for folder in where:
+        try:
+            found += [(p.stat().st_mtime, p) for p in folder.glob("????-??-?? ??-?? call*.txt")]
+        except OSError:
+            continue
+    return max(found, default=(0, None))[1]
 
 
 class Transcript:
-    """One call. `problem` says why nothing is being saved, and is empty while saving works."""
+    """One call, saved in the first of the folders `where` that can be used. `problem` says why
+    nothing is being saved, and is empty while saving works."""
 
-    def __init__(self, where: Path, me: str, caller: str, started: dt.datetime, *, clock=time.monotonic):
+    def __init__(self, where: list[Path], me: str, caller: str, started: dt.datetime, *, clock=time.monotonic):
         self.problem = ""
-        self._where, self._started, self._clock = where, started, clock
+        self.moved = False  # the first folder could not be used
+        started = started.replace(microsecond=0)  # as the journal has it
+        (self._where, *self._others), self._started, self._clock = where, started, clock
         self._names = {"me": me, "caller": caller}
         self._records: list[Record] = []
         self._opened: dict[str, float] = {}  # side -> when its live text was last written
         self._open_ids: set[str] = set()
         self._file = None
         self._path: Path | None = None
+        self._left: list[Path] = []  # journals in folders that could no longer be used
         self._unsaved: list[bytes] = []
         self._retry_at = 0.0
         self._finished = False
+        self._end: Record | None = None
         self._head = {"type": "start", "v": 1, "started": started.isoformat(timespec="seconds"),
                       "me": me, "caller": caller}
         self._write(self._head)
@@ -94,14 +102,30 @@ class Transcript:
         Raises OSError."""
         out = None
         if always or any(r["type"] == "line" for r in self._records):
-            text = render(self._records, self._names, self._started, t_end)
-            self._where.mkdir(parents=True, exist_ok=True)
-            out = _write_checked(self._where, self._stem(), text)
+            if self._end is None:
+                self._end = {"type": "end", "t1": t_end}
+                self._write(self._end)
+            while out is None:
+                try:
+                    self._where.mkdir(parents=True, exist_ok=True)
+                    out = _write_checked(self._where, self._stem(), self.text(t_end))
+                except OSError:
+                    self._close_file()
+                    if not self._next_folder():
+                        raise
+                    self._flush()
         self._finished = True
         self._close_file()
-        if self._path:
-            _delete(self._path)
+        for journal in [*self._left, *([self._path] if self._path else [])]:
+            _delete(journal)
         return out
+
+    def text(self, t_end: float) -> str:
+        return render(self._records, self._names, self._started, t_end)
+
+    def restorable(self) -> bool:
+        """The journal holds everything, so the next start can make the transcript."""
+        return self._path is not None and self._path.exists() and not self._unsaved
 
     # -------------------------------------------------------------- journal
     def _stem(self) -> str:
@@ -130,17 +154,35 @@ class Transcript:
                 self._unsaved.pop(0)
             self.problem = ""
         except OSError as e:
+            self._close_file()
+            if self._next_folder():
+                self._flush()
+                return
             if not self.problem:
                 log.warning("the call transcript cannot be saved right now (%s)", type(e).__name__)
             self.problem = "disk full" if e.errno == errno.ENOSPC else "folder unavailable"
             self._retry_at = self._clock() + RETRY_S
-            self._close_file()
+
+    def _next_folder(self) -> bool:
+        """Go on in the next folder, from the start of the call. False when there is none."""
+        if not self._others:
+            return False
+        log.warning("the folder for call transcripts cannot be used; trying the default one")
+        self.moved = True
+        if self._path is not None:
+            self._left.append(self._path)
+        self._where, self._path = self._others.pop(0), None
+        self._unsaved = self._everything()
+        return True
+
+    def _everything(self) -> list[bytes]:
+        return [_encode(r) for r in [self._head, *self._records, self._end] if r]
 
     def _open_file(self) -> None:
         self._where.mkdir(parents=True, exist_ok=True)
         if self._path is not None:
             if not self._path.exists():  # the folder was removed: write everything again
-                self._unsaved = [_encode(r) for r in [self._head, *self._records]]
+                self._unsaved = self._everything()
             self._file = open(self._path, "ab", buffering=0)
             self._file.write(b"\n")  # ends a record that was only half written
             return
@@ -222,7 +264,7 @@ def recover(where: Path) -> list[Path]:
         try:
             os.rename(journal, claimed)  # Windows refuses while another process is still writing it
             text = _recovered_text(claimed.read_text(encoding="utf-8", errors="replace"))
-            if text:
+            if text and not _is_there(where / f"{stem}.txt", text):
                 out.append(_write_checked(where, stem, text))
         except OSError as e:
             log.info("left a call journal alone (%s)", type(e).__name__)
@@ -231,11 +273,17 @@ def recover(where: Path) -> list[Path]:
     return out
 
 
+def _is_there(path: Path, text: str) -> bool:
+    """The transcript was written, and only its journal was left when the app closed."""
+    return path.exists() and path.read_text(encoding="utf-8", errors="replace") == text
+
+
 def _recovered_text(journal: str) -> str:
     meta: Record = {}
     kept: dict[str, Record] = {}  # by id: a record can be in the journal twice after a failed write
     live: dict[str, Record] = {}
     end = 0.0
+    finished = None
     for raw in journal.splitlines():
         try:
             r = json.loads(raw)
@@ -247,11 +295,15 @@ def _recovered_text(journal: str) -> str:
                 live[r["id"]] = {**r, "type": "line", "t1": r["t0"]}
             elif kind in ("line", "note"):
                 kept[r.get("id") or raw] = r
+            elif kind == "end":
+                finished = r["t1"]
             if kind in ("line", "drop"):
                 live.pop(r["id"], None)
             end = max(end, r.get("t1", r.get("t0", 0.0)))
         except (ValueError, KeyError, TypeError):
             continue  # a record cut short by the crash
+    if meta and finished is not None:
+        return render([*kept.values()], meta, meta["started"], finished)
     records = [*kept.values(), *live.values()]
     if not meta or not any(r["type"] == "line" for r in records):
         return ""

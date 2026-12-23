@@ -12,3 +12,9 @@ def nvidia(monkeypatch):
 
     present(True)
     return present
+
+
+@pytest.fixture(autouse=True)
+def _own_appdata(monkeypatch, tmp_path_factory):
+    """Files that go to the default folders stay out of the real ones."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path_factory.mktemp("appdata")))

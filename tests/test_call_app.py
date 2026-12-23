@@ -24,6 +24,7 @@ class Calls:
 
     active = busy = False
     last_transcript = None
+    unsaved = ""
 
     def __init__(self, log): self.log = log
     def start(self): self.active = self.busy = True; self.log.append("call start")  # noqa: E702
@@ -33,6 +34,7 @@ class Calls:
     def show_captions(self): self.log.append("captions")
     def open_last(self): self.log.append("open last")
     def open_folder(self): self.log.append("open folder")
+    def copy_unsaved(self): self.log.append("copy")
 
 
 @pytest.fixture
@@ -73,6 +75,13 @@ def test_menu_and_dot_start_and_stop_a_call(ready):
     ready.call_spec()[1][1]()
     labels(ready)["Open transcripts folder"]()
     assert ready.log[2:] == ["call start", "captions", "call stop", "open last", "open folder"]
+
+
+def test_the_menu_offers_a_copy_only_of_an_unsaved_transcript(ready):
+    assert "Copy unsaved call transcript" not in labels(ready)
+    ready.calls.unsaved = "text"
+    labels(ready)["Copy unsaved call transcript"]()
+    assert ready.log[-1] == "copy"
 
 
 def test_the_engine_stays_loaded_during_a_call(ready):

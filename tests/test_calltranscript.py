@@ -25,7 +25,7 @@ def clock():
 
 
 def begin(tmp_path, clock, **kw):
-    return ct.Transcript(tmp_path, "Me", "Caller", START, clock=clock, **kw)
+    return ct.Transcript([tmp_path], "Me", "Caller", START, clock=clock, **kw)
 
 
 def journals(where):
@@ -50,7 +50,7 @@ def test_the_transcript_is_in_order_with_joined_lines_and_notes(tmp_path, clock)
         "[14:11:32] Me: Bye.\n"
     )
     assert journals(tmp_path) == []
-    assert ct.latest(tmp_path) == out
+    assert ct.latest([tmp_path]) == out
 
 
 def test_two_calls_in_one_minute_get_different_names(tmp_path, clock):
@@ -157,7 +157,7 @@ def test_a_folder_deleted_during_the_call_is_written_again(tmp_path, clock, monk
 def test_a_missing_folder_is_created_when_it_can_be(tmp_path, clock):
     blocked = tmp_path / "calls"
     blocked.write_text("a file where the folder should be")
-    t = ct.Transcript(blocked, "Me", "Caller", START, clock=clock)
+    t = ct.Transcript([blocked], "Me", "Caller", START, clock=clock)
     t.line("me", "m-1", 0, 1, "Hi.")
     assert t.problem == "folder unavailable"
     with pytest.raises(OSError):
@@ -166,7 +166,50 @@ def test_a_missing_folder_is_created_when_it_can_be(tmp_path, clock):
     assert t.finish(5).parent == blocked
 
 
-def test_the_folder_comes_from_the_config(monkeypatch, tmp_path):
+def test_the_next_folder_is_used_when_the_first_cannot_be(tmp_path, clock):
+    blocked, default = tmp_path / "calls", tmp_path / "default"
+    blocked.write_text("a file where the folder should be")
+    t = ct.Transcript([blocked, default], "Me", "Caller", START, clock=clock)
+    t.line("me", "m-1", 0, 1, "Hi.")
+    assert t.problem == "" and t.moved and len(journals(default)) == 1
+    out = t.finish(5)
+    assert out.parent == default and "Me: Hi." in out.read_text(encoding="utf-8") and journals(default) == []
+
+
+def test_a_folder_that_fails_during_the_call_moves_everything_to_the_next(tmp_path, clock, monkeypatch):
+    first, default = tmp_path / "calls", tmp_path / "default"
+    t = ct.Transcript([first, default], "Me", "Caller", START, clock=clock)
+    t.line("me", "m-1", 0, 1, "One.")
+    real = ct.Transcript._open_file
+    monkeypatch.setattr(ct.Transcript, "_open_file", lambda self: real(self) if self._where == default else 1 / 0)
+    real_sync, bad = os.fsync, [t._file.fileno()]
+
+    def sync(fd):
+        if fd in bad:
+            bad.clear()
+            raise OSError(errno.EIO, "the network drive is gone")
+        real_sync(fd)
+
+    monkeypatch.setattr(ct.os, "fsync", sync)
+    t.line("me", "m-2", 10, 11, "Two.")
+    assert t.problem == ""
+    text = t.finish(12).read_text(encoding="utf-8")
+    assert "One." in text and "Two." in text and [p.parent for p in tmp_path.rglob("*.*")] == [default]
+
+
+def test_a_transcript_that_was_written_is_not_recovered_again(tmp_path, clock, monkeypatch):
+    t = begin(tmp_path, clock)
+    t.line("me", "m-1", 0.123, 1.456, "Hi.")
+    t.note(1, "a note")
+    monkeypatch.setattr(ct, "_delete", lambda path: None)  # as if the process had ended here
+    out = t.finish(5.4321)
+    monkeypatch.undo()
+    assert len(journals(tmp_path)) == 1
+    assert ct.recover(tmp_path) == [] and list(tmp_path.iterdir()) == [out]
+
+
+def test_the_folders_come_from_the_config(monkeypatch, tmp_path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    assert ct.folder({}) == tmp_path / "LocalFlow" / "calls"
-    assert ct.folder({"call": {"folder": str(tmp_path / "x")}}) == tmp_path / "x"
+    default = tmp_path / "LocalFlow" / "calls"
+    assert ct.folders({}) == [default]
+    assert ct.folders({"call": {"folder": str(tmp_path / "x")}}) == [tmp_path / "x", default]

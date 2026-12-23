@@ -36,10 +36,10 @@ MONITOR_DEFAULTTONULL = 0
 
 class CaptionWindow:
     def __init__(self, cfg: dict[str, Any], *, on_stop: Callable[[], None], on_open: Callable[[], None],
-                 on_moved: Callable[[int, int, int, int], None]):
+                 on_copy: Callable[[], None], on_moved: Callable[[int, int, int, int], None]):
         self.cfg = cfg  # the `call` section
         self.visible = False
-        self._on_stop, self._on_open, self._on_moved = on_stop, on_open, on_moved
+        self._on_stop, self._on_open, self._on_copy, self._on_moved = on_stop, on_open, on_copy, on_moved
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self._root: Any = None
@@ -71,6 +71,9 @@ class CaptionWindow:
 
     def finishing(self) -> None:
         self._post(self._finishing)
+
+    def unsaved(self) -> None:
+        self._post(self._unsaved)
 
     def saved(self, has_file: bool, message: str) -> None:
         self._post(self._saved, has_file, message)
@@ -125,6 +128,7 @@ class CaptionWindow:
         hide.pack(side="right", padx=(4, 0), before=self._dot)
         self._stop = flat_button(tk, head, "Stop", self._on_stop)
         self._open = flat_button(tk, head, "Open transcript", self._on_open)
+        self._copy = flat_button(tk, head, "Copy transcript", self._on_copy)
         self._note = tk.Label(head, text="", bg=BG, fg=STATES["error"][0], font=(FONT, 9), anchor="w")
         self._note.pack(side="left", fill="x", expand=True)
 
@@ -177,6 +181,7 @@ class CaptionWindow:
         self._text.configure(state="disabled")
         self._follow = True
         self._open.pack_forget()
+        self._copy.pack_forget()
         self._stop.pack(side="right", before=self._dot)  # before: the last to go when space is short
         self._title.configure(text="Recording 0:00")
         self._dot.configure(fg=STATES["listening"][0])
@@ -197,7 +202,13 @@ class CaptionWindow:
         for label in self._sides.values():
             label.configure(fg=GREY)
 
+    def _unsaved(self) -> None:
+        self._title.configure(text="Not saved")
+        self._note.configure(text="Copy it before closing LocalFlow")
+        self._copy.pack(side="right", before=self._dot)
+
     def _saved(self, has_file: bool, message: str) -> None:
+        self._copy.pack_forget()
         self._title.configure(text=message)
         self._note.configure(text="")
         if has_file:
