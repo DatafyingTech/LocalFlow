@@ -103,12 +103,17 @@ class DotMotionTest {
 
     @Test
     fun `releasing where the pill was opened sends, on either edge of the screen`() {
-        val density = 3.75f
-        assertEquals(Region.CONFIRM, DotView.regionAt(0f, density))
-        assertEquals(Region.CONFIRM, DotView.regionAt(-20 * density, density))
-        assertEquals(Region.CONFIRM, DotView.regionAt(20 * density, density))
-        assertEquals(Region.DOT, DotView.regionAt(76 * density, density))
-        assertEquals(Region.CANCEL, DotView.regionAt(152 * density, density))
-        assertEquals(Region.CANCEL, DotView.regionAt(130 * density, density))
+        fun at(dp: Int) = DotView.regionAt(dp * 3.75f, 3.75f, tickAtHome = true)
+        for (dp in listOf(-20, 0, 20)) assertEquals(Region.CONFIRM, at(dp))
+        assertEquals(Region.DOT, at(76))
+        for (dp in listOf(130, 152)) assertEquals(Region.CANCEL, at(dp))
+    }
+
+    @Test
+    fun `the X and the tick can change places`() {
+        fun at(dp: Int) = DotView.regionAt(dp * 3.75f, 3.75f, tickAtHome = false)
+        assertEquals(Region.CANCEL, at(0))
+        assertEquals(Region.DOT, at(76))
+        assertEquals(Region.CONFIRM, at(152))
     }
 }

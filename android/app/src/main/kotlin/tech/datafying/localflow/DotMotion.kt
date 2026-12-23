@@ -18,6 +18,9 @@ class DotMotion(var speed: Float = 1f) {
         private set
     private var since = 0L
 
+    /** The open pill has its tick where the dot was and the X at the far end; false: the other way round. */
+    var tickAtHome = true
+
     // The mark that is melting away, as it looked when the state changed.
     private val fromStrokes = FloatArray(DotArt.STROKES * DotArt.FIELDS)
     private var fromColour = 0
