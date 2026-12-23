@@ -27,8 +27,8 @@ android {
         applicationId = "tech.datafying.localflow"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.1.5"
+        versionCode = 7
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -45,7 +45,9 @@ android {
     buildTypes {
         debug {
             // Local development build, signed with the machine's auto-generated debug key.
-            // It is NOT what the GitHub release ships (see the release build type).
+            // It is NOT what the GitHub release ships (see the release build type). It has its own
+            // id and name (src/debug/res), so it installs beside the released app.
+            applicationIdSuffix = ".test"
             isMinifyEnabled = false
         }
         release {
@@ -77,6 +79,18 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "2g"
+                // Pictures of the dot and the screens are only written when asked for:
+                // LOCALFLOW_PICTURES=some/folder ./gradlew testDebugUnitTest
+                it.inputs.property("pictures", System.getenv("LOCALFLOW_PICTURES") ?: "")
+            }
+        }
+    }
+
     lint {
         // Lint runs in CI for the report; warnings must not turn the build red.
         abortOnError = false
@@ -89,4 +103,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
+    // Tests only: draws the real views off screen, and answers the network client.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

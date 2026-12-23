@@ -10,11 +10,14 @@ import org.json.JSONObject
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 /**
  * The phone side of docs/API.md. Blocking calls; run them off the main thread.
@@ -29,6 +32,9 @@ class ApiClient(private val settings: Settings) {
      */
     enum class Kind { UNAUTHORIZED, UNAVAILABLE, TIMEOUT, NO_DNS, REFUSED, UNREACHABLE, NETWORK, SERVER, BAD_URL }
 
+    /** What the PC answered when it was told that audio is coming. */
+    enum class PcState { READY, LOADING, PAUSED }
+
     class ApiException(
         val kind: Kind,
         message: String,
@@ -36,8 +42,8 @@ class ApiClient(private val settings: Settings) {
         /** Exception class that actually failed, for the Diagnose button. Never shown in a toast. */
         val causeName: String = "",
     ) : Exception(message) {
-        /** Timeouts keep the audio so a tap can resend it. */
-        val retryable: Boolean get() = kind == Kind.TIMEOUT
+        /** True when the same audio may well succeed later: it is kept, so a tap can send it again. */
+        val retryable: Boolean get() = kind != Kind.SERVER && kind != Kind.BAD_URL
     }
 
     data class Health(
@@ -48,6 +54,8 @@ class ApiClient(private val settings: Settings) {
         val llm: String,
         val llmOk: Boolean,
         val ready: Boolean,
+        /** Why the PC will not become ready by itself; "" normally (since 0.3.1). */
+        val error: String = "",
     )
 
     data class Dictation(
@@ -119,6 +127,25 @@ class ApiClient(private val settings: Settings) {
             Kind.SERVER -> "The PC answered with an error"
         }
 
+        const val MSG_PAUSED = "LocalFlow is paused on the PC. Resume it from the tray"
+
+        /** A 503 means one of several things, and the PC says which one in [error]. */
+        fun messageForUnavailable(error: String): String = when {
+            error.startsWith("busy", ignoreCase = true) -> messageFor(Kind.TIMEOUT)
+            pcState(503, error) == PcState.PAUSED -> MSG_PAUSED
+            error.isBlank() || pcState(503, error) == PcState.LOADING -> messageFor(Kind.UNAVAILABLE)
+            else -> error                              // "restarting", or why the speech engine did not load
+        }
+
+        /** The PC's state from its answer to /v1/warm; null when the answer says nothing about it. */
+        fun pcState(code: Int, error: String): PcState? = when {
+            code == 200 -> PcState.READY
+            code != 503 -> null
+            error.contains("paused", ignoreCase = true) -> PcState.PAUSED
+            error.contains("not ready", ignoreCase = true) || error.contains("not loaded", ignoreCase = true) -> PcState.LOADING
+            else -> null
+        }
+
         /** Blank means "never set up"; malformed means the user typed something that is not a URL. */
         fun classifyUrl(raw: String): UrlProblem = when {
             raw.isBlank() -> UrlProblem.BLANK
@@ -136,11 +163,39 @@ class ApiClient(private val settings: Settings) {
 
     enum class UrlProblem { NONE, BLANK, MALFORMED }
 
+    /** Sends the last small packet of a request at once instead of waiting for an acknowledgement first. */
+    private object PromptSockets : SocketFactory() {
+        private val plain = getDefault()
+        private fun Socket.prompt() = apply { tcpNoDelay = true }
+        override fun createSocket(): Socket = plain.createSocket().prompt()
+        override fun createSocket(host: String, port: Int): Socket = plain.createSocket(host, port).prompt()
+        override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int): Socket =
+            plain.createSocket(host, port, local, localPort).prompt()
+        override fun createSocket(host: InetAddress, port: Int): Socket = plain.createSocket(host, port).prompt()
+        override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket =
+            plain.createSocket(host, port, local, localPort).prompt()
+    }
+
+    /**
+     * A kept connection that has gone stale, or one of the PC's two addresses not answering, is no reason
+     * to fail: the request is sent once more. All three clients share their connections, so the call that
+     * says "audio is coming" has already opened the one that the audio uses.
+     */
     private val client = OkHttpClient.Builder()
+        .socketFactory(PromptSockets)
         .connectTimeout(CONNECT_S, TimeUnit.SECONDS)
         .readTimeout(READ_PTT_S, TimeUnit.SECONDS)
         .writeTimeout(READ_PTT_S, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
+        .retryOnConnectionFailure(true)
+        .build()
+    private val patient = client.newBuilder()
+        .readTimeout(READ_HANDSFREE_S, TimeUnit.SECONDS)
+        .writeTimeout(READ_HANDSFREE_S, TimeUnit.SECONDS)
+        .build()
+    private val brief = client.newBuilder()
+        .connectTimeout(WARM_CONNECT_S, TimeUnit.SECONDS)
+        .readTimeout(WARM_READ_S, TimeUnit.SECONDS)
+        .writeTimeout(WARM_READ_S, TimeUnit.SECONDS)
         .build()
 
     private fun baseUrl(): HttpUrl {
@@ -168,31 +223,36 @@ class ApiClient(private val settings: Settings) {
             llm = j.optString("llm", ""),
             llmOk = j.optBoolean("llm_ok", false),
             ready = j.optBoolean("ready", false),
+            error = j.optString("error", ""),
         )
     }
 
     /**
-     * POST /v1/dictate. [wav] is a complete WAV file; [mode] is [MODE_PTT] or [MODE_HANDSFREE].
+     * POST /v1/dictate. The first [size] bytes of [wav] are a complete WAV file; [mode] is [MODE_PTT]
+     * or [MODE_HANDSFREE].
      * [lastInsert] is how the previous result was delivered (`last_insert` in docs/API.md);
-     * null on the first dictation, when it is left out.
+     * null on the first dictation, when it is left out. [multiline]: whether the focused field takes
+     * line breaks; left out when null (unknown). PCs that do not know a parameter ignore it.
      */
-    fun dictate(wav: ByteArray, mode: String, app: String?, lastInsert: String? = null): Dictation {
+    fun dictate(
+        wav: ByteArray, mode: String, app: String?, lastInsert: String? = null, size: Int = wav.size,
+        multiline: Boolean? = null,
+    ): Dictation {
         val urlBuilder = baseUrl().newBuilder().addPathSegments("v1/dictate").addQueryParameter("mode", mode)
         if (!app.isNullOrBlank()) urlBuilder.addQueryParameter("app", app.take(80))
         if (!lastInsert.isNullOrBlank()) urlBuilder.addQueryParameter("last_insert", lastInsert)
+        if (multiline != null) urlBuilder.addQueryParameter("multiline", if (multiline) "1" else "0")
         val req = Request.Builder()
             .url(urlBuilder.build())
             .header("Authorization", "Bearer ${settings.token}")
             .header("User-Agent", userAgent())
-            .post(wav.toRequestBody(WAV))
+            .post(wav.toRequestBody(WAV, 0, size))
             .build()
-        val readS = if (mode == MODE_HANDSFREE) READ_HANDSFREE_S else READ_PTT_S
-        val c = client.newBuilder().readTimeout(readS, TimeUnit.SECONDS).writeTimeout(readS, TimeUnit.SECONDS).build()
-        val body = execute(c, req) { code, body ->
+        val body = execute(if (mode == MODE_HANDSFREE) patient else client, req) { code, body ->
             when (code) {
                 200 -> body
                 401 -> throw ApiException(Kind.UNAUTHORIZED, messageFor(Kind.UNAUTHORIZED), code)
-                503 -> throw ApiException(Kind.UNAVAILABLE, messageFor(Kind.UNAVAILABLE), code)
+                503 -> throw ApiException(Kind.UNAVAILABLE, messageForUnavailable(serverError(body)), code)
                 413 -> throw ApiException(Kind.SERVER, "Recording too long for the PC", code)
                 else -> throw ApiException(Kind.SERVER, errorMessage(body, code), code)
             }
@@ -214,10 +274,10 @@ class ApiClient(private val settings: Settings) {
     /**
      * POST /v1/warm: ask the PC to start reloading its cleanup model now, so the reload hides
      * behind the user speaking instead of delaying the first result after an idle spell.
-     * Fire-and-forget: short timeouts, and every failure (including a missing endpoint on an
-     * older PC build) is swallowed. Never throws, never changes any state.
+     * Short timeouts, and every failure (including a missing endpoint on an older PC build) is
+     * swallowed. Returns what the PC said about itself, or null when it said nothing.
      */
-    fun warm() {
+    fun warm(): PcState? =
         try {
             val url = baseUrl().newBuilder().addPathSegments("v1/warm").build()
             val req = Request.Builder()
@@ -226,16 +286,10 @@ class ApiClient(private val settings: Settings) {
                 .header("User-Agent", userAgent())
                 .post(ByteArray(0).toRequestBody(null))
                 .build()
-            val c = client.newBuilder()
-                .connectTimeout(WARM_CONNECT_S, TimeUnit.SECONDS)
-                .readTimeout(WARM_READ_S, TimeUnit.SECONDS)
-                .writeTimeout(WARM_READ_S, TimeUnit.SECONDS)
-                .build()
-            c.newCall(req).execute().close()
+            brief.newCall(req).execute().use { pcState(it.code, serverError(it.body?.string() ?: "")) }
         } catch (ignored: Exception) {
-            // Best effort only; the dictation call reports real problems.
+            null                                       // best effort only; the dictation reports real problems
         }
-    }
 
     private fun <T> execute(c: OkHttpClient, req: Request, handle: (Int, String) -> T): T {
         try {
@@ -264,7 +318,10 @@ class ApiClient(private val settings: Settings) {
     }
 
     private fun errorMessage(body: String, code: Int): String {
-        val fromServer = try { JSONObject(body).optString("error", "") } catch (ignored: Exception) { "" }
+        val fromServer = serverError(body)
         return if (fromServer.isNotBlank()) fromServer else "PC error $code"
     }
+
+    private fun serverError(body: String): String =
+        try { JSONObject(body).optString("error", "") } catch (ignored: Exception) { "" }
 }

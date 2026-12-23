@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- as in values/, and TalkBack can jump from heading to heading -->
+    <style name="Line.Heading">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:accessibilityHeading">true</item>
+    </style>
+</resources>

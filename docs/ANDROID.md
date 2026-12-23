@@ -3,11 +3,13 @@
 A floating dot that dictates into any app on your phone, using the LocalFlow PC on your
 Tailscale network to do the transcription. Nothing leaves your own devices.
 
-> **Status.** Version 0.1.5. The app builds (`assembleRelease`, unit tests and lint pass locally
-> and in CI) and earlier versions have been run on a Samsung Galaxy S23. 0.1.5 changes how text
-> is typed (see [How the text gets into the app](#how-the-text-gets-into-the-app)) and has not
-> yet been tried on a phone; **after updating to it, switch the accessibility service on again**
-> (see [Updating](#updating)). If something misbehaves, see [What to report](#what-to-report).
+> **Status.** Version 0.2.0: the look of the new dot on the PC, a new setup screen, and recordings
+> that are kept when they do not get through. The tests draw the dot and the screens and play the
+> gestures without a phone. Updating from 0.1.5 needs no new permission; coming from 0.1.4 or older,
+> **switch the accessibility service on again** (see [Updating](#updating)). If something
+> misbehaves, see [What to report](#what-to-report).
+
+![The dot in all its states, and the pill while recording](images/android-dot.png)
 
 ## What you need
 
@@ -45,12 +47,12 @@ over them ("package conflicts with an existing package"). Uninstalling wipes the
 so after installing 0.1.2 paste the setup line again and re-grant the permissions. That is a
 one-time chore; later updates install in place.
 
-### After updating to 0.1.5: switch the accessibility service on again
+### Coming from 0.1.4 or older: switch the accessibility service on again
 
 From 0.1.5 LocalFlow asks Android for one more accessibility capability: to type through the
 same channel as the keyboard (see [How the text gets into the app](#how-the-text-gets-into-the-app)).
 **Whenever an accessibility service's capabilities change, Android switches the service off and
-asks you to allow it again.** So after installing 0.1.5 over an older version:
+asks you to allow it again.** So after updating from 0.1.4 or older:
 
 - **Samsung One UI:** Settings → Accessibility → Installed apps → LocalFlow → switch on → Allow.
 - **Stock Android / Pixel:** Settings → Accessibility → (Downloaded apps) → LocalFlow → on → Allow.
@@ -76,6 +78,8 @@ there. A different digest means the file is not one of ours.
 
 ## Connect it to your PC
 
+![The setup screen in light and dark](images/android-setup.png)
+
 1. On the PC, right-click the LocalFlow tray icon → **Phone setup** → **Copy setup line**.
    That copies `http://your-pc.your-tailnet.ts.net|<token>` to the PC clipboard.
 2. Get that line onto the phone. Easiest: paste it into a note or a chat with yourself, then
@@ -84,7 +88,9 @@ there. A different digest means the file is not one of ours.
 3. In the app tap **Paste setup line**. The Server URL and Token fields fill in, a toast
    confirms which PC was picked up (`Setup line pasted: PC is your-pc.your-tailnet.ts.net`;
    the token is never shown) and a connection test runs. You should see something like
-   `Connected: LocalFlow 0.1.1 · parakeet on GPU · gemma3:4b · ready`.
+   `Connected: LocalFlow 0.5.1 · parakeet on GPU · gemma3:4b · ready`. Later the app checks the
+   connection by itself whenever you open it, and folds the address away while it works: tap
+   **Show** on the *PC connection* card to see it again.
    - Or type them by hand: the URL is the PC's MagicDNS name shown in the tray, not the
      `100.x.y.z` address (see API.md for why).
 
@@ -93,14 +99,14 @@ tailnet name is not baked in), so until you paste the setup line:
 
 - The setup screen shows a hint under the empty Server URL field: *On the PC: right-click the
   dot → Phone setup → Copy setup line, then press Paste setup line here.*
-- Holding or tapping the dot does **not** record. The dot shows a red ring, a toast says
+- Holding or tapping the dot does **not** record. The dot shows a red exclamation mark, a toast says
   *LocalFlow is not connected to your PC yet. Opening setup…*, and the app opens with the
   PC-connection card scrolled into view and highlighted. The same happens when the token is blank.
 - **Test connection** says *No PC address set. Paste the setup line from your PC.* A typed
   address that is not a URL gets *That address does not look right. Expected
   http://pc-name.tailnet.ts.net* instead.
 
-**Diagnose.** Next to the two buttons is **Diagnose**. It runs the same health call as *Test
+**Diagnose.** Below *Paste setup line*, next to *Test connection*, is **Diagnose**. It runs the same health call as *Test
 connection* but reports which of the three network failures happened and the raw exception class
 behind it, for example:
 
@@ -110,12 +116,13 @@ Connection refused -> The PC is on the network but LocalFlow is not running on i
 kind=REFUSED  exception=ConnectException
 ```
 
-That first line is the fix; the second is what to paste into a bug report.
+That first line is the fix; the second is what to paste into a bug report. Hold the text to copy it.
 
 ## The four (five) permissions
 
 Each row on the setup screen has an **Open** button that jumps to the right system page. Flip
-the switch there, then come back; the row turns into a tick.
+the switch there, then come back; the row turns into a tick. Once all five are allowed the list
+folds away.
 
 **Do them in this order: Microphone first, then Display over other apps, then the
 Accessibility service, and only then flip Show the dot.** The order matters on Android 14 and
@@ -147,41 +154,48 @@ without restarting the dot.
 
 ## Using the dot
 
-The dot works exactly like the desktop Flow Dot and shows the same colours.
+The dot works like the one on the PC and shows the same marks.
 
 **When it appears.** Like Wispr Flow, the dot only shows itself when you can type: it appears
 as soon as a text field is focused or the keyboard comes up, and hides again about a third of a
 second after you leave (so it does not blink when you hop between fields). It never disappears
-while you are recording, while the PC is thinking, or during the green "inserted" flash. The
+while you are recording, while the PC is thinking, or while the green tick shows. The
 accessibility service is what tells the app that a field is active, so **with that service off
 the dot stays visible on every screen**. To have it always visible anyway, switch off *Show the
 dot only when a text field is active* in the app; the change applies immediately.
 
 | Do this | What happens |
 |---|---|
-| **Hold** the dot, talk, **release** | Push-to-talk. The dot becomes a pill `✕ ▁▃▅▃▁ ✓` with a live waveform. On release it turns blue, the PC cleans your phrase, and the text appears at your cursor. Slide your finger onto **✕** before releasing to throw the recording away. |
-| **Tap** the dot | Hands-free. Orange with a ring; talk as long as you like (up to 20 minutes). Tap the dot or **✓** when done, **✕** to discard. Cleaned as one speech, like the desktop double-tap mode. |
-| **Drag** | Move it. It snaps to the nearest edge and remembers where. |
+| **Hold** the dot, talk, **release** | Push-to-talk. The dot stretches into a pill with an ✕, the live waveform and a ✓. The ✓ is under your finger, whichever edge the dot is on (on the left edge the ✓ is therefore on the left), so just let go: the pill closes, three blue dots show that the PC is at work, and the text appears at your cursor. Slide your finger onto the **✕** before releasing to throw the recording away; the ✕ lights up red and the rest goes dark. |
+| **Tap** the dot | Hands-free. The waveform is dark on orange; talk as long as you like (up to 20 minutes). The **✕** is always on the left and the **✓** on the right. Tap the ✓ or the waveform when done, the ✕ to discard. Taps in the first 0.6 seconds are ignored, so a double tap cannot end the recording it has just started. Cleaned as one speech, like the desktop double-tap mode. |
+| **Drag** | Move it. It glides to the nearest edge and remembers where, also when you turn the phone and back. |
 | Say "**press enter**" at the end | The PC strips the words and, if the switch in the app is on (default on), the phone presses Enter for you (sends the message, submits the search). |
 
 | Dot | Meaning |
 |---|---|
-| Grey | Ready |
-| Red, swelling with your voice | Recording (push-to-talk) |
-| Orange with a ring, pulsing | Hands-free is on |
-| Blue, pulsing | The PC is transcribing and cleaning |
-| Green flash | Text inserted |
-| Red ring + a toast saying why | Something went wrong. It clears after a couple of seconds — **tap the ring to see the message again** |
-| Red ring that **stays** | …unless the PC timed out. Your audio is kept: **tap** the dot to send it again, or hold to start over. |
+| Small white light | Ready |
+| Red voice bars | Recording (push-to-talk). The bars follow your voice, a quiet one too |
+| Orange with dark voice bars | Hands-free is on, until you tap |
+| Three blue dots | The PC is transcribing and cleaning |
+| Green tick | Text inserted |
+| Red exclamation mark, and a toast saying why | Something went wrong. It clears after a couple of seconds; **tap it to see the message again** |
+| Red exclamation mark that **stays** | Your recording did not get through (the PC was busy, asleep, paused, restarting or out of reach, or the token was wrong). It is kept: **tap** the dot to send it again, or hold to start over. To drop it, start a new recording and slide onto the ✕. |
+| Turning blue arc | The PC is still loading its models. You can already record; if the PC is not ready when you finish, the recording is kept |
+| Grey moon | LocalFlow is paused on the PC (*Pause (free GPU)*). Resume it from the tray |
 
-Every state change gives a small haptic tick (switch it off in the app). Sounds are off by
+The arc and the moon appear when the PC says so, which it does when you tap into a text field. A dot
+that nobody uses is not redrawn. When Android's animations are switched off (Settings → Accessibility →
+*Remove animations*), marks change at once and only the waveform moves, with your voice.
+
+Every state change gives a short vibration (switch it off in the app). Sounds are off by
 default.
 
 **First dictation after a pause.** The PC unloads its cleanup model after about 10 idle minutes
 to free the GPU, so the first dictation after a pause can take a few extra seconds while it
 reloads. The app now pre-warms the PC when you tap into a text field and again the moment you
-start recording, so you will rarely notice. If it still happens and the ring turns red, hold to
-talk again while the ring is red and it retries.
+start recording, so you will rarely notice. While you record it repeats that every 30 seconds, so a
+long speech does not end at a PC that has gone to sleep over it. If the PC still answers too late, the
+red mark stays and a tap sends the same recording again.
 
 Between two hands-free results the phone inserts a single space unless the text already ends in
 a space or a newline. After push-to-talk it never adds trailing whitespace, so you can keep typing.
@@ -212,12 +226,29 @@ On Android 8 to 12 the order is 2 → 3 → 4, as before. The phone also tells t
 previous result was delivered (`last_insert` in [API.md](API.md)), so the PC log shows when
 typing failed.
 
+### Line breaks
+
+The PC may lay out lists and letters with line breaks. With each dictation the phone says whether the
+focused field can take them, as a query parameter of `POST /v1/dictate`:
+
+| Name | Values | Default | Meaning |
+|---|---|---|---|
+| `multiline` | `1`, `0` | absent | `1`: the focused field takes line breaks. `0`: it has a single line. Left out when the phone cannot tell. PCs that do not know the parameter ignore it. |
+
+Not every app marks its fields properly, so the phone weighs several signs. `1`: the field has the
+multi-line flag, its Enter key has no action (`IME_ACTION_NONE` or `IME_FLAG_NO_ENTER_ACTION`), or the
+accessibility information says so. `0`: none of these, and its Enter key goes, searches, sends or moves
+on, or it is for an address, a password, a number or a date. If text with line breaks arrives for a
+single-line field all the same (from an older PC, say), each break becomes a space. A line break never
+sends a message: a result that is nothing but a line break is not typed through the keyboard's channel,
+because browsers and React Native apps would take it for the Enter key. Only "press enter" does that.
+
 ### Recent insertions
 
 The setup screen has a **Typing into apps** card with a **Recent insertions** list: the last 15
-results, newest first, each with the time, the app it went to, how it was delivered, and when a
+results, newest first, each with the app it went to, the time, how it was delivered, and when a
 better method failed, the short reason (for example
-`commit: focused view is not a text editor`). A ✓ means it was typed or pasted for you; ✗ means
+`commit: focused view is not a text editor`). Hold an entry to copy it. A ✓ means it was typed or pasted for you; ✗ means
 it only reached the clipboard. A `commit` that the app never acknowledged with a cursor move is
 marked *unconfirmed*. **Clear** empties the list.
 
@@ -231,16 +262,17 @@ top line of Recent insertions.
 |---|---|---|
 | The switch is on but there is no dot | *Display over other apps* is off | Grant it (row 2), then toggle the switch again |
 | The dot never appears (or only on some screens) | *Show the dot only when a text field is active* is on and no text field is focused; or the accessibility service is off, in which case the app cannot tell and keeps the dot visible everywhere | Tap into a text field or open the keyboard and the dot appears. To see it all the time, switch that setting off. If it is on but the dot still shows everywhere, turn on the accessibility service (row 3). |
-| Holding the dot shows a red ring and opens the app | No PC address or token is set yet | Paste the setup line (see *Connect it to your PC*); the highlighted card is where it goes |
+| Holding the dot shows a red exclamation mark and opens the app | No PC address or token is set yet | Paste the setup line (see *Connect it to your PC*); the highlighted card is where it goes |
 | The switch flips itself back off | The microphone permission was denied (Android 14+ will not start the dot's service without it) | Grant Microphone (row 1; after two denials only the system page can, tap *Open*), then flip the switch again |
 | Toast "Android refused microphone access for the dot" | Android 14+ blocked the upgrade to a microphone service while the app was in the background | Open the app once so it is in the foreground, then hold the dot again; check Battery is *Unrestricted* (row 5) |
-| Text ends up on the clipboard, toast says "Copied, paste it where you want" | The accessibility service is off (Android switches it off when you update to 0.1.5, and Samsung sometimes after updates or restarts), or this app's text field refuses every method | Turn on the service (row 3, or tap the *LocalFlow cannot type for you* notification). If it is on, check Recent insertions: the reason column says which methods that app refused. Please report the app and that line. |
+| Text ends up on the clipboard, toast says "Copied, paste it where you want" | The accessibility service is off (Android switches it off when you update from 0.1.4 or older, and Samsung sometimes after updates or restarts), or this app's text field refuses every method | Turn on the service (row 3, or tap the *LocalFlow cannot type for you* notification). If it is on, check Recent insertions: the reason column says which methods that app refused. Please report the app and that line. |
 | Toast "Tailscale is off on this phone, or the PC name is wrong" | The PC's name did not resolve at all (`UnknownHostException`) | Open Tailscale on the phone and check it is connected; if it is, re-paste the setup line from the PC (tray → **Phone setup**) in case the PC was renamed |
 | Toast "The PC is on the network but LocalFlow is not running on it" | The PC answered and refused the connection (`ECONNREFUSED`): it is awake and on the tailnet, but nothing is listening on the port | Start LocalFlow on the PC and check its menu shows *Enable phone access* ticked. If this keeps happening after you sign out of Windows, turn on **Start with Windows** in the PC's menu — signing out closes every app |
 | Toast "The PC is offline or asleep" | Nothing answered before the connect timeout, or there is no route | Wake the PC; check Tailscale **on the PC**; check the PC shows as online in your tailnet |
 | Toast "Wrong token" (401) | The token in the app does not match the PC | Copy the setup line again (the PC regenerates the token if you turn phone access off and on) |
-| Toast "PC is warming up / paused" (503) | The PC's models are still loading, or you clicked *Pause (free GPU)* on the PC | Wait a minute, or resume the engine from the PC tray |
-| Red ring stays, toast "PC busy, tap to retry" | The PC took more than 30 s (push-to-talk) or 120 s (hands-free), usually because a game has the GPU | Tap the dot to resend the same audio |
+| Toast "PC is warming up / paused" (503), or a turning arc on the dot | The PC's models are still loading | Wait a minute, then tap the dot to send the recording again |
+| Toast "LocalFlow is paused on the PC", or a moon on the dot | You clicked *Pause (free GPU)* on the PC | Resume it from the PC tray, then tap the dot |
+| The red mark stays, toast "PC busy, tap to retry" | The PC took more than 30 s (push-to-talk) or 120 s (hands-free), or was still at work on another dictation | Tap the dot to resend the same audio |
 | The dot disappears after a while in the background | Battery optimisation killed the service | Row 5: set battery to *Unrestricted*; on Samsung also remove LocalFlow from *Sleeping apps* |
 | The dot is gone after a reboot | Android does not let a microphone service start itself at boot | Open the app once; the dot comes back (the switch remembers) |
 | Nothing is typed in a password field | Android hides password fields from accessibility services on purpose | Type those by hand |
@@ -265,15 +297,24 @@ Open an issue at <https://github.com/DatafyingTech/LocalFlow/issues> with:
 cd android
 ./gradlew assembleDebug          # debug-key APK at app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease        # release APK at app/build/outputs/apk/release/app-release.apk
-./gradlew testDebugUnitTest      # WAV, text-splice, insertion-order, dot-visibility and URL tests, no device needed
+./gradlew testDebugUnitTest      # all tests, no device needed
 ```
+
+The tests also draw the real dot and the real screens off screen (Robolectric, a test dependency
+only) and play the gestures against a pretend PC. To get the pictures as PNG files, name a folder:
+`LOCALFLOW_PICTURES=/some/folder ./gradlew testDebugUnitTest`. The look itself is in `DotArt.kt`
+(shapes, colours and timings, the same as `localflow/dotart.py`), `DotMotion.kt` (which moment to
+draw) and `DotPainter.kt` (drawing it).
+
+`assembleDebug` makes an app of its own, *LocalFlow Test* (`tech.datafying.localflow.test`), which
+installs beside the released one with its own settings and permissions. Switch the dot off in one of
+the two, or there will be two of them.
 
 `assembleRelease` signs with the permanent key only when `ANDROID_KEYSTORE_FILE`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` are set (as
 environment variables or Gradle `-P` properties); otherwise Gradle prints a warning and the
 release APK comes out unsigned, which is fine for local development but will not install. The
-keystore is not in the repository; CI gets it from repository secrets. Your own `assembleDebug`
-build is signed with your machine's debug key and cannot be installed over a release build.
+keystore is not in the repository; CI gets it from repository secrets.
 
 Needs JDK 17 and the Android SDK (platform 35; the build downloads build-tools 34.0.0 itself).
 On Windows use `.\gradlew.bat`, make sure `JAVA_HOME` points at the JDK 17 folder, and check

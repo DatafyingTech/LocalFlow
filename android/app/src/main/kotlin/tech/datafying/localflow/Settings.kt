@@ -55,6 +55,11 @@ class Settings(context: Context) {
         get() = prefs.getInt(KEY_DOT_Y, -1)
         set(v) = prefs.edit().putInt(KEY_DOT_Y, v).apply()
 
+    /** The edge the dot rests on; null until it has been dragged with a version that remembers it. */
+    var dotOnRight: Boolean?
+        get() = if (prefs.contains(KEY_DOT_ON_RIGHT)) prefs.getBoolean(KEY_DOT_ON_RIGHT, true) else null
+        set(v) = prefs.edit().apply { if (v == null) remove(KEY_DOT_ON_RIGHT) else putBoolean(KEY_DOT_ON_RIGHT, v) }.apply()
+
     /** The accessibility service has connected at least once; lets app start spot Samsung switching it off. */
     var accessWasOn: Boolean
         get() = prefs.getBoolean(KEY_ACCESS_WAS_ON, false)
@@ -78,6 +83,7 @@ class Settings(context: Context) {
         private const val KEY_MIC_ASKED = "mic_asked"
         private const val KEY_DOT_X = "dot_x"
         private const val KEY_DOT_Y = "dot_y"
+        private const val KEY_DOT_ON_RIGHT = "dot_on_right"
         private const val KEY_ACCESS_WAS_ON = "access_was_on"
         const val KEY_RECENT_INSERTIONS = "recent_insertions"
 

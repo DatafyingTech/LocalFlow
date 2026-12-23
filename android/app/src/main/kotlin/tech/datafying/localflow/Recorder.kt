@@ -4,119 +4,139 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Process
 import android.util.Log
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
 /**
- * Captures 16 kHz mono 16-bit PCM into memory and reports the RMS level of every 50 ms chunk
- * (so ~20 updates a second for the waveform). Callbacks arrive on the capture thread.
+ * Captures 16 kHz mono 16-bit PCM into a [WavBuffer] and reports the RMS level of every 20 ms.
+ * Everything that can take time (opening and closing the microphone) happens on its own thread, so
+ * neither the dot's animation nor sending waits for it. Callbacks arrive on that thread.
  */
 class Recorder(
     private val maxMillis: Long,
     private val onLevel: (Float) -> Unit,
+    /** [maxMillis] is reached; the recording should be sent. */
     private val onLimit: () -> Unit,
+    /** The microphone could not be opened, or with `true` it stopped working while recording. */
+    private val onFail: (Boolean) -> Unit,
 ) {
     companion object {
         const val SAMPLE_RATE = 16_000
         private const val TAG = "LocalFlow.Recorder"
-        private const val CHUNK_SAMPLES = SAMPLE_RATE / 20   // 50 ms
+        private const val CHUNK_SAMPLES = SAMPLE_RATE / 50   // 20 ms
+        private const val STOP_WAIT_MS = 700L
     }
 
-    private var record: AudioRecord? = null
-    private var thread: Thread? = null
     @Volatile private var running = false
-    private val out = ByteArrayOutputStream()
+    private val out = WavBuffer()
+    private val finished = CountDownLatch(1)
 
-    val isRecording: Boolean get() = running
-
-    /** Milliseconds captured so far. */
-    val elapsedMillis: Long get() = synchronized(out) { out.size() } * 1000L / (SAMPLE_RATE * 2)
-
-    /** Requires RECORD_AUDIO to have been granted; the caller checks. Returns false if the mic is unavailable. */
-    @SuppressLint("MissingPermission")
-    fun start(): Boolean {
-        if (running) return true
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minBuf <= 0) return false
-        val bufSize = maxOf(minBuf, SAMPLE_RATE)   // >= 0.5 s of audio
-        val rec = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize,
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "AudioRecord init failed", e)
-            return false
-        }
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
-            return false
-        }
-        synchronized(out) { out.reset() }
-        record = rec
+    /** Requires RECORD_AUDIO to have been granted; the caller checks. Use each Recorder once. */
+    fun start() {
         running = true
-        try {
-            rec.startRecording()
-        } catch (e: IllegalStateException) {
-            running = false
-            rec.release()
-            record = null
-            return false
-        }
-        thread = Thread({ loop(rec) }, "localflow-rec").also { it.start() }
-        return true
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            val mic = open()
+            try {
+                if (mic == null) {
+                    if (running) onFail(false)
+                } else {
+                    loop(mic)
+                }
+            } finally {
+                finished.countDown()                          // the audio is complete: do not make anyone wait for the rest
+                mic?.let {
+                    try { it.stop() } catch (ignored: IllegalStateException) {}
+                    it.release()
+                }
+            }
+        }, "localflow-rec").start()
     }
 
-    private fun loop(rec: AudioRecord) {
+    @SuppressLint("MissingPermission")
+    private fun open(): AudioRecord? {
+        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuf <= 0) return null
+        var mic: AudioRecord? = null
+        return try {
+            mic = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, SAMPLE_RATE),
+            )
+            check(mic.state == AudioRecord.STATE_INITIALIZED) { "not initialised" }
+            mic.startRecording()
+            check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "did not start" }
+            mic
+        } catch (e: Exception) {
+            Log.w(TAG, "microphone unavailable", e)
+            mic?.release()
+            null
+        }
+    }
+
+    private fun loop(mic: AudioRecord) {
         val chunk = ShortArray(CHUNK_SAMPLES)
-        val bytes = ByteArray(CHUNK_SAMPLES * 2)
+        val bytes = ByteBuffer.allocate(CHUNK_SAMPLES * 2).order(ByteOrder.LITTLE_ENDIAN)
         val maxBytes = maxMillis * SAMPLE_RATE * 2 / 1000
+
+        fun keep(n: Int): Int {
+            bytes.asShortBuffer().put(chunk, 0, n)
+            return synchronized(out) {
+                out.write(bytes.array(), 0, n * 2)
+                out.pcmSize
+            }
+        }
+
         while (running) {
-            val n = rec.read(chunk, 0, chunk.size)
+            val n = mic.read(chunk, 0, chunk.size)
             if (n < 0) {
                 Log.w(TAG, "read error $n")
-                break
+                if (running) onFail(true)
+                return
             }
             if (n == 0) continue
-            var sum = 0.0
-            for (i in 0 until n) {
-                val s = chunk[i].toDouble()
-                sum += s * s
-            }
-            val rms = (sqrt(sum / n) / 32768.0).toFloat()
-            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(chunk, 0, n)
-            val total = synchronized(out) {
-                out.write(bytes, 0, n * 2)
-                out.size()
-            }
-            onLevel(rms)
+            val total = keep(n)
+            onLevel(rms(chunk, n))
             if (total >= maxBytes) {
                 onLimit()
-                break
+                return
             }
         }
+        // The last syllable is still in the buffer when the finger lifts.
+        var left = SAMPLE_RATE / CHUNK_SAMPLES
+        while (left-- > 0) {
+            val n = mic.read(chunk, 0, chunk.size, AudioRecord.READ_NON_BLOCKING)
+            if (n <= 0) break
+            keep(n)
+        }
     }
 
-    /** Stops capture and returns everything recorded as raw PCM. Safe to call twice. */
-    fun stop(): ByteArray {
+    private fun rms(chunk: ShortArray, n: Int): Float {
+        var sum = 0.0
+        for (i in 0 until n) {
+            val s = chunk[i].toDouble()
+            sum += s * s
+        }
+        return (sqrt(sum / n) / 32768.0).toFloat()
+    }
+
+    /** Stops capture and returns everything recorded. */
+    fun stop(): WavBuffer {
         running = false
-        thread?.let { t ->
-            try { t.join(700) } catch (ignored: InterruptedException) {}
+        try {
+            finished.await(STOP_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (ignored: InterruptedException) {
         }
-        thread = null
-        record?.let { r ->
-            try { r.stop() } catch (ignored: IllegalStateException) {}
-            r.release()
-        }
-        record = null
-        return synchronized(out) { out.toByteArray() }
+        return synchronized(out) { out.close(); out }
     }
 
+    /** Stops capture; nobody needs the audio, so nobody waits for it. */
     fun discard() {
-        stop()
-        synchronized(out) { out.reset() }
+        running = false
     }
 }

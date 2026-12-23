@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -40,6 +41,9 @@ class InsertionService : AccessibilityService() {
     /** What [insert] did. [reason] lists why the better methods failed ("" when the first worked). */
     data class Result(val method: Method, val reason: String, val pkg: String?)
 
+    /** Where the user is about to dictate. [multiline] is null when nothing says whether it takes line breaks. */
+    data class Field(val pkg: String?, val multiline: Boolean?)
+
     companion object {
         private const val TAG = "LocalFlow.Insert"
         /** Characters before the cursor to ask for when deciding on the separator space. */
@@ -72,11 +76,11 @@ class InsertionService : AccessibilityService() {
 
         /** True when the user has switched the service on in Settings > Accessibility. */
         fun isEnabled(context: Context): Boolean {
-            val id = "${context.packageName}/${InsertionService::class.java.name}"
+            val me = ComponentName(context, InsertionService::class.java)
             val enabled = SysSettings.Secure.getString(
                 context.contentResolver, SysSettings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
             ) ?: return false
-            return enabled.split(':').any { it.equals(id, ignoreCase = true) }
+            return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
         }
 
         /** Adds one line to Recent insertions on the setup screen. */
@@ -202,6 +206,21 @@ class InsertionService : AccessibilityService() {
         null
     }
 
+    /** The focused field, for the API's `app` and `multiline`. */
+    fun focusedField(): Field = Field(
+        focusedPackage(),
+        try { takesBreaks { findFocusedNode() } } catch (e: Exception) { null },
+    )
+
+    private inline fun takesBreaks(crossinline node: () -> AccessibilityNodeInfo?): Boolean? {
+        val info = if (editorHasInput() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            inputMethod?.currentInputEditorInfo
+        } else null
+        return InsertPolicy.multiline(info?.inputType, info?.imeOptions ?: 0) {
+            node()?.takeIf { it.isEditable }?.isMultiLine
+        }
+    }
+
     private fun editorPackage(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
         val im = inputMethod ?: return null
@@ -231,8 +250,8 @@ class InsertionService : AccessibilityService() {
             return node
         }
 
-        fun clip(): String {
-            clipText?.let { return it }
+        fun clip(text: String) {
+            if (clipText == text) return
             val n = target()
             val before = if (n != null && !n.isShowingHintText) {
                 val t = n.text?.toString() ?: ""
@@ -242,9 +261,10 @@ class InsertionService : AccessibilityService() {
             val c = if (TextSplice.needsSeparator(before, separate)) " $text" else text
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("LocalFlow", c))
-            clipText = c
-            return c
+            clipText = text
         }
+
+        fun fitted(): String = InsertPolicy.fit(text, takesBreaks { target() })
 
         var used = Method.CLIPBOARD
         for (m in InsertPolicy.order(Build.VERSION.SDK_INT)) {
@@ -254,13 +274,13 @@ class InsertionService : AccessibilityService() {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             tryCommit(text, separate, pressEnter) { pkg = pkg ?: it }
                         } else "needs Android 13"
-                    Method.SETTEXT -> trySetText(target(), text, separate, pressEnter)
+                    Method.SETTEXT -> trySetText(target(), fitted(), separate, pressEnter)
                     Method.PASTE -> {
                         val n = target()
                         when {
                             n == null -> "no focused node"
                             else -> {
-                                clip()
+                                clip(fitted())
                                 if (n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
                                     if (pressEnter) pressEnterOnNode(n)
                                     null
@@ -268,7 +288,7 @@ class InsertionService : AccessibilityService() {
                             }
                         }
                     }
-                    Method.CLIPBOARD -> { clip(); null }
+                    Method.CLIPBOARD -> { clip(text); null }   // for any field, so as it came
                 }
             } catch (e: Exception) {
                 "${m.wire} threw ${e.javaClass.simpleName}"
@@ -316,6 +336,8 @@ class InsertionService : AccessibilityService() {
         InsertPolicy.commitBlocker(ic != null, im.currentInputStarted, info?.inputType)?.let { return it }
         ic!!
         info!!
+        val fitted = if (TextSplice.hasBreak(text)) InsertPolicy.fit(text, takesBreaks { findFocusedNode() }) else text
+        InsertPolicy.breakBlocker(fitted)?.let { return it }
 
         // Only ask the editor what precedes the cursor when it matters (a hands-free follow-up).
         val before: CharSequence? = if (separate) {
@@ -330,7 +352,7 @@ class InsertionService : AccessibilityService() {
                 null
             }
         } else null
-        val piece = if (InsertPolicy.commitSeparator(before, separate)) " $text" else text
+        val piece = if (InsertPolicy.commitSeparator(before, separate)) " $fitted" else fitted
         ic.commitText(piece, 1, null)
         if (pressEnter) {
             val plan = InsertPolicy.enterPlan(info.inputType, info.imeOptions)

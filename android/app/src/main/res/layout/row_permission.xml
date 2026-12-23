@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="64dp"
+    android:paddingVertical="6dp">
+
+    <ImageView
+        android:id="@+id/mark"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="14dp" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView android:id="@+id/title" style="@style/Line" />
+
+        <TextView android:id="@+id/detail" style="@style/Line.Soft" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/open"
+        style="@style/Press.Tonal"
+        android:layout_width="wrap_content"
+        android:text="@string/btn_open" />
+</LinearLayout>
