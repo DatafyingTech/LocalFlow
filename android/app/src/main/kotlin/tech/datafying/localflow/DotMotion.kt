@@ -36,6 +36,10 @@ class DotMotion(var speed: Float = 1f) {
     private var cancelFrom = 0f
     private var cancelAt = 0L
 
+    private var handTo = 0f
+    private var handFrom = 0f
+    private var handAt = 0L
+
     private var target = 0f                       // loudness of the last sample
     private val wave = FloatArray(DotArt.STROKES) // oldest first
     private var barAt = 0L
@@ -55,6 +59,12 @@ class DotMotion(var speed: Float = 1f) {
         private set
     /** How far the X is lit by a finger that would throw the recording away. */
     var cancel = 0f
+        private set
+    /**
+     * How much of the shadow is the pill's; the dot has the rest. Where the two windows lie over each
+     * other their surfaces look the same, but two shadows would be darker than one.
+     */
+    var hand = 0f
         private set
     /** Loudness on show: up at once, down slowly, like the needle of a level meter. */
     var level = 0f
@@ -97,6 +107,14 @@ class DotMotion(var speed: Float = 1f) {
         cancelAt = now
     }
 
+    fun handOver(toPill: Boolean, now: Long) {
+        val to = if (toPill) 1f else 0f
+        if (to == handTo) return
+        handFrom = handAt(now)
+        handTo = to
+        handAt = now
+    }
+
     /** One microphone level (RMS, 0..1). */
     fun hear(rms: Float, now: Long) {
         target = DotArt.loudness(rms)
@@ -121,12 +139,16 @@ class DotMotion(var speed: Float = 1f) {
 
     private fun cancelAt(now: Long) = DotArt.mix(cancelFrom, cancelTo, part(cancelAt, DotArt.LIGHT_MS, now))
 
+    private fun handAt(now: Long) = DotArt.mix(handFrom, handTo, part(handAt, DotArt.HAND_MS, now))
+
     private val voice get() = state == DotView.State.LISTENING || state == DotView.State.HANDSFREE
 
     /** False once the picture stays as it is: a dot that does not move costs nothing. */
     fun moves(now: Long): Boolean {
         if (speed == 0f) return false
-        if (part(openAt, DotArt.OPEN_MS, now) < 1 || part(cancelAt, DotArt.LIGHT_MS, now) < 1) return true
+        if (part(openAt, DotArt.OPEN_MS, now) < 1 || part(cancelAt, DotArt.LIGHT_MS, now) < 1 ||
+            part(handAt, DotArt.HAND_MS, now) < 1
+        ) return true
         return when (state) {
             DotView.State.LOADING, DotView.State.LISTENING, DotView.State.HANDSFREE, DotView.State.PROCESSING -> true
             DotView.State.DONE -> now - since < DotArt.FLASH_MS + 50
@@ -141,6 +163,7 @@ class DotMotion(var speed: Float = 1f) {
         val t = max(0L, now - since)
         open = openAt(now)
         cancel = cancelAt(now)
+        hand = handAt(now)
         if (!still) {
             val step = min(100L, max(0L, now - levelAt)) / 1000f
             level += (target - level) * min(1f, step * if (target > level) 30 else 9)

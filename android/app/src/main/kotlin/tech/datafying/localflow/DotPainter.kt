@@ -73,20 +73,23 @@ class DotPainter {
 
     /**
      * Draws the picture [m] holds with the middle of the dot at ([x], [y]), [unit] pixels to a unit.
-     * The pill opens to the left when [way] is -1, to the right when it is 1.
+     * The pill is [open] by so much, to the left when [way] is -1, to the right when it is 1. [shade] is
+     * the strength of the shadow and the dark outline.
      */
-    fun draw(canvas: Canvas, m: DotMotion, x: Float, y: Float, unit: Float, way: Int) {
+    fun draw(canvas: Canvas, m: DotMotion, x: Float, y: Float, unit: Float, way: Int, open: Float, shade: Float) {
         rings = (GLOW * unit / 3).roundToInt().coerceIn(8, 28)      // fine enough not to be seen one by one
-        val run = m.open * DotArt.RUN
+        val run = open * DotArt.RUN
         val left = min(0f, way * run)
         val right = max(0f, way * run)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(unit, unit)
 
+        soft.alpha = (255 * shade).roundToInt()
         shadow(canvas, left, right)
+        soft.alpha = 255
         box.set(left - R - HAIR, -R - HAIR, right + R + HAIR, R + HAIR)
-        fill.color = DotArt.alpha(BLACK, 0.34f)              // a dark hairline, for white pages
+        fill.color = DotArt.alpha(BLACK, 0.34f * shade)              // a dark hairline, for white pages
         canvas.drawRoundRect(box, R + HAIR, R + HAIR, fill)
 
         box.set(left - R, -R, right + R, R)
