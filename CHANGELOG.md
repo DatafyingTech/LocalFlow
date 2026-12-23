@@ -17,8 +17,8 @@ dot and press **Call**. Dictation is also much faster on computers without an NV
   Teams, Zoom or browser call. A caption window shows **Caller** and **Me** as they speak, and a plain
   text transcript is saved when you press **Stop**. Everything runs on your computer, and no audio is
   saved. Dictation keeps working during a call.
-- **A panel on the dot** with **Call**, **Stop** and **Open transcript**, shown while the mouse is over
-  it. The same entries are in the menu.
+- **A panel on the dot** with **Call** and **Last transcript**, or **Stop** and **Captions** during a
+  call, shown while the mouse is over it. The same entries are in the menu.
 - **A transcript survives a crash.** A call that was cut off is restored at the next start, up to the
   last few seconds.
 - **`llm.enabled`** (`auto`, `true` or `false`) decides whether AI cleanup is used at all.
