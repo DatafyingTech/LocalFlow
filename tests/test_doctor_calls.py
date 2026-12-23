@@ -1,9 +1,10 @@
 """The call checks of the diagnostic report, without real devices."""
-import numpy as np
 import pytest
 
-from localflow import doctor, modelfetch, wasapi
-from localflow.config import DEFAULTS
+np = pytest.importorskip("numpy")
+
+from localflow import doctor, modelfetch, wasapi  # noqa: E402
+from localflow.config import DEFAULTS  # noqa: E402
 
 
 @pytest.fixture

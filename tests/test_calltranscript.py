@@ -7,7 +7,9 @@ import sys
 
 import pytest
 
-from localflow import calltranscript as ct
+pytest.importorskip("numpy")
+
+from localflow import calltranscript as ct  # noqa: E402
 
 START = dt.datetime(2026, 12, 22, 14, 3, 12)
 
