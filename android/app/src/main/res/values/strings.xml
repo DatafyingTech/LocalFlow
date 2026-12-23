@@ -8,9 +8,21 @@
     <string name="notif_text">Tap the dot to dictate, hold it for push-to-talk.</string>
     <string name="notif_stop">Stop</string>
 
+    <!-- What TalkBack says about the dot -->
+    <string name="dot_loading">LocalFlow: the PC is warming up</string>
+    <string name="dot_ready">LocalFlow: ready. Tap to dictate</string>
+    <string name="dot_listening">LocalFlow: recording</string>
+    <string name="dot_handsfree">LocalFlow: recording hands-free. Tap to finish</string>
+    <string name="dot_thinking">LocalFlow: the PC is thinking</string>
+    <string name="dot_done">LocalFlow: text inserted</string>
+    <string name="dot_error">LocalFlow: something went wrong. Tap for more</string>
+    <string name="dot_paused">LocalFlow: paused on the PC</string>
+
     <string name="section_pc">PC connection</string>
-    <string name="hint_url">Server URL (http://pc-name.tailnet.ts.net)</string>
-    <string name="hint_token">Token (PC tray → Phone setup)</string>
+    <string name="label_url">Server URL</string>
+    <string name="hint_url">http://pc-name.tailnet.ts.net</string>
+    <string name="label_token">Token</string>
+    <string name="hint_token">PC tray → Phone setup</string>
     <string name="btn_paste_setup">Paste setup line</string>
     <string name="btn_test">Test connection</string>
     <string name="status_not_tested">Not tested yet.</string>
@@ -19,6 +31,10 @@
     <string name="url_blank_hint">On the PC: right-click the dot → Phone setup → Copy setup line, then press Paste setup line here.</string>
 
     <string name="section_permissions">Permissions</string>
+    <string name="permissions_all">All five are allowed.</string>
+    <string name="btn_open">Open</string>
+    <string name="btn_show">Show</string>
+    <string name="btn_hide">Hide</string>
     <string name="permissions_help">Each one is needed for the dot to work. Tap Open, flip the switch on the system page, then come back.</string>
 
     <string name="section_dot">The dot</string>
@@ -26,7 +42,7 @@
     <string name="switch_show_only_when_typing">Show the dot only when a text field is active</string>
     <string name="show_only_needs_service">Needs the accessibility service (Permissions above). Until it is on, the dot stays visible everywhere.</string>
     <string name="switch_press_enter">Press Enter when you say “press enter”</string>
-    <string name="switch_haptics">Haptic tick on state changes</string>
+    <string name="switch_haptics">Vibrate on state changes</string>
     <string name="switch_sounds">Sounds</string>
 
     <!-- The three ways "cannot reach the PC" actually happens; kept in sync with ApiClient.kt. -->
@@ -34,7 +50,16 @@
     <string name="err_refused">The PC is on the network but LocalFlow is not running on it</string>
     <string name="err_unreachable">The PC is offline or asleep</string>
 
-    <string name="how_to">Hold the dot to talk (push-to-talk), release to send. Tap it once for hands-free, tap ✓ when you are done, ✕ to throw the recording away. Drag it anywhere; it snaps to the nearest edge. By default the dot only appears while a text field is active or the keyboard is up.\n\nGrey = ready. Red = recording. Orange ring = hands-free. Blue = the PC is thinking. Green = text inserted. Red ring = something went wrong (a toast says what). If the red ring stays, the PC timed out: tap the dot to retry with the same audio.</string>
+    <string name="section_how">How to use it</string>
+    <string name="how_to">Hold the dot and talk; let go to send. Slide onto the X first to throw the recording away.\n\nOr tap it once and talk hands-free for as long as you like. Tap the tick when you are done, or the X to throw it away.\n\nDrag it anywhere; it settles on the nearest edge. By default it only appears while a text field is active or the keyboard is up.</string>
+    <string name="legend_ready">Ready</string>
+    <string name="legend_listening">Recording while you hold it</string>
+    <string name="legend_handsfree">Recording hands-free until you tap it</string>
+    <string name="legend_thinking">The PC is transcribing and cleaning</string>
+    <string name="legend_done">Text inserted</string>
+    <string name="legend_error">Something went wrong. Tap it to see why. If the mark stays, your recording is kept and a tap sends it again</string>
+    <string name="legend_loading">The PC is still warming up</string>
+    <string name="legend_paused">LocalFlow is paused on the PC</string>
 
     <!-- Accessibility-off prompt (AccessPrompt.kt) -->
     <string name="notif_typing_channel">Typing problems</string>
@@ -48,5 +73,10 @@
     <string name="test_typing_text">Open any app, tap a text field, then hold the dot and say “testing”.</string>
     <string name="recent_insertions_title">Recent insertions</string>
     <string name="recent_insertions_empty">Nothing dictated yet. Each result appears here with how it reached the app: commit (typed like the keyboard), settext, paste, or clipboard (you had to paste it yourself).</string>
+    <string name="insertion_typed">Typed for you</string>
+    <string name="insertion_copied">Only copied</string>
+    <string name="permission_granted">Allowed</string>
+    <string name="permission_missing">Not allowed yet</string>
+    <string name="copied">Copied</string>
     <string name="btn_clear">Clear</string>
 </resources>

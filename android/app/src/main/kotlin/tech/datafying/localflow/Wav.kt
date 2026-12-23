@@ -1,5 +1,6 @@
 package tech.datafying.localflow
 
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -7,13 +8,16 @@ import java.nio.ByteOrder
 object Wav {
     const val HEADER_SIZE = 44
 
-    fun build(pcm: ByteArray, sampleRate: Int = 16_000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray {
+    fun build(pcm: ByteArray, sampleRate: Int = 16_000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray =
+        header(pcm.size, sampleRate, channels, bitsPerSample) + pcm
+
+    fun header(pcmBytes: Int, sampleRate: Int = 16_000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray {
         require(channels > 0 && bitsPerSample % 8 == 0 && sampleRate > 0) { "bad WAV format" }
         val blockAlign = channels * bitsPerSample / 8
         val byteRate = sampleRate * blockAlign
-        val buf = ByteBuffer.allocate(HEADER_SIZE + pcm.size).order(ByteOrder.LITTLE_ENDIAN)
+        val buf = ByteBuffer.allocate(HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         buf.put(ascii("RIFF"))
-        buf.putInt(36 + pcm.size)
+        buf.putInt(36 + pcmBytes)
         buf.put(ascii("WAVE"))
         buf.put(ascii("fmt "))
         buf.putInt(16)                       // PCM fmt chunk size
@@ -24,8 +28,7 @@ object Wav {
         buf.putShort(blockAlign.toShort())
         buf.putShort(bitsPerSample.toShort())
         buf.put(ascii("data"))
-        buf.putInt(pcm.size)
-        buf.put(pcm)
+        buf.putInt(pcmBytes)
         return buf.array()
     }
 
@@ -34,4 +37,31 @@ object Wav {
         pcmBytes / 2f / sampleRate
 
     private fun ascii(s: String) = s.toByteArray(Charsets.US_ASCII)
+}
+
+/**
+ * A WAV file that grows while someone speaks: room for the header first, then the samples. A long speech
+ * is tens of megabytes, so it is sent from here without being copied again.
+ */
+class WavBuffer : ByteArrayOutputStream(Wav.HEADER_SIZE + 320_000) {
+    init {
+        write(ByteArray(Wav.HEADER_SIZE), 0, Wav.HEADER_SIZE)
+    }
+
+    private var closed = false
+    val pcmSize: Int get() = count - Wav.HEADER_SIZE
+    val seconds: Float get() = Wav.durationSeconds(pcmSize)
+
+    /** The file is the first [size] of these bytes. */
+    val bytes: ByteArray get() = buf
+
+    /** Nothing more is added after this, not even by a microphone that answers late. */
+    override fun close() {
+        closed = true
+        Wav.header(pcmSize).copyInto(buf)
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        if (!closed) super.write(b, off, len)
+    }
 }
