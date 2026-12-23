@@ -1,6 +1,7 @@
 """Switching the speech model between compact and full precision: nothing is given up before the
 other model is there."""
 import threading
+import time
 import types
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from .test_load_failure import app  # noqa: F401 - the fixture: a real App without hardware
 
 lf = pytest.importorskip("localflow.__main__")
+Thread = threading.Thread  # the real one: `ready` replaces it
 
 
 class Engine:
@@ -97,6 +99,47 @@ def test_a_second_click_during_the_download_starts_nothing(ready, monkeypatch):
     monkeypatch.setattr(lf.modelfetch, "fetch", lambda *a: clicks.append(ready.toggle_low_vram()) or real(*a))
     ready.toggle_low_vram()
     assert ready.fetched == ["int8"] and any("still being downloaded" in m for _, m in ready.tray.notes)
+
+
+def test_the_switch_waits_for_the_dictations_that_are_running(ready):
+    start_with(ready, None)
+    ready.on_disk.add("int8")
+    before = ready.engine
+    with ready._pipe_lock:  # held while a dictation is transcribed
+        switch = Thread(target=ready._switch_precision, args=(True,), daemon=True)
+        switch.start()
+        deadline = time.time() + 5
+        while not ready._pipe_lock.waiting() and switch.is_alive() and time.time() < deadline:
+            time.sleep(0.01)
+        assert ready.engine is before and before.loaded
+    switch.join(5)
+    assert ready.engine.quant == "int8"
+
+
+def test_a_switch_while_paused_applies_on_resume(ready):
+    start_with(ready, None)
+    ready.on_disk.add("int8")
+    ready.pause()
+    ready.toggle_low_vram()
+    assert "next time" in ready.tray.notes[-1][1] and saved(ready) == "int8" and ready.state == "paused"
+    ready.resume()
+    assert ready.engine.quant == "int8" and ready.engine.loaded and ready.state == "idle"
+
+
+@pytest.mark.parametrize("broken", [set(), {"int8"}])
+def test_pausing_during_the_switch_leaves_the_dot_on_paused(ready, broken):
+    start_with(ready, None)
+    ready.on_disk.add("int8")
+    ready.broken = broken
+    real = ready.replace_engine
+
+    def replace(**kw):
+        real(**kw)
+        ready.pause()
+
+    ready.replace_engine = replace
+    ready.toggle_low_vram()
+    assert ready.paused and ready.state == "paused" and not ready.engine.loaded
 
 
 def test_a_recording_that_goes_on_during_the_switch_is_kept(ready):

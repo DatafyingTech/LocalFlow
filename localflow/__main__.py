@@ -488,9 +488,14 @@ class App:
                                      "Check the internet connection and try again.", "LocalFlow")
                     return
             with self._pipe_lock:  # after the dictations that are waiting
-                if self.paused or not self.ready:
-                    asr_cfg["parakeet_quantization"] = new
-                    self.save_cfg()
+                with self._pause_lock:  # not while it is being paused or resumed
+                    later = self.paused or not self.ready
+                    if later:
+                        asr_cfg["parakeet_quantization"] = new
+                        self.save_cfg()
+                    if self.paused:
+                        self.engine = None  # Resume makes a new one
+                if later:
                     self.tray.notify(f"{label} will be used the next time the speech model loads.", "LocalFlow")
                     return
                 self._set_worker_state("loading")
@@ -508,11 +513,11 @@ class App:
                         self._set_worker_state("error")
                         self.tray.notify(f"The speech model could not be loaded: {e}\n{self.LOAD_REMEDY}", "LocalFlow error")
                         return
-                    self._set_worker_state("idle")
+                    self._set_worker_state("paused" if self.paused else "idle")
                     self.tray.notify(f"Could not switch, so nothing was changed: {e}", "LocalFlow error")
                     return
                 self.save_cfg()
-                self._set_worker_state("idle")
+                self._set_worker_state("paused" if self.paused else "idle")
             ms = (time.perf_counter() - t) * 1000
             log.info("%s active: speech engine reloaded in %.0f ms (GPU=%s)", label, ms, self.engine.on_gpu())
             self.tray.notify(
