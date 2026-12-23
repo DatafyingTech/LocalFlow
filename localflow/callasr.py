@@ -21,6 +21,7 @@ log = logging.getLogger("localflow.callasr")
 
 MIN_LIVE_S = 1.0  # shorter speech gives no useful live text from a chunk engine
 LIVE_SHARE = 3  # live text rests this many times as long as it took, so it uses a quarter of the time
+LIVE_PEAK = 0.5  # quiet speech is raised to this for the streaming model, which misses words otherwise
 ENGINE_RETRY_S = 60.0
 MAX_WAITING_S = 30 * 60.0  # undecoded audio kept per side (about 58 MB)
 
@@ -115,7 +116,8 @@ class StreamingEngine(SharedEngine):
         rec = self._recognizer
         try:
             stream, heard = self._streams.pop(seg_id, None) or (rec.create_stream(), 0)
-            stream.accept_waveform(RATE, audio[heard:])
+            peak = max(float(np.abs(audio).max(initial=0.0)), LIVE_PEAK / 100)
+            stream.accept_waveform(RATE, audio[heard:] * max(1.0, LIVE_PEAK / peak))
             while rec.is_ready(stream):
                 rec.decode_stream(stream)
             text = rec.get_result(stream)

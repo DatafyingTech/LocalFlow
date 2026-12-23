@@ -217,8 +217,13 @@ class Recognizer:
     broken = False
 
     def create_stream(self):
-        s = SimpleNamespace(heard=0, waiting=0)
-        s.accept_waveform = lambda rate, x: setattr(s, "waiting", s.waiting + x.size)
+        s = SimpleNamespace(heard=0, waiting=0, peak=0.0)
+
+        def accept(rate, x):
+            s.waiting += x.size
+            s.peak = float(np.abs(x).max(initial=0))
+
+        s.accept_waveform = accept
         return s
 
     def is_ready(self, s): return s.waiting >= RATE // 10
@@ -253,6 +258,13 @@ def test_streaming_hears_only_what_is_new_and_keeps_segments_apart(streaming):
     assert len(streaming._streams) == streaming.KEEP
     streaming.prepare()  # the next call starts from nothing, even where segment names repeat
     assert streaming.partial("s19", audio[:1600]) == "x"
+
+
+@pytest.mark.parametrize("peak, fed", [(0.005, 0.5), (0.9, 0.9), (1e-6, 1e-4)])
+def test_quiet_speech_is_raised_for_the_streaming_model(streaming, peak, fed):
+    streaming.prepare()
+    streaming.partial("a", np.full(1600, peak, np.float32))
+    assert streaming._streams["a"][0].peak == pytest.approx(fed, rel=0.01)
 
 
 def test_without_the_model_live_text_comes_from_the_dictation_engine(streaming, monkeypatch, caplog):
