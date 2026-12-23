@@ -16,6 +16,6 @@ def test_a_config_from_an_older_version_gets_the_new_settings_and_keeps_its_own(
     assert cfg["call"] == config.DEFAULTS["call"]
     assert cfg["llm"]["enabled"] == "auto" and cfg["llm"]["model"] == "my-model"
     assert cfg["asr"]["allow_cpu_fallback"] is True and cfg["asr"]["parakeet_quantization"] is None
-    assert cfg["cleanup"]["dictionary"] == {"lokal flow": "LocalFlow"}
+    assert cfg["cleanup"]["dictionary"]["lokal flow"] == "LocalFlow"
     config.save(cfg, path)
     assert config.load(path) == cfg

@@ -443,6 +443,58 @@ def _c_mic_access(cfg: dict[str, Any]) -> tuple[str, str]:
     return OK, f"opened '{name}' at {rate} Hz and read audio (peak {peak:.6f})"
 
 
+def _c_call_audio(cfg: dict[str, Any]) -> tuple[str, str]:
+    """Open one output and the microphone the way call mode does, for a moment."""
+    import time
+
+    from . import wasapi
+
+    wasapi.co_init()
+    outputs, mic = wasapi.outputs(), wasapi.default_input()
+    want = str((cfg.get("call") or {}).get("speaker") or "")
+    chosen = [o for o in outputs if want.lower() in o.name.lower()]
+    if not outputs:
+        return FAIL, "Windows reports no active output, so there is nothing to caption"
+    if mic is None:
+        return FAIL, "Windows reports no active microphone; your side of a call would be missing"
+    captures = []
+    try:
+        captures.append(wasapi.Capture((chosen or outputs)[0].id, loopback=True))
+        captures.append(wasapi.Capture(mic.id, loopback=False))
+        time.sleep(0.3)
+        heard = [sum(len(packet[2]) for packet in c.read()) for c in captures]
+    except OSError as e:
+        return FAIL, f"could not listen to {'the microphone' if captures else 'an output'}: {e}"
+    finally:
+        for c in captures:
+            c.close()
+    listening = f"{len(chosen)} of {len(outputs)} outputs" if want else f"all {len(outputs)} outputs"
+    if not heard[1]:
+        return WARN, f"{listening} and the microphone opened, but the microphone sent nothing in 0.3 s"
+    if want and not chosen:
+        return WARN, "call.speaker matches no output, so a call listens to all of them"
+    return OK, f"{listening} and the microphone can be captured"
+
+
+def _c_captions(cfg: dict[str, Any]) -> tuple[str, str]:
+    from . import gpu, modelfetch
+
+    if gpu.nvidia_present():
+        return OK, "from the main speech model, on the NVIDIA card"
+    if modelfetch.find(cfg, modelfetch.CAPTIONS):
+        return OK, "from the streaming caption model"
+    return WARN, ("the caption model is not downloaded yet, so words appear only after each phrase; LocalFlow "
+                  "downloads it when it starts, or run install.ps1")
+
+
+def _c_call_folder(cfg: dict[str, Any]) -> tuple[str, str]:
+    from . import calltranscript
+
+    where = calltranscript.folder(cfg)
+    count = len(list(where.glob("*.txt"))) if where.is_dir() else 0
+    return INFO, f"{_safe_path(where)} ({count} saved)"
+
+
 def _c_deps() -> tuple[str, str]:
     missing = []
     for mod in ("yaml", "numpy", "requests", "pyperclip", "pynput", "pystray", "PIL", "onnx_asr", "tkinter"):
@@ -463,9 +515,9 @@ def _c_config(cfg_path: Path) -> tuple[str, str]:
 
 def _c_models(models_dir: Path) -> tuple[str, str]:
     if not models_dir.exists():
-        return WARN, f"{models_dir} does not exist - the model downloads on first run (~2.5 GB)"
+        return WARN, f"{models_dir} does not exist - the model downloads on first run (0.7 to 2.5 GB)"
     gb = _size_gb(models_dir)
-    status = OK if gb > 1.0 else WARN
+    status = OK if gb > 0.6 else WARN
     note = "" if status == OK else "   <- looks too small; the download may have been interrupted"
     return status, f"{models_dir}  ({gb} GB){note}"
 
@@ -565,7 +617,7 @@ def report() -> str:
     _check("Model", lambda: _c_ollama_model(host, model))
     _emit(INFO, "cleanup.level", str((cfg.get("cleanup") or {}).get("level", "?")))
     _emit(INFO, "llm.num_ctx", f"{llm_cfg.get('num_ctx', '?')} (largest request the app can send: about 1,875 tokens)")
-    _emit(INFO, "Ollama re-probe", "every 30 s while unreachable; llm_ok recovers without a restart")
+    _emit(INFO, "Ollama re-probe", "every 30 s while unreachable, unless AI cleanup is off; it recovers without a restart")
     _check("Start Ollama for me", lambda: _c_llm_autostart(cfg))
 
     _lines.append("")
@@ -579,6 +631,12 @@ def report() -> str:
     _check("Input devices", _c_audio)
     _check("Mic access", lambda: _c_mic_access(cfg))
     _emit(INFO, "audio.device", repr((cfg.get("audio") or {}).get("device", "")) + "  ('' = system default)")
+
+    _lines.append("")
+    _lines.append("-- calls ------------------------------------------------------------")
+    _check("Call audio", lambda: _c_call_audio(cfg))
+    _check("Live captions", lambda: _c_captions(cfg))
+    _check("Transcripts", lambda: _c_call_folder(cfg))
 
     _lines.append("")
     _lines.append("-- packages / paths -------------------------------------------------")
