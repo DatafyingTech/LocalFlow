@@ -1,20 +1,28 @@
 package tech.datafying.localflow
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings as SysSettings
 import android.text.Editable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -23,18 +31,22 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** Setup screen: PC connection, permission checklist, the dot switch and a few preferences. */
+/** Setup screen: how things are, the dot switch, PC connection, permissions and a few preferences. */
 class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQ_MIC = 10
         private const val REQ_NOTIF = 11
         private const val HIGHLIGHT_MS = 2500L
+        private const val MAX_WIDTH_DP = 600
 
         /** Boolean extra: scroll to and highlight the PC-connection card (the dot sends this when nothing is set up). */
         const val EXTRA_SHOW_CONNECTION = "tech.datafying.localflow.extra.SHOW_CONNECTION"
@@ -53,7 +65,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connectionStatus: TextView
     private lateinit var showDot: SwitchCompat
     private lateinit var showOnlyNote: TextView
-    private lateinit var recentInsertions: TextView
+    private lateinit var recentInsertions: LinearLayout
+    private var pc: SetupStatus.Pc = SetupStatus.Pc.Unknown
+    /** All permissions are granted, but the user wants to see the list. */
+    private var showPermissions = false
+    /** The same for the address and the token once the PC answers. */
+    private var showConnection = false
     /** Refreshes Recent insertions while the screen is open (a dictation into this app's own fields). */
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == Settings.KEY_RECENT_INSERTIONS) runOnUiThread { refreshInsertions() }
@@ -62,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        keepClearOfSystemBars()
         settings = Settings(this)
 
         serverUrl = findViewById(R.id.serverUrl)
@@ -73,27 +91,41 @@ class MainActivity : AppCompatActivity() {
         showOnlyNote = findViewById(R.id.showOnlyNote)
         recentInsertions = findViewById(R.id.recentInsertions)
 
+        copyOnHold(connectionStatus)
         serverUrl.setText(settings.serverUrl)
         token.setText(settings.token)
         updateUrlHint(settings.serverUrl)
         serverUrl.addTextChangedListener(afterChange {
             settings.serverUrl = it
             updateUrlHint(it)
+            refreshHeadline()
         })
-        token.addTextChangedListener(afterChange { settings.token = it })
+        token.addTextChangedListener(afterChange {
+            settings.token = it
+            refreshHeadline()
+        })
 
         findViewById<Button>(R.id.pasteSetup).setOnClickListener { pasteSetupLine() }
         findViewById<Button>(R.id.testConnection).setOnClickListener { testConnection() }
         findViewById<Button>(R.id.diagnose).setOnClickListener { diagnose() }
 
-        findViewById<Button>(R.id.permMicBtn).setOnClickListener { requestMic() }
-        findViewById<Button>(R.id.permOverlayBtn).setOnClickListener {
+        openButton(R.id.permMic).setOnClickListener { requestMic() }
+        openButton(R.id.permOverlay).setOnClickListener {
             open(Intent(SysSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        findViewById<Button>(R.id.permAccessBtn).setOnClickListener { openAccessibilitySettings() }
-        findViewById<Button>(R.id.permNotifBtn).setOnClickListener { requestNotifications() }
-        findViewById<Button>(R.id.permBatteryBtn).setOnClickListener {
+        openButton(R.id.permAccess).setOnClickListener { openAccessibilitySettings() }
+        openButton(R.id.permNotif).setOnClickListener { requestNotifications() }
+        openButton(R.id.permBattery).setOnClickListener {
             open(Intent(SysSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
+
+        findViewById<Button>(R.id.connectionToggle).setOnClickListener {
+            showConnection = !showConnection
+            foldConnection()
+        }
+        findViewById<Button>(R.id.permissionsToggle).setOnClickListener {
+            showPermissions = !showPermissions
+            refreshPermissions()
         }
 
         showDot.setOnCheckedChangeListener { _, on -> onShowDotToggled(on) }
@@ -113,6 +145,7 @@ class MainActivity : AppCompatActivity() {
             refreshInsertions()
         }
         settings.addListener(prefsListener)
+        fillLegend()
 
         // Samsung switches accessibility services off after updates and restarts.
         AccessPrompt.checkOnStart(this)
@@ -131,15 +164,87 @@ class MainActivity : AppCompatActivity() {
 
     /** Scroll the connection card into view, flash it, and put the caret in the empty field. */
     private fun highlightConnection() {
+        showConnection = true
+        foldConnection()
         connectionCard.post {
             var p = connectionCard.parent
             while (p != null && p !is ScrollView) p = p.parent
-            (p as? ScrollView)?.smoothScrollTo(0, connectionCard.top)
-            val flash = (ContextCompat.getColor(this, R.color.dot_processing) and 0x00FFFFFF) or 0x33000000
-            connectionCard.setBackgroundColor(flash)
-            connectionCard.postDelayed({ connectionCard.background = null }, HIGHLIGHT_MS)
+            (p as? ScrollView)?.smoothScrollTo(0, connectionCard.top - p.paddingTop / 2)
+            connectionCard.foreground = ContextCompat.getDrawable(this, R.drawable.card_highlight)
+            connectionCard.postDelayed({ connectionCard.foreground = null }, HIGHLIGHT_MS)
             if (serverUrl.text.isNullOrBlank()) serverUrl.requestFocus() else if (token.text.isNullOrBlank()) token.requestFocus()
         }
+    }
+
+    /** The page scrolls under the bars; its first and last lines, and the keyboard, stay clear of them. */
+    private fun keepClearOfSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !night
+            isAppearanceLightNavigationBars = !night
+        }
+        val scroll = findViewById<ScrollView>(R.id.scroll)
+        val scrim = findViewById<View>(R.id.statusBarScrim)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { root, insets ->
+            val i = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
+            )
+            val spare = resources.displayMetrics.run { (widthPixels - (MAX_WIDTH_DP * density).toInt()) / 2 }
+            scroll.setPadding(maxOf(i.left, spare), i.top, maxOf(i.right, spare), i.bottom)
+            scrim.layoutParams = scrim.layoutParams.apply { height = i.top }
+            root.requestLayout()
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    /** While the connection works, one line about it is enough. */
+    private fun foldConnection() {
+        val works = (pc as? SetupStatus.Pc.Answered)?.health?.ready == true && settings.token.isNotBlank()
+        findViewById<View>(R.id.connectionBody).visibility = if (works && !showConnection) View.GONE else View.VISIBLE
+        findViewById<Button>(R.id.connectionToggle).apply {
+            visibility = if (works) View.VISIBLE else View.GONE
+            setText(if (showConnection) R.string.btn_hide else R.string.btn_show)
+        }
+    }
+
+    /** What every mark of the dot means, drawn by the dot itself. */
+    private fun fillLegend() {
+        val legend = findViewById<LinearLayout>(R.id.legend)
+        for ((state, text) in listOf(
+            DotView.State.IDLE to R.string.legend_ready,
+            DotView.State.LISTENING to R.string.legend_listening,
+            DotView.State.HANDSFREE to R.string.legend_handsfree,
+            DotView.State.PROCESSING to R.string.legend_thinking,
+            DotView.State.DONE to R.string.legend_done,
+            DotView.State.ERROR to R.string.legend_error,
+            DotView.State.LOADING to R.string.legend_loading,
+            DotView.State.PAUSED to R.string.legend_paused,
+        )) {
+            val row = layoutInflater.inflate(R.layout.row_legend, legend, false)
+            row.findViewById<DotView>(R.id.dot).apply {
+                motion.speed = 0f
+                motion.hear(0.06f, 0)
+                show(state)
+            }
+            row.findViewById<TextView>(R.id.title).setText(text)
+            legend.addView(row)
+        }
+    }
+
+    private fun refreshHeadline() {
+        val missing = buildList {
+            if (!micGranted()) add("microphone")
+            if (!SysSettings.canDrawOverlays(this@MainActivity)) add("display over other apps")
+            if (!InsertionService.isEnabled(this@MainActivity)) add("accessibility service")
+        }
+        val h = SetupStatus.of(settings.serverUrl.isNotBlank() && settings.token.isNotBlank(), missing, showDot.isChecked, pc)
+        findViewById<DotView>(R.id.statusDot).apply {
+            motion.speed = DotView.animationScale(context)
+            show(h.mark)
+        }
+        findViewById<TextView>(R.id.statusTitle).text = h.title
+        findViewById<TextView>(R.id.statusDetail).text = h.detail
     }
 
     private fun updateUrlHint(url: String) {
@@ -160,6 +265,8 @@ class MainActivity : AppCompatActivity() {
         val canShow = settings.showDot && SysSettings.canDrawOverlays(this)
         if (canShow && !OverlayService.isRunning) OverlayService.start(this)
         setDotSwitch(canShow)
+        if (settings.serverUrl.isNotBlank()) askPc()
+        refreshHeadline()
     }
 
     /** Sets the switch without firing [onShowDotToggled]. */
@@ -198,32 +305,44 @@ class MainActivity : AppCompatActivity() {
     private fun testConnection() {
         settings.serverUrl = serverUrl.text.toString()
         settings.token = token.text.toString()
+        showConnection = true                         // do not fold it away under the user's hands
         connectionStatus.text = "Testing ${settings.serverUrl} …"
+        askPc()
+    }
+
+    /** Asks the PC how it is and shows the answer in the headline and on the connection card. */
+    private fun askPc() {
+        if (pc !is SetupStatus.Pc.Answered) pc = SetupStatus.Pc.Checking
+        refreshHeadline()
         val api = ApiClient(settings)
         worker.execute {
-            val msg = try {
-                val h = api.health()
-                buildString {
-                    append("Connected: LocalFlow ").append(h.version)
-                    append(" · ").append(h.engine)
-                    append(if (h.gpu) " on GPU" else " on CPU")
-                    if (h.llm.isNotBlank()) append(" · ").append(h.llm).append(if (h.llmOk) "" else " (LLM down)")
-                    append(if (h.ready) " · ready" else " · PC is warming up, try again in a minute")
-                    if (settings.token.isBlank()) append("\nNo token yet: dictation will get 401 until you paste one.")
-                }
+            val answer = try {
+                SetupStatus.Pc.Answered(api.health())
             } catch (e: ApiClient.ApiException) {
-                when (e.kind) {
-                    ApiClient.Kind.NO_DNS -> ApiClient.MSG_NO_DNS
-                    ApiClient.Kind.REFUSED -> ApiClient.MSG_REFUSED
-                    ApiClient.Kind.UNREACHABLE -> ApiClient.MSG_UNREACHABLE
-                    ApiClient.Kind.NETWORK -> "${ApiClient.MSG_NETWORK}. Is Tailscale on (phone and PC), and is phone access enabled in the PC tray?"
-                    ApiClient.Kind.BAD_URL -> e.message ?: ApiClient.MSG_URL_MALFORMED   // blank vs malformed
-                    else -> "Error: ${e.message}"
-                }
+                SetupStatus.Pc.Failed(
+                    when (e.kind) {
+                        ApiClient.Kind.NO_DNS -> ApiClient.MSG_NO_DNS
+                        ApiClient.Kind.REFUSED -> ApiClient.MSG_REFUSED
+                        ApiClient.Kind.UNREACHABLE -> ApiClient.MSG_UNREACHABLE
+                        ApiClient.Kind.NETWORK -> "${ApiClient.MSG_NETWORK}. Is Tailscale on (phone and PC), and is phone access enabled in the PC tray?"
+                        ApiClient.Kind.BAD_URL -> e.message ?: ApiClient.MSG_URL_MALFORMED   // blank vs malformed
+                        else -> "Error: ${e.message}"
+                    },
+                )
             } catch (e: Exception) {
-                "Error: ${e.message}"
+                SetupStatus.Pc.Failed("Error: ${e.message}")
             }
-            runOnUiThread { if (!isFinishing) connectionStatus.text = msg }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                pc = answer
+                connectionStatus.text = when (answer) {
+                    is SetupStatus.Pc.Answered -> SetupStatus.describe(answer.health, settings.token.isNotBlank())
+                    is SetupStatus.Pc.Failed -> answer.message
+                    else -> ""
+                }
+                foldConnection()
+                refreshHeadline()
+            }
         }
     }
 
@@ -274,36 +393,73 @@ class MainActivity : AppCompatActivity() {
         }
         val battery = (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
 
-        setPerm(R.id.permMicText, R.id.permMicBtn, mic, "Microphone", "records your voice")
-        setPerm(R.id.permOverlayText, R.id.permOverlayBtn, overlay, "Display over other apps", "shows the dot")
-        setPerm(R.id.permAccessText, R.id.permAccessBtn, access, "Accessibility service", "types the text into the focused field")
-        setPerm(R.id.permNotifText, R.id.permNotifBtn, notif, "Notifications", "keeps the dot alive in the background")
-        setPerm(R.id.permBatteryText, R.id.permBatteryBtn, battery, "Battery: unrestricted", "stops Android killing the dot")
+        setPerm(R.id.permMic, mic, "Microphone", "Records your voice")
+        setPerm(R.id.permOverlay, overlay, "Display over other apps", "Shows the dot")
+        setPerm(R.id.permAccess, access, "Accessibility service", "Types the text into the focused field")
+        setPerm(R.id.permNotif, notif, "Notifications", "Keeps the dot alive in the background")
+        setPerm(R.id.permBattery, battery, "Battery: unrestricted", "Stops Android killing the dot")
+
+        // Five ticks say nothing new every day: once all is granted the list folds away.
+        val all = mic && overlay && access && notif && battery
+        findViewById<View>(R.id.permissionRows).visibility = if (all && !showPermissions) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.permissionsSummary).setText(if (all) R.string.permissions_all else R.string.permissions_help)
+        findViewById<Button>(R.id.permissionsToggle).apply {
+            visibility = if (all) View.VISIBLE else View.GONE
+            setText(if (showPermissions) R.string.btn_hide else R.string.btn_show)
+        }
 
         // Without the accessibility service the app cannot tell when typing is possible.
         showOnlyNote.visibility = if (access) View.GONE else View.VISIBLE
     }
 
-    /** "14:02:31  com.discord  commit" plus, on a fallback, the short reason underneath. */
+    /** The app, then "14:02:31 · commit" and, on a fallback, the short reason underneath. */
     private fun refreshInsertions() {
         val entries = InsertLog.parse(settings.recentInsertions)
-        if (entries.isEmpty()) {
-            recentInsertions.setText(R.string.recent_insertions_empty)
-            return
-        }
+        findViewById<View>(R.id.recentEmpty).visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.clearInsertions).visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        recentInsertions.removeAllViews()
         val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        recentInsertions.text = entries.joinToString("\n") { e ->
-            val mark = if (e.outcome == InsertPolicy.Method.CLIPBOARD.wire) "✗" else "✓"
-            val head = "$mark ${fmt.format(Date(e.timeMs))}  ${e.pkg.ifBlank { "?" }}  ${e.outcome}"
-            if (e.reason.isBlank()) head else "$head\n    ${e.reason}"
+        val soft = ContextCompat.getColor(this, R.color.text_soft)
+        for (e in entries) {
+            val row = layoutInflater.inflate(R.layout.row_insertion, recentInsertions, false)
+            val typed = e.outcome != InsertPolicy.Method.CLIPBOARD.wire
+            row.findViewById<ImageView>(R.id.mark).apply {
+                setImageResource(if (typed) R.drawable.ic_ok else R.drawable.ic_missed)
+                contentDescription = getString(if (typed) R.string.insertion_typed else R.string.insertion_copied)
+            }
+            row.findViewById<TextView>(R.id.title).text = SpannableStringBuilder(e.pkg.ifBlank { "?" }).apply {
+                val from = length
+                append("\n${fmt.format(Date(e.timeMs))} · ${e.outcome}")
+                if (e.reason.isNotBlank()) append("\n${e.reason}")
+                setSpan(ForegroundColorSpan(soft), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(0.87f), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            copyOnHold(row.findViewById(R.id.title))
+            recentInsertions.addView(row)
         }
     }
 
-    private fun setPerm(textId: Int, btnId: Int, ok: Boolean, name: String, why: String) {
-        findViewById<TextView>(textId).text = (if (ok) "✅ " else "⬜ ") + name + "\n" + why
-        findViewById<Button>(btnId).apply {
-            text = if (ok) "Done" else "Open"
-            isEnabled = !ok
+    /** For bug reports. (Selectable text would scroll the page to itself whenever the layout changes.) */
+    private fun copyOnHold(view: TextView) = view.setOnLongClickListener {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("LocalFlow", view.text.toString()))
+        toast(getString(R.string.copied))
+        true
+    }
+
+    private fun openButton(row: Int): Button = findViewById<View>(row).findViewById(R.id.open)
+
+    private fun setPerm(id: Int, ok: Boolean, name: String, why: String) {
+        val row = findViewById<View>(id)
+        row.findViewById<ImageView>(R.id.mark).apply {
+            setImageResource(if (ok) R.drawable.ic_ok else R.drawable.ic_todo)
+            contentDescription = getString(if (ok) R.string.permission_granted else R.string.permission_missing)
+        }
+        row.findViewById<TextView>(R.id.title).text = name
+        row.findViewById<TextView>(R.id.detail).text = why
+        openButton(id).apply {
+            visibility = if (ok) View.GONE else View.VISIBLE
+            contentDescription = "${getString(R.string.btn_open)}: $name"
         }
     }
 
@@ -330,6 +486,7 @@ class MainActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshPermissions()
+        refreshHeadline()
         if (requestCode == REQ_NOTIF && grantResults.firstOrNull() == PackageManager.PERMISSION_DENIED) {
             open(Intent(SysSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SysSettings.EXTRA_APP_PACKAGE, packageName))
         }
@@ -396,6 +553,7 @@ class MainActivity : AppCompatActivity() {
             settings.showDot = false
             OverlayService.stop(this)
         }
+        refreshHeadline()
     }
 
     private fun bindSwitch(id: Int, initial: Boolean, onChange: (Boolean) -> Unit) {
