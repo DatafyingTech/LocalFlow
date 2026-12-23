@@ -92,7 +92,7 @@ class Source:
     """One capture device: its timeline, its loudness history and its open segment."""
 
     def __init__(self, kind: str, source_id: str, detect: Detector, *, end_silence_ms: int = 800,
-                 max_segment_s: float = 12):
+                 max_segment_s: float = 10):
         self.kind, self.source_id = kind, source_id
         self._detect = detect
         self._end_silence = int(end_silence_ms * RATE / 1000)
