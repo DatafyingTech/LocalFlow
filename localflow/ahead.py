@@ -1,0 +1,361 @@
+"""Speech to text while the user is still speaking, with any engine that turns audio into text.
+
+`Stitcher` keeps the text of a growing recording. The part that is not final yet is transcribed again
+at each pause, so the model always hears whole sentences. A sentence becomes final when the model,
+having heard what follows, still ends it at the same pause; the audio is then cut there. A window
+that grows long without such a place is cut inside a sentence, at a pause up to which two passes heard
+the same words if there is one: the next window starts a few seconds earlier, and the words that both
+heard join the two. A processor is spared the second pass (`once`): every window is cut that way.
+
+`Ahead` runs a Stitcher beside a recording, so that at most the last sentences are left to do when
+the key is released, and nothing if the user had paused first.
+"""
+from __future__ import annotations
+
+import difflib
+import logging
+import re
+import threading
+import time
+from typing import Any, Callable
+
+import numpy as np
+
+log = logging.getLogger("localflow.ahead")
+
+FRAME_S = 0.02
+PAUSE_S = 0.2  # quiet for this long counts as a pause
+OVERLAP_S = 4.0  # said again to the model after a cut inside a sentence
+JOIN_WORDS = 4  # so many equal words in a row join two windows
+MAX_WINDOW_S = 20.0
+
+
+class Stopped(Exception):
+    """The transcription was told to stop."""
+
+
+# -------------------------------------------------------------------------------- loudness
+def levels(audio: np.ndarray, sr: int) -> np.ndarray:
+    """Loudness (RMS) of every 20 ms."""
+    n = int(FRAME_S * sr)
+    k = audio.size // n
+    blocks = audio[: k * n].reshape(k, n)
+    return np.sqrt(np.einsum("ij,ij->i", blocks, blocks) / n)
+
+
+def pause_level(lv: np.ndarray) -> float:
+    """Below this, somebody who was speaking has probably paused. A wrong guess costs time only."""
+    return max(2.5 * float(np.percentile(lv, 5)), 0.06 * float(np.percentile(lv, 90))) if lv.size else 0.0
+
+
+def silence_level(lv: np.ndarray) -> float:
+    """Up to this, nothing is said, not even quietly: hardly louder than the quietest fifth of a
+    second, or 40 dB below the speech. 0 when there is too much noise to tell."""
+    n = int(PAUSE_S / FRAME_S)
+    if lv.size < n:
+        return 0.0
+    calm = float(np.convolve(lv, np.ones(n) / n, "valid").min())
+    loud = float(np.percentile(lv, 90))
+    return max(1.5 * calm, 0.01 * loud) if calm < 0.1 * loud else 0.0
+
+
+def quietest(audio: np.ndarray, sr: int, first_s: float, last_s: float) -> int:
+    """The middle of the quietest tenth of a second between those times."""
+    lv = levels(audio[int(first_s * sr): int(last_s * sr)], sr)
+    n = 5
+    if lv.size < n:
+        return min(audio.size, int(last_s * sr))
+    return int((first_s + (int(np.convolve(lv, np.ones(n), "valid").argmin()) + n / 2) * FRAME_S) * sr)
+
+
+# -------------------------------------------------------------------------------- words
+def _plain(word: str) -> str:
+    return re.sub(r"\W", "", word).lower()
+
+
+def _ends_sentence(word: str) -> bool:
+    return word.rstrip("\"')").endswith((".", "?", "!"))
+
+
+def join(before: list[str], after: list[str]) -> list[str] | None:
+    """One text from two that overlap: the end of `before` was heard again at the start of `after`.
+    None when it is not certain where they meet."""
+    a = [_plain(w) for w in before[-40:]]
+    b = [_plain(w) for w in after[:40]]
+    m = difflib.SequenceMatcher(None, a, b, autojunk=False).find_longest_match()
+    if m.size < JOIN_WORDS:
+        return None
+    run = a[m.a: m.a + m.size]
+    for words in (a, b):
+        if sum(words[i: i + m.size] == run for i in range(len(words))) > 1:
+            return None  # said more than once
+    for words, at in ((a, m.a), (b, m.b)):  # "one two one two one two": it fits in several ways
+        shifted = words[at + 1: at + m.size]
+        if any(run[: m.size - k] == run[k:] for k in range(1, len(shifted) // 2 + 1)):
+            return None
+    half = m.size // 2  # each window is surest in its middle
+    return before[: len(before) - len(a) + m.a + half] + after[m.b + half:]
+
+
+class Stitcher:
+    """The text of a recording that may still be growing. `decode(audio)` transcribes one window.
+
+    `hear` and `finish` take the audio from `self.start` on, where the text that is not final begins.
+    """
+
+    def __init__(self, decode: Callable[[np.ndarray], str], sr: int = 16000, max_s: float = MAX_WINDOW_S,
+                 keep_s: float = 0.0, long_s: float = MAX_WINDOW_S, once: bool = False):
+        self.decode, self.sr, self.max_s = decode, sr, max_s
+        self.keep_s = keep_s  # shorter windows are left whole
+        self.long_s = long_s  # longer ones are cut inside a sentence too
+        self.once = once  # do not transcribe anything twice to be sure of it, except the overlap
+        self.start = 0  # sample
+        self.done: list[str] = []  # final words
+        self._before: list[str] = []  # after a cut inside a sentence: the words up to `_cut`, from the last window
+        self._cut = 0  # sample, counted from `start`
+        self._pauses: list[tuple[int, list[str]]] = []  # what was heard up to earlier pauses: (samples from `start`, words)
+
+    def hear(self, audio: np.ndarray, at_pause: bool = False) -> list[str]:
+        """The words after `done`. Moves `start` forward if the model confirms the end of a sentence."""
+        start = self.start
+        words = self._words(audio)
+        size = audio.size - (self.start - start)
+        if at_pause and self.once:
+            if words:
+                self._go_on(audio[audio.size - size:], words, size)
+        elif at_pause:
+            sure = [(upto, len(heard), heard) for upto, heard in reversed(self._pauses)  # heard twice, with the same words
+                    if len(heard) < len(words) and [*map(_plain, heard)] == [*map(_plain, words[: len(heard)])]]
+            for upto, n, heard in sure if size > self.keep_s * self.sr else ():
+                if _ends_sentence(heard[-1]) and _ends_sentence(words[n - 1]):
+                    self._final(words[:n], upto)
+                    return words[n:]
+            if words:
+                self._pauses.append((size, words))
+            if sure and size > self.long_s * self.sr:
+                upto, n, _ = sure[0]
+                self._go_on(audio[audio.size - size:], words[:n], upto)
+        return words
+
+    def _words(self, audio: np.ndarray) -> list[str]:
+        words = self.decode(audio).split()
+        if not self._before:
+            return words
+        both = join(self._before, words)
+        if both is not None:
+            return both
+        self._final(self._before, self._cut)  # a clean cut then
+        rest = audio[self._cut:]
+        return self.decode(rest).split() if rest.size else []
+
+    def _final(self, words: list[str], size: int) -> None:
+        self.done += words
+        self.start += size
+        self._before, self._pauses = [], []
+
+    def cut(self, audio: np.ndarray) -> None:
+        """Move `start` forward in any case. `audio` is as long as a window may get."""
+        end = audio.size / self.sr
+        at = quietest(audio, self.sr, end * 0.7, end)
+        start = self.start
+        words = self._words(audio[:at])
+        if self.start != start:  # it has just moved
+            at -= self.start - start
+            audio = audio[self.start - start:]
+        if not words or not self._go_on(audio, words, at):
+            self._final(words, at)
+
+    def _go_on(self, audio: np.ndarray, words: list[str], at: int) -> bool:
+        """`words` were heard up to `at`, inside a sentence: the next window starts a little earlier.
+        False if that is hardly any progress."""
+        again = at / self.sr - OVERLAP_S
+        if again < 2.0:
+            return False
+        back = quietest(audio, self.sr, max(1.0, again - 2.0), again)
+        self._before, self._pauses = words, []
+        self._cut = at - back
+        self.start += back
+        return True
+
+    def finish(self, audio: np.ndarray) -> str:
+        """The whole text. `audio` is everything from `start` to the end of the recording."""
+        n = int(self.max_s * self.sr)
+        while audio.size > n:
+            start = self.start
+            self.cut(audio[:n])
+            audio = audio[self.start - start:]
+        return self.text(self._words(audio) if audio.size else self._before)
+
+    def text(self, words: list[str]) -> str:
+        return " ".join([*self.done, *words])
+
+
+# -------------------------------------------------------------------------------- beside a recording
+class Ahead:
+    """Transcribes a recording while it is made.
+
+    `blocks(n)` gives the recorder's 20 ms blocks from the nth on. `decode(audio, stop)` transcribes;
+    `free()` says whether the engine may be used now. It works when `min_s` of speech are new. `cost_s(seconds)` is how long a window of that
+    length takes here, `rest` how many times as long as it worked the engine then rests. `wake()` keeps
+    a graphics card fast. `repair()` is tried once when the engine fails, while the user still speaks.
+    """
+
+    POLL_S = 0.03
+    WAKE_S = 1.0  # the card slows down again after about this long
+    AWAKE_S = 30.0  # it may rest when nothing was said for so long
+
+    def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
+                 stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], None] | None = None,
+                 repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S, keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False,
+                 rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
+        self._blocks, self._decode, self._new_stop, self._free = blocks, decode, stop, free
+        self._wake, self._repair = wake, repair
+        self.sr, self.max_s, self.min_s, self.rest, self.cost_s = sr, max_s, min_s, rest, cost_s
+        self._text = Stitcher(self._run, sr, max_s, keep_s, long_s, once)
+        self._got: list[np.ndarray] = []  # blocks from `_first` on
+        self._lv: list[float] = []  # their loudness
+        self._first = 0  # sample
+        self._seen = 0  # blocks taken from the recorder
+        self._heard: tuple[int, list[str]] | None = None  # (sample, words after `done` up to there)
+        self._running = 0  # sample up to which the transcription now running reaches; 0 = none
+        self._began = 0.0  # when that started
+        self._stop: Any = None
+        self._next = 0.0  # not before this time
+        self._closed = threading.Event()
+        self._busy = threading.Lock()
+        self.runs = 0
+        self.failed: Exception | None = None
+
+    @property
+    def transcribes(self) -> bool:
+        """False if it only keeps the card awake."""
+        return self._decode is not None
+
+    def start(self) -> "Ahead":
+        threading.Thread(target=self._loop, name="ahead", daemon=True).start()
+        return self
+
+    def _run(self, audio: np.ndarray) -> str:
+        return self._decode(audio, self._stop)
+
+    # ---------------------------------------------------------------- while recording
+    def _loop(self) -> None:
+        worked = time.monotonic()
+        woke = worked - self.WAKE_S
+        while not self._closed.is_set():
+            now = time.monotonic()
+            try:
+                if self._decode is not None and self.failed is None and self.step(now):
+                    worked = woke = time.monotonic()
+                elif (self._wake is not None and now - woke >= self.WAKE_S and now - worked < self.AWAKE_S
+                      and self._free()):
+                    self._wake()
+                    woke = time.monotonic()
+            except Stopped:
+                pass
+            except Exception as e:  # noqa: BLE001 - at worst everything is transcribed when the recording is finished
+                self._broken(e.with_traceback(None))  # frames in it would keep the engine's memory
+            self._closed.wait(self.POLL_S)
+
+    def _broken(self, e: Exception) -> None:
+        log.warning("transcribing during the recording failed (%s)", str(e).splitlines()[0][:160] if str(e) else type(e).__name__)
+        repair, self._repair = self._repair, None
+        if repair is not None and not self._closed.is_set():
+            try:
+                repair()
+                return
+            except Exception as again:  # noqa: BLE001
+                log.warning("the speech engine could not be loaded again (%s)", type(again).__name__)
+        self.failed, self._wake = e, None
+
+    def step(self, now: float) -> bool:
+        """Look at what was recorded since, and transcribe if this is a good moment."""
+        new = self._blocks(self._seen)
+        self._seen += len(new)
+        self._got += new
+        self._lv += [float(np.sqrt(np.dot(b, b) / max(1, b.size))) for b in new]
+        while self._got and self._first + self._got[0].size <= self._text.start:
+            self._first += self._got.pop(0).size
+            self._lv.pop(0)
+        if now < self._next or not self._got:
+            return False
+        what = self._due()
+        if not what or not self._free():
+            return False
+        with self._busy:
+            text, t = self._text, time.monotonic()
+            window = np.concatenate(self._got)[text.start - self._first:]
+            end = text.start + window.size
+            self._stop, self._running, self._began = self._new_stop(), end, t
+            try:
+                if self._closed.is_set():
+                    return False
+                if what == "cut":
+                    self._heard = None
+                    text.cut(window)
+                else:
+                    words = text.hear(window, at_pause=True)
+                    self._heard = end, words
+                self.runs += 1
+            finally:
+                self._running = 0
+            took = time.monotonic() - t
+            self._next = now + took * (1 + self.rest)
+        return True
+
+    def _due(self) -> str:
+        lv = np.array(self._lv)
+        length = lv.size * FRAME_S
+        if length >= self.max_s - 0.5:
+            return "cut"
+        loud = np.flatnonzero(lv > pause_level(lv))
+        if not loud.size:
+            return ""
+        last = int(loud[-1]) + 1  # the last block with speech in it
+        heard = self._heard[0] if self._heard else self._text.start
+        new = (self._first + last * FRAME_S * self.sr - heard) / self.sr
+        if new <= 0 or new < self.min_s and (self._text.once or length < self.min_s):
+            return ""
+        # work that may turn out useless is worth a wait as long as itself; `once`, none is useless
+        need = PAUSE_S if self._text.once else min(max(PAUSE_S, self.cost_s(length)), 0.8)
+        return "hear" if (lv.size - last) * FRAME_S >= need else ""
+
+    # ---------------------------------------------------------------- when it is over
+    def close(self) -> None:
+        """The recording has ended. `finish` or `cancel` follows."""
+        self._closed.set()
+
+    def cancel(self) -> None:
+        """Forget it, at once."""
+        self._closed.set()
+        stop = self._stop
+        if stop is not None:
+            stop.set()
+
+    def make_way(self) -> None:
+        """Somebody else is waiting for the engine: what is running now is done again later."""
+        stop = self._stop
+        if self._running and stop is not None:
+            stop.set()
+
+    def finish(self, audio: np.ndarray) -> str:
+        """The text of the whole recording. May be called again if the engine failed."""
+        self._closed.set()
+        running, stop = self._running, self._stop
+        if running and stop is not None and not self._only_silence_after(audio, running) and not self._nearly_done():
+            stop.set()
+        with self._busy:
+            self._stop = None
+            text = self._text
+            if self._heard and self._only_silence_after(audio, self._heard[0]):
+                return text.text(self._heard[1])
+            return text.finish(audio[text.start:])
+
+    def _nearly_done(self) -> bool:
+        """`once`: waiting for it, and then for the overlap and the rest, is quicker than all of it again."""
+        return self._text.once and time.monotonic() - self._began > self.cost_s(OVERLAP_S + 1) > 0
+
+    def _only_silence_after(self, audio: np.ndarray, sample: int) -> bool:
+        first = max(0, min(self._text.start, sample - self.sr))
+        lv = levels(audio[first:], self.sr)
+        return bool(np.all(lv[int((sample - first) / self.sr / FRAME_S):] <= silence_level(lv)))

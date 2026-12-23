@@ -28,9 +28,9 @@ audio:
   normalize_dbfs: -3.0
   max_seconds: 1200             # hands-free safety cap (20 min)
   # How hands-free (double-tap PTT / Ctrl+Win+Space / click the dot) behaves:
-  #   whole   - default. Records everything and does nothing until you stop, then transcribes the
-  #             whole speech in one pass and cleans it at cleanup.handsfree_level. Nothing is
-  #             pasted while you talk, so nothing can be cut off mid-sentence.
+  #   whole   - default. Shows nothing until you stop, then cleans the whole speech at
+  #             cleanup.handsfree_level and pastes it. Finished sentences are transcribed while you
+  #             talk, so the wait at the end hardly depends on how long you spoke.
   #   chunked - the old behaviour: a pause in your speech closes a chunk, which is transcribed and
   #             pasted while you keep talking. Live text, at the cost of accuracy across a pause.
   handsfree_mode: whole

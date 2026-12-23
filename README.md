@@ -266,7 +266,7 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 |---|---|
 | **Dictate one thing** | Hold **Ctrl+Win**, talk, release |
 | **Keep dictating** | **Double-tap Ctrl+Win**, press **Ctrl+Win+Space**, or click the dot. Talk as long as you like; nothing is pasted until you stop |
-| **Stop dictating** | Tap **Ctrl+Win** again, press **Ctrl+Win+Space**, or click the dot. The whole speech is transcribed and cleaned in one pass, then pasted. **Esc** stops and throws it away |
+| **Stop dictating** | Tap **Ctrl+Win** again, press **Ctrl+Win+Space**, or click the dot. The whole speech is cleaned in one pass, then pasted. **Esc** stops and throws it away |
 | **Throw away what you just said** | **Esc** while still holding |
 | **Paste that again** | **Shift+Alt+Z** |
 | **Extra-polished version** | Hold **Ctrl+Win+Alt** instead (slower, rewrites for clarity) |

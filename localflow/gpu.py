@@ -60,6 +60,21 @@ def speech_on_nvidia() -> bool:
     return nvidia_present()
 
 
+def free_mb() -> int | None:
+    """Free memory of the first NVIDIA card, or None when the driver does not say."""
+    class Memory(ctypes.Structure):
+        _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+
+    try:
+        nvml = ctypes.CDLL("nvml.dll" if sys.platform == "win32" else "libnvidia-ml.so.1")
+        card, memory = ctypes.c_void_p(), Memory()
+        if nvml.nvmlInit_v2() or nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(card)):
+            return None
+        return None if nvml.nvmlDeviceGetMemoryInfo(card, ctypes.byref(memory)) else int(memory.free >> 20)
+    except (OSError, AttributeError):
+        return None
+
+
 CPU_MODE_NOTE = "CPU mode (as configured): running without CUDA"
 
 

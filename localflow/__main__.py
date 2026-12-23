@@ -26,9 +26,10 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, winfocus
+from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, winfocus
+from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
-from .asr import (PARAKEET_MODEL, CudaNotActiveError, create_engine, download_size, model_is_cached,
+from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, model_is_cached,
                   parakeet_quantization)
 from .call import CallManager
 from .callasr import SharedEngine, StreamingEngine
@@ -44,6 +45,10 @@ LOG_PATH = config.PROJECT_DIR / "localflow.log"
 # A transcription slower than this is not the engine being slow; it is the GPU being busy.
 # Measured normal range on a free RTX 4070 SUPER: 85-400 ms.
 SLOW_ASR_MS = 1000.0
+# On the CPU it depends on the length: a laptop needs 50-100 ms for a second of speech.
+SLOW_CPU_SHARE = 0.25
+# the user is told that a dictation is still being worked on after this long
+PATIENCE_S = 4.0
 
 
 class ASRError(RuntimeError):
@@ -105,6 +110,9 @@ class App:
     calls: CallManager | None = None
     llm_trial: LlmTrial | None = None
     _switching = False  # the other speech model is being downloaded or loaded
+    _ahead: Ahead | None = None  # transcribes the recording that is being made
+    _awake: Ahead | None = None  # keeps the card awake while the phone records
+    _cost_s = 0.0  # seconds of work for a second of speech, measured
 
     def __init__(self, cfg: dict, cfg_path: Path):
         self.cfg = cfg
@@ -827,6 +835,7 @@ class App:
             self.set_state("error", "Mic error")
             log.error("recorder.start failed: %s", e)
             return
+        self._ahead = self._start_ahead()
         self.set_state("listening")
         beep("start", self._sounds())
         self._start_level_feed()
@@ -845,7 +854,7 @@ class App:
             return
         if held_ms <= self.tap_max_ms:
             # a tap (possibly the first half of a double-tap) is not an utterance
-            self.recorder.cancel()
+            self._drop_recording()
             self.set_state("idle")
             return
         self._submit(self.recorder.stop(), self.polish_mode, False)
@@ -854,7 +863,11 @@ class App:
     def _submit(self, audio, polish: bool | str, from_handsfree: bool) -> None:
         """Queue a finished recording. The state changes first: the next one may start right away."""
         self.set_state("processing")
-        self._queue.put((audio, polish, from_handsfree))
+        ahead, self._ahead = self._ahead, None
+        if ahead is not None:
+            ahead.close()
+        inject.look_at_clipboard()
+        self._queue.put((audio, polish, from_handsfree, ahead))
 
     def toggle_handsfree(self) -> None:
         if not self.ready:
@@ -864,7 +877,7 @@ class App:
             return
         if self.handsfree:
             self.handsfree = False
-            # whole: one transcription of the whole speech, cleaned at the enhanced level
+            # whole: the text of the whole speech at once, cleaned at the enhanced level
             self._submit(self.recorder.stop(),
                          self.cfg["cleanup"].get("handsfree_level", "high") if self._handsfree_whole() else False, True)
             beep("handsfree_off", self._sounds())
@@ -874,8 +887,11 @@ class App:
             try:
                 if self.state == "listening" and self.recorder.recording:
                     self.recorder.set_chunked(chunked)  # PTT hold upgraded to hands-free
+                    if chunked:
+                        self._drop_ahead()
                 else:
                     self.recorder.start(chunked=chunked)
+                    self._ahead = None if chunked else self._start_ahead()
             except Exception as e:
                 log.error("recorder.start failed: %s", e)
                 return
@@ -890,7 +906,7 @@ class App:
                 log.info("hands-free on (chunked: paste at each %d ms pause)",
                          self.cfg["audio"].get("handsfree_silence_ms", 700))
             else:
-                log.info("hands-free on (whole: transcribe everything when you stop; cleanup level %s)",
+                log.info("hands-free on (whole: pasted when you stop; cleanup level %s)",
                          self.cfg["cleanup"].get("handsfree_level", "high"))
 
     def _handsfree_whole(self) -> bool:
@@ -898,7 +914,7 @@ class App:
 
     def _on_chunk(self, audio) -> None:
         """Called from the audio thread when a hands-free pause closes a chunk."""
-        self._queue.put((audio, False, True))
+        self._queue.put((audio, False, True, None))
 
     def _on_max_duration(self) -> None:
         log.info("max duration reached; finalising")
@@ -909,7 +925,7 @@ class App:
 
     def cancel(self) -> None:
         if self.state in ("listening", "handsfree") or self.handsfree:
-            self.recorder.cancel()
+            self._drop_recording()
             self.handsfree = False
             self.set_state("idle")
             beep("cancel", self._sounds())
@@ -924,6 +940,84 @@ class App:
     def _takes_line_breaks(method: str) -> bool:
         """Typed text presses Enter at a line break, and a terminal runs every pasted line."""
         return method == "paste" and layout.destination(winfocus.foreground().process) != "terminal"
+
+    def _drop_recording(self) -> None:
+        self.recorder.cancel()
+        self._drop_ahead()
+
+    def _drop_ahead(self) -> None:
+        ahead, self._ahead = self._ahead, None
+        if ahead is not None:
+            ahead.cancel()
+
+    # ------------------------------------------------------------------ transcribing during the recording
+    def _start_ahead(self) -> Ahead | None:
+        """Transcribe this recording while it is made, and keep a graphics card awake meanwhile. The
+        processor of a laptop is spared: it does nothing until 8 s were said, and nothing twice."""
+        engine = self.engine
+        on_card = getattr(engine, "on_gpu", bool)()
+        pieces = getattr(engine, "in_pieces", False) and self._window_s() > 0
+        if not pieces and not on_card:
+            return None
+        number = self.recorder.number
+        pace = dict(keep_s=12.0, long_s=15.0, min_s=0.6, rest=0.5) if on_card else \
+            dict(once=True, min_s=8.0, rest=1.0)
+        return Ahead(
+            lambda first: self.recorder.blocks(first, number), self._decode_ahead if pieces else None,
+            stop=Stop, free=self._engine_idle, wake=self._wake_card if on_card else None,
+            repair=lambda: self.replace_engine(failed=engine), sr=self.recorder.sr, max_s=self._window_s(),
+            cost_s=lambda seconds: self._cost_s * seconds, **pace).start()
+
+    def _engine_idle(self) -> bool:
+        """Nobody else needs the speech engine now."""
+        return not (self.paused or self.engine is None or self._queue.unfinished_tasks
+                    or self._pipe_lock.locked() or self.engine_lock().waiting())
+
+    def _keep_awake(self) -> None:
+        """The phone is recording: have the card awake when the recording arrives."""
+        self._stop_awake()
+        if self.engine is not None and self.ready and not self.paused and self.engine.on_gpu():
+            self._awake = Ahead(lambda n: [], None, stop=Stop, free=self._engine_idle, wake=self._wake_card).start()
+            timer = threading.Timer(Ahead.AWAKE_S, self._awake.cancel)
+            timer.daemon = True
+            timer.start()
+
+    def _stop_awake(self) -> None:
+        awake, self._awake = self._awake, None
+        if awake is not None:
+            awake.cancel()
+
+    def _wake_card(self) -> None:
+        if self.engine_lock().acquire(blocking=False):  # otherwise it is awake
+            try:
+                self.engine.wake()
+            finally:
+                self.engine_lock().release()
+
+    def _decode_ahead(self, audio, stop: Stop | None) -> str:
+        """One window of the recording being made, or its last one (without `stop`)."""
+        audio = self.recorder.prepare(audio)
+        lock = self.engine_lock()
+        while not lock.acquire(timeout=-1 if stop is None else 0.05):
+            if stop.is_set():
+                raise Stopped
+        try:
+            t = time.perf_counter()
+            with cpu.full_speed():
+                text = self.engine.transcribe(audio, stop) if self.engine.can_stop else self.engine.transcribe(audio)
+            seconds = len(audio) / self.recorder.sr
+            if seconds > 3:
+                cost = (time.perf_counter() - t) / seconds
+                self._cost_s = cost if not self._cost_s else 0.7 * self._cost_s + 0.3 * cost
+            return text
+        finally:
+            lock.release()
+
+    def _window_s(self) -> float:
+        """The longest piece of audio the engine gets, 0 = everything in one go."""
+        wanted = float((self.cfg.get("asr") or {}).get("max_chunk_s", 30) or 0)
+        limit = getattr(self.engine, "window_s", 0.0) or MAX_WINDOW_S
+        return min(wanted, limit) if wanted > 0 else 0.0
 
     def repaste(self) -> None:
         icfg = self.cfg["inject"]
@@ -943,10 +1037,10 @@ class App:
     # ------------------------------------------------------------------ pipeline
     def _worker_loop(self) -> None:
         while True:
-            audio, polish, from_handsfree = self._queue.get()
+            audio, polish, from_handsfree, ahead = self._queue.get()
             try:
                 with self._pipe_lock:
-                    self._process(audio, polish, from_handsfree)
+                    self._process(audio, polish, from_handsfree, ahead)
             except Exception:
                 log.exception("pipeline failed")
                 saved = self._save_failed_audio(audio)
@@ -995,24 +1089,20 @@ class App:
                 self.engine.warmup()
 
     def _transcribe(self, prepared) -> str:
-        """engine.transcribe, in pieces of at most asr.max_chunk_s for long Parakeet clips.
+        """engine.transcribe, in pieces that overlap when the clip is longer than the engine takes.
 
         faster-whisper windows long audio itself, so Whisper always gets the whole clip.
         """
-        with self.engine_lock():
-            max_s = float((self.cfg.get("asr") or {}).get("max_chunk_s", 30) or 0)
-            if getattr(self.engine, "name", "") == "whisper" or max_s <= 0:
-                return self.engine.transcribe(prepared)
+        with self.engine_lock(), cpu.full_speed():
+            max_s = self._window_s()
             sr = getattr(getattr(self, "recorder", None), "sr", 16000)
-            pieces = audiomod.split_on_pauses(prepared, sr, max_s=max_s, min_s=max_s * 2 / 3)
-            if len(pieces) == 1:
+            if getattr(self.engine, "name", "") == "whisper" or max_s <= 0 or len(prepared) <= max_s * sr:
                 return self.engine.transcribe(prepared)
-            texts = [(self.engine.transcribe(p) or "").strip() for p in pieces]
-            log.debug("long clip transcribed in %d pieces of up to %.0f s", len(pieces), max_s)
-            return " ".join(t for t in texts if t)
+            return Stitcher(self.engine.transcribe, sr, max_s).finish(prepared)
 
     def run_pipeline(self, audio, *, mode: str = "ptt", level_override: str | None = None, app_title: str = "",
-                     line_breaks: bool = True, phone: bool = False) -> PipelineResult:
+                     line_breaks: bool = True, phone: bool = False, ahead: Ahead | None = None,
+                     tell: bool = False) -> PipelineResult:
         """Audio -> text, with no side effects (no state change, injection, history or log line).
 
         mode: "ptt" (one phrase, cleaned at cleanup.level / per_app for `app_title`),
@@ -1021,7 +1111,8 @@ class App:
               sentence-aligned segments).
         `level_override` replaces the mode's level. `line_breaks=False`: the text goes to a place where
         a line break does harm, so lists and letters stay in one line. `phone`: `app_title` is an app on
-        the phone. Raises ASRError if the engine fails.
+        the phone. `ahead` has transcribed some of this audio already. `tell`: say so when it takes
+        long. Raises ASRError if the engine fails.
         """
         t0 = time.perf_counter()
         ccfg = self.cfg["cleanup"]
@@ -1031,21 +1122,21 @@ class App:
             res.empty, res.reason = True, f"dropped: {why}"
             res.timings["total_ms"] = (time.perf_counter() - t0) * 1000
             return res
-        prepared = self.recorder.prepare(audio)
+        patience = threading.Timer(PATIENCE_S, self._tell_waiting)
+        patience.daemon = True
+        if tell:
+            patience.start()
         try:
-            t = time.perf_counter()
-            raw = self._transcribe(prepared)
-            ms_asr = (time.perf_counter() - t) * 1000
-        except Exception as e:
-            # The GPU context dies when the PC wakes from sleep or the display driver resets
-            # ("CUDA failure 999"), and every transcription then fails until the model is
-            # reloaded. Reload once and try again with the SAME audio, so nothing is lost.
-            raw, ms_asr = self._recover_engine_and_retry(prepared, e)
+            raw, ms_asr = self._speech_to_text(audio, ahead)
+        finally:
+            patience.cancel()
         res.raw = raw or ""
         res.timings["asr_ms"] = ms_asr
         if ms_asr > SLOW_ASR_MS:
-            # usually a game, a render or another model holding the card
-            log.warning("slow transcription (%.0f ms) — something else may be using the GPU", ms_asr)
+            if self.engine is None or self.engine.on_gpu():  # usually a game, a render or another model holding the card
+                log.warning("slow transcription (%.0f ms) - something else may be using the GPU", ms_asr)
+            elif ms_asr > SLOW_CPU_SHARE * 1000 * res.audio_s:
+                log.warning("slow transcription (%.0f ms) - the processor may be busy with something else", ms_asr)
         if not raw or not re.search(r"\w", raw):
             # silence / breath noise: the ASR returns nothing (or just punctuation) -> drop quietly
             res.empty, res.reason = True, f"silence ({why})"
@@ -1114,11 +1205,36 @@ class App:
             res.empty, res.reason = True, "cleaned away"
         return res
 
-    def _process(self, audio, polish: bool = False, from_handsfree: bool = False) -> None:
+    def _speech_to_text(self, audio, ahead: Ahead | None) -> tuple[str, float]:
+        """(text, milliseconds). If the engine fails it is loaded again, and the same audio is
+        transcribed again: the CUDA context dies when the PC wakes from sleep or the display driver
+        resets ("CUDA failure 999"), and nothing works until the model is reloaded."""
+        t = time.perf_counter()
+        recording = self._ahead
+        if recording is not None and recording is not ahead:
+            recording.make_way()
+        if ahead is None or not ahead.transcribes:
+            prepared = self.recorder.prepare(audio)
+            again = lambda: self._transcribe(prepared)  # noqa: E731
+        else:
+            prepared, again = audio, lambda: ahead.finish(audio)
+        engine = self.engine
+        try:
+            raw = again()
+        except Exception as e:
+            return self._recover_engine_and_retry(prepared, e, again, engine)
+        return raw, (time.perf_counter() - t) * 1000
+
+    def _tell_waiting(self) -> None:
+        self.tray.notify("Still working on your last dictation. Nothing is lost.", "LocalFlow")
+
+    def _process(self, audio, polish: bool = False, from_handsfree: bool = False, ahead: Ahead | None = None) -> None:
         t_release = time.perf_counter()
         ok, why = self.recorder.is_usable(audio)
         if not ok:
             log.info("clip dropped: %s", why)
+            if ahead is not None:
+                ahead.cancel()
             if not self.handsfree:
                 self._set_worker_state("idle")
             return
@@ -1136,7 +1252,8 @@ class App:
             mode, level_override = "ptt", None
         try:
             res = self.run_pipeline(audio, mode=mode, level_override=level_override, app_title=title,
-                                    line_breaks=self._takes_line_breaks(self._insert_method()))
+                                    line_breaks=self._takes_line_breaks(self._insert_method()),
+                                    ahead=ahead, tell=True)
         except ASRError:
             log.exception("ASR failed")
             self._after_state(ok=False)
@@ -1218,6 +1335,7 @@ class App:
         next to this dictation and stored in its history record as `prev_insert`. `one_line`: the
         phone's field takes a single line, so nothing is laid out.
         """
+        self._stop_awake()
         self.note_last_insert(app, last_insert)
         prev = f" | prev insert: {last_insert}" if last_insert else ""
         res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app, phone=True,
@@ -1297,6 +1415,7 @@ class App:
         """The phone started recording: reload the cleanup model in the background if it was
         unloaded after idling, exactly as the desktop does on hotkey key-down."""
         loaded = True
+        self._keep_awake()
         if not self._llm_off():
             self.llm_mon.check()
         if self.llm is not None and self.llm_ok:
@@ -1391,8 +1510,14 @@ class App:
         threading.Thread(target=_dialog, name="phone-setup", daemon=True).start()
 
     # ------------------------------------------------------------------ shutdown
-    def _recover_engine_and_retry(self, prepared, first_error: Exception) -> tuple[str, float]:
-        """Reload the speech engine after a runtime failure and transcribe the same audio again."""
+    def _recover_engine_and_retry(self, prepared, first_error: Exception, again=None,
+                                  failed=None) -> tuple[str, float]:
+        """Reload the speech engine after a runtime failure and transcribe the same audio again. If the
+        card is of no use any more, the processor does it. `failed` is the engine it happened with."""
+        again = again or (lambda: self._transcribe(prepared))
+        # its frames hold the broken engine: two models at once, on a card that may be nearly full,
+        # made a reload take minutes
+        first_error.__traceback__ = first_error.__context__ = None
         log.warning("ASR failed (%s); reloading the speech engine and retrying this dictation",
                     str(first_error).splitlines()[0][:160])
         try:
@@ -1401,20 +1526,35 @@ class App:
             pass
         try:
             t = time.perf_counter()
-            self.replace_engine()
+            self.replace_engine(failed=failed)
             # no separate warmup: the retry below is the first run anyway, and the user is waiting
             reload_ms = (time.perf_counter() - t) * 1000
             t = time.perf_counter()
-            raw = self._transcribe(prepared)
+            raw = again()
             ms_asr = (time.perf_counter() - t) * 1000
         except Exception as e2:
             log.error("ASR still failing after an engine reload: %s", str(e2).splitlines()[0][:200])
+            e2.__traceback__ = e2.__context__ = None
+            try:
+                return self._transcribe_on_cpu(prepared)
+            except Exception as e3:  # noqa: BLE001
+                log.error("transcribing on the processor failed too: %s", str(e3).splitlines()[0][:200] if str(e3) else type(e3).__name__)
             saved = self._save_failed_audio(prepared)
             self._notify_failed("The speech engine could not recover. Right-click the dot and choose Restart LocalFlow.", saved)
             raise ASRError(str(e2)) from first_error
         log.info("speech engine reloaded in %.0f ms (GPU=%s); the dictation was recovered",
                  reload_ms, self.engine.on_gpu())
         return raw, ms_asr
+
+    def _transcribe_on_cpu(self, prepared) -> tuple[str, float]:
+        """This one dictation, with a model that is loaded for it and forgotten again."""
+        t = time.perf_counter()
+        engine = create_engine(self.cfg, cpu_only=True)
+        engine.load()
+        text = Stitcher(engine.transcribe).finish(prepared) if engine.in_pieces else engine.transcribe(prepared)
+        ms = (time.perf_counter() - t) * 1000
+        log.warning("transcribed on the processor in %.0f ms, because the graphics card failed", ms)
+        return text, ms
 
     def _notify_failed(self, what: str, saved: str) -> None:
         try:

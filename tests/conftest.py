@@ -26,3 +26,11 @@ def _own_appdata(monkeypatch, tmp_path_factory):
     app = sys.modules.get("localflow.__main__")
     if app is not None:  # it reads the variable once, when it is imported
         monkeypatch.setattr(app, "FAILED_AUDIO_DIR", folder / "LocalFlow" / "failed_audio")
+
+
+@pytest.fixture(autouse=True)
+def _own_clipboard(monkeypatch):
+    """No test reads what is on the real clipboard."""
+    inject = sys.modules.get("localflow.inject")
+    if inject is not None:
+        monkeypatch.setattr(inject, "_clip_get", lambda: None)
