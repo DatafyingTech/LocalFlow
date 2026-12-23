@@ -11,8 +11,8 @@ $mine = 'localflow', 'tests', 'tools', 'docs', 'models', '.venv', 'packaging', '
     'requirements.txt', 'requirements-cpu.txt', 'requirements-dev.txt', 'requirements-whisper.txt'
 Write-Host ''
 Write-Host "  This removes LocalFlow from $at"
-Write-Host '  with its settings, its dictation history and its speech models.'
-Write-Host "  Your call transcripts stay in $env:LOCALAPPDATA\LocalFlow\calls"
+Write-Host '  with its settings, its dictation history, its speech models and the AI model for call notes.'
+Write-Host "  Your call transcripts and notes stay in $env:LOCALAPPDATA\LocalFlow\calls"
 Write-Host ''
 if (-not $Yes -and (Read-Host '  Remove it? (y/n)') -notmatch '^[yY]') { Write-Host '  Nothing was removed.'; exit 1 }
 
@@ -35,5 +35,7 @@ foreach ($name in $mine) {
     if (Test-Path -LiteralPath "$at\$name") { Remove-Item -LiteralPath "$at\$name" -Recurse -Force }
 }
 Get-ChildItem -LiteralPath $at -Force -Filter 'config.yaml*' | Remove-Item -Force
+$notes = "$env:LOCALAPPDATA\LocalFlow\notes-model"
+if (Test-Path -LiteralPath $notes) { Remove-Item -LiteralPath $notes -Recurse -Force }
 if (@(Get-ChildItem -LiteralPath $at -Force).Count) { Write-Host "  LocalFlow is gone. Files that are not part of it were left in $at" }
 else { Remove-Item -LiteralPath $at -Force; Write-Host '  LocalFlow is gone.' }

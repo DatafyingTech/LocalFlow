@@ -22,10 +22,18 @@ USE
   Longer texts       Click the dot, talk, click it again.
   Caption a call     Move the mouse over the dot and click the headphones. Click the square to
                      stop: the transcript opens. Use a headset for the best result.
+  Notes for a ticket After a call, click the notepad beside the dot. It writes work notes and an
+                     e-mail to the caller. The first time it asks whether it may set up the AI
+                     model for that, which runs on your computer only. Read them before you use them.
   Everything else    Right-click the dot: microphone, volume of the sounds, start with Windows.
 
   Lists, letters and e-mails are laid out by themselves. Try:
   "Shopping list: milk, eggs, bread and paper towels."
+
+
+FOR A TEAM
+  Put a file named team.txt beside "Install LocalFlow", with the name of your team in its first
+  line. The setup then uses that name under the e-mails and does not ask for it.
 
 
 PLEASE NOTE
