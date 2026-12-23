@@ -70,7 +70,7 @@ def _first_names(pattern: re.Pattern[str], text: str) -> list[str]:
     return out
 
 
-def _owner(lines: list[tuple[str, str]], me: str) -> set[str]:
+def owner(lines: list[tuple[str, str]], me: str) -> set[str]:
     """First names of the owner of the phone: said by them, or used by the other side to greet them."""
     return {n.split()[0].lower() for patterns, mine in ((_INTRODUCED, True), (_GREETED, False))
             for p in patterns for side, t in lines if (side == me) == mine for n in _first_names(p, t)}
@@ -80,7 +80,7 @@ def who_by_rules(lines: list[tuple[str, str]], me: str) -> str:
     """The other person's name, from an introduction on their side or a greeting on mine. "" if unsure."""
     mine = [t for side, t in lines if side == me]
     theirs = [t for side, t in lines if side != me]
-    myself = _owner(lines, me)
+    myself = owner(lines, me)
     for texts, patterns in ((theirs, _INTRODUCED), (mine, _GREETED)):
         found = Counter(n for p in patterns for t in texts for n in _first_names(p, t) if n.split()[0].lower() not in myself)
         if found:
@@ -108,6 +108,43 @@ class Interrupted(Exception):
     """Somebody needs the computer now."""
 
 
+def post(address: str, body: dict[str, Any], busy: Callable[[], bool], timeout: float,
+         headers: dict[str, str] | None = None) -> dict[str, Any]:
+    """Send a question to a model on this computer and wait for the answer, but not once `busy`: the connection
+    is closed then, and the model stops at once. Raises Interrupted, OSError or ValueError."""
+    url = urlsplit(address)
+    kind = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+    link = kind(url.hostname, url.port, timeout=timeout)
+    done, got = threading.Event(), []
+
+    def work() -> None:
+        try:
+            link.request("POST", url.path, json.dumps(body), {"Content-Type": "application/json", **(headers or {})})
+            reply = link.getresponse()
+            raw = reply.read()
+            got.append(json.loads(raw) if reply.status == 200 else ValueError(f"HTTP {reply.status}"))
+        except (OSError, ValueError) as e:
+            got.append(e)
+        except Exception as e:
+            got.append(ValueError(type(e).__name__))
+        finally:
+            link.close()
+            done.set()
+
+    # on a thread of its own: Windows does not wake one that waits for an answer when the connection is closed
+    threading.Thread(target=work, name="ask-model", daemon=True).start()
+    while not done.wait(0.05):
+        if busy():
+            try:
+                link.sock.shutdown(socket.SHUT_RDWR)
+            except (OSError, AttributeError):
+                pass
+            raise Interrupted
+    if isinstance(got[0], Exception):
+        raise got[0]
+    return got[0]
+
+
 def ask(client: Any, keep_alive: Any, lines: list[tuple[str, str]], me: str, caller: str, busy: Callable[[], bool],
         timeout: float = 180.0) -> dict[str, str]:
     """What the model makes of the call. Raises Interrupted, OSError or ValueError."""
@@ -121,41 +158,14 @@ def ask(client: Any, keep_alive: Any, lines: list[tuple[str, str]], me: str, cal
         # the same context size as for dictation: another one would make Ollama load the model again
         "options": {"temperature": 0, "num_predict": 90, "num_ctx": client.num_ctx},
     }
-    url = urlsplit(client.host)
-    kind = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
-    link = kind(url.hostname, url.port, timeout=timeout)
-    done, stopped = threading.Event(), threading.Event()
-
-    def watch() -> None:
-        while not done.wait(0.05):
-            if busy():
-                stopped.set()
-                try:
-                    link.sock.shutdown(socket.SHUT_RDWR)  # Ollama stops working on it at once
-                except (OSError, AttributeError):
-                    pass
-                return
-
     try:
-        link.connect()
-        threading.Thread(target=watch, name="call-name-watch", daemon=True).start()
-        link.request("POST", url.path.rstrip("/") + "/api/chat", json.dumps(body), {"Content-Type": "application/json"})
-        reply = link.getresponse()
-        raw = reply.read()
-        if reply.status != 200:
-            raise ValueError(f"HTTP {reply.status}")
-        answer = json.loads(json.loads(raw)["message"]["content"])
+        answer = json.loads(post(client.host.rstrip("/") + "/api/chat", body, busy, timeout)["message"]["content"])
         return {k: str(answer.get(k) or "").strip() for k in SCHEMA["properties"]}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
-        if stopped.is_set():
-            raise Interrupted from e
-        raise e if isinstance(e, (OSError, ValueError)) else ValueError(type(e).__name__) from e
-    finally:
-        done.set()
-        link.close()
+    except (KeyError, TypeError, AttributeError) as e:
+        raise ValueError(type(e).__name__) from e
 
 
-def _said(name: str, lines: list[tuple[str, str]]) -> bool:
+def said(name: str, lines: list[tuple[str, str]]) -> bool:
     """Every word of the name was spoken, so the model did not make it up."""
     spoken = set(re.findall(r"[\w'’-]+", " ".join(t for _, t in lines).lower()))
     words = re.findall(r"[\w'’-]+", name.lower())
@@ -169,11 +179,11 @@ def who_and_about(lines: list[tuple[str, str]], me: str, caller: str, answer: di
         by_model = re.split(r" (?:from|at|with|of) |,", answer["caller"])[0].strip()
         first = by_model.lower().split(" ")[0]
         usable = (by_model.lower() not in (me.lower(), caller.lower(), "unknown", "none", "n/a", "caller", "me")
-                  and first not in _NO_NAME | _owner(lines, me) and _said(by_model, lines))
+                  and first not in _NO_NAME | owner(lines, me) and said(by_model, lines))
         # an introduction that the rules heard is certain; the model may only complete it
         if usable and (not who or who.split()[0].lower() == by_model.split()[0].lower()):
             who = max(who, by_model, key=len)
-        if not who and answer["company"] and _said(answer["company"], lines):
+        if not who and answer["company"] and said(answer["company"], lines):
             who = answer["company"]
         if len(" ".join(t for _, t in lines).split()) >= MIN_WORDS:
             about = answer["about"]
@@ -228,15 +238,15 @@ class Namer:
         self._busy, self._renamed, self._quiet_s = busy, renamed, quiet_s
         self._one = threading.Lock()
 
-    def name(self, path: Path, done: Callable[[Path], None] | None = None) -> threading.Thread:
-        """`done` gets the file under its final name: somebody wants to open it, and an open file must
-        not change its name. So the model has only a moment then."""
-        thread = threading.Thread(target=self._run, args=(path, done), name="call-name", daemon=True)
+    def name(self, path: Path, done: Callable[[Path], None] | None = None, soon: bool = True) -> threading.Thread:
+        """`done` gets the file under its final name. `soon`: somebody waits for it to open, and an open
+        file must not change its name, so the model has only a moment."""
+        thread = threading.Thread(target=self._run, args=(path, done, soon), name="call-name", daemon=True)
         thread.start()
         return thread
 
-    def _run(self, path: Path, done: Callable[[Path], None] | None) -> None:
-        path = self._work(path, time.monotonic() + OPEN_AFTER_S if done else None)
+    def _run(self, path: Path, done: Callable[[Path], None] | None, soon: bool) -> None:
+        path = self._work(path, time.monotonic() + OPEN_AFTER_S if done and soon else None)
         if done:
             done(path)
 
