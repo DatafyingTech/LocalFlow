@@ -78,10 +78,6 @@ def _plain(word: str) -> str:
     return re.sub(r"\W", "", word).lower()
 
 
-def _starts_with(words: list[str], first: list[str]) -> bool:
-    return len(first) <= len(words) and all(_plain(a) == _plain(b) for a, b in zip(words, first))
-
-
 def _ends_sentence(word: str) -> bool:
     return word.rstrip("\"')").endswith((".", "?", "!"))
 
@@ -138,7 +134,7 @@ class Stitcher:
                 self._final(words, size)
                 return []
         elif at_pause:
-            sure = [(upto, len(heard), heard) for upto, heard in reversed(self._pauses) if _starts_with(words, heard)]
+            sure = [(upto, len(heard), heard) for upto, heard in reversed(self._pauses) if self._same(words, heard, upto)]
             for upto, n, heard in sure if size > self.keep_s * self.sr else ():
                 if n < len(words) and _ends_sentence(heard[-1]) and _ends_sentence(words[n - 1]):
                     self._final(words[:n], upto)
@@ -149,6 +145,13 @@ class Stitcher:
                 upto, n, _ = sure[0]
                 self._go_on(audio[audio.size - size:], words[:n], upto, later=len(words) - n)
         return words
+
+    def _same(self, words: list[str], heard: list[str], upto: int, later: int = 0) -> bool:
+        """An earlier pass heard the same words up to there. If that one had missed the last word before the
+        pause, this would look the same: then more words than expected began before the pause."""
+        if len(heard) > len(words) or any(_plain(a) != _plain(b) for a, b in zip(words, heard)):
+            return False
+        return self._times is None or len(words) + later - len(heard) == sum(t >= upto / self.sr - PAUSE_S / 2 for t in self._times)
 
     def _words(self, audio: np.ndarray) -> list[str]:
         words = self._heard(audio)
@@ -193,7 +196,8 @@ class Stitcher:
         if again < 2.0:
             return False
         for upto, heard in reversed(self._pauses):  # an earlier pass that ended there tells it
-            if again - 2.0 <= upto / self.sr <= again + 1.0 and upto >= 2.0 * self.sr and _starts_with(words, heard):
+            if again - 2.0 <= upto / self.sr <= again + 1.0 and upto >= 2.0 * self.sr \
+                    and self._same(words, heard, upto, later):
                 back, overlap = upto, len(words) - len(heard)
                 break
         else:
