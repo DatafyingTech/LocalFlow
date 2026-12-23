@@ -74,6 +74,8 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   **Transcribe with LocalFlow**, and get a `.txt` next to it. [How it works](#transcribe-a-file).
 - **Captions your calls.** Hover over the dot and click the headphones to see what both sides say as they
   say it, and get a transcript when you stop. [How it works](#caption-a-call).
+- **Writes the notes for your ticket.** After a support call, a small AI model on your own computer turns the
+  transcript into work notes and an e-mail to the caller. [How it works](#notes-for-your-ticket).
 - **Whisper-quiet input works.** Every clip is volume-normalized before transcription, so you can
   dictate at a near-silent murmur in a shared room.
 - **Types into fullscreen games.** Games ignore normal paste; LocalFlow switches to real keystrokes.
@@ -358,6 +360,51 @@ Good to know:
 Without an NVIDIA GPU, live text comes from a small extra model (about 131 MB, downloaded once), and
 each finished phrase is then corrected by the main speech model.
 
+### Notes for your ticket
+
+After a support call, LocalFlow can write the work notes and a short e-mail to the caller. Hover over the dot and
+click the notepad beside the transcript, or choose **Write notes for the last call** in the menu. The notes are
+saved beside the transcript, with the same name plus ` - notes`, and open when they are ready:
+
+```
+WORK NOTES
+- Caller reported that the printer at the front desk was offline.
+- Remoted in and restarted the print spooler.
+- Verified that a test page printed.
+
+RESOLUTION EMAIL
+Hi Sandra,
+
+Your printer was offline because its queue had stopped. I restarted it, and a test page printed. If it
+happens again, please reply to this message.
+
+Thank you,
+Alex Example
+Example Support Team
+```
+
+- **It needs an AI model, and asks before it downloads one.** The first click opens a window that says how big it
+  is and what it needs. **Set it up** does the rest, without administrator rights: about 1.6 GB from the publishers'
+  pages, checked against a known SHA-256, kept in `%LOCALAPPDATA%\LocalFlow\notes-model`. The model is
+  [MiniCPM5-2B](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF), run by
+  [llama.cpp](https://github.com/ggml-org/llama.cpp). If Ollama is running with `gemma3:4b`, that is used instead
+  and nothing is downloaded.
+- **Everything stays on your computer.** The model runs there, and only while it writes. Then it is closed and its
+  memory is free again.
+- **Read the notes before you use them.** The model is told to leave out what it is not sure of, and its lines are
+  checked against the transcript, but it can still get something wrong. Suggestions are marked
+  **Advised**, and what is still open **Next**. The e-mail is only written when something was solved.
+- **Passwords, codes and card numbers** said on the call are taken out before the model reads it, and looked for
+  again in what it wrote. They are still in the transcript.
+- **You do not wait for it.** A call of 10 minutes takes one to two minutes on two processor cores, and about 1.7 GB
+  of memory while it writes. It stops at once when you dictate or start the next call, and goes on later.
+- **Once it is set up, notes come after every call.** To have them only when you click, untick **Call notes >
+  Write notes after each call** in the menu (`call.notes: false`). `call.notes_open_when_done: false` saves them
+  without opening them.
+- **Your name and team** for the end of the e-mail: **Call notes > Your name for e-mails...**, or `call.technician`
+  and `call.team`. An empty line is left out.
+- **Call notes > Remove the AI model for notes** gives the disk space back.
+
 ---
 
 ## Transcribe a file
@@ -505,7 +552,9 @@ Everything it writes by default lives in the LocalFlow folder:
 Three things are written elsewhere, only when they apply:
 
 - **the transcript of a call you captioned**, in `%LOCALAPPDATA%\LocalFlow\calls`. It is plain text with
-  what everyone said and when. LocalFlow never deletes it, so delete the ones you do not need;
+  what everyone said and when. LocalFlow never deletes it, so delete the ones you do not need. The
+  [notes](#notes-for-your-ticket) for a call are beside it, and their AI model, if you set it up, in
+  `%LOCALAPPDATA%\LocalFlow\notes-model`;
 - the transcript of a file you chose to transcribe, next to that file, or in
   `%LOCALAPPDATA%\LocalFlow\transcripts` if that folder is read-only;
 - a recording that LocalFlow failed to turn into text, in `%LOCALAPPDATA%\LocalFlow\failed_audio`.
@@ -522,7 +571,8 @@ history:
 
 **The only time LocalFlow uses the network is to install**: pip fetches the Python packages,
 Hugging Face serves each speech model once, and Ollama pulls the cleanup model. If a model is still
-missing when the app starts, it is downloaded then. After that the app
+missing when the app starts, it is downloaded then. The model for call notes is downloaded when you
+click **Set it up**, from GitHub and Hugging Face. After that the app
 sets `HF_HUB_OFFLINE=1` on itself and the only connection it ever makes is to `127.0.0.1:11434`,
 which is Ollama on your own machine. Unplug the network and everything still works.
 
@@ -570,8 +620,8 @@ There is nothing in Add/Remove Programs. In this order:
 `%USERPROFILE%\.ollama`. Remove it with `ollama rm gemma3:4b` if you do not use Ollama for anything
 else, and uninstall Ollama itself from Windows Settings. Python also stays installed; uninstall it
 from Windows Settings if you only added it for LocalFlow. Delete `%LOCALAPPDATA%\LocalFlow` if it
-exists; it holds **your call transcripts**, so keep a copy of the ones you need, and recordings and
-transcripts that could not be saved anywhere else. Nothing else of
+exists; it holds **your call transcripts and notes**, so keep a copy of the ones you need, the AI model for
+call notes, and recordings and transcripts that could not be saved anywhere else. Nothing else of
 LocalFlow's remains except, if you used the right-click menu, a few empty registry keys that do
 nothing.
 
@@ -896,7 +946,8 @@ Built on [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and
 [FastConformer](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) by
 NVIDIA, [onnx-asr](https://github.com/istupakov/onnx-asr),
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [Ollama](https://ollama.com),
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper), and
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper),
+[llama.cpp](https://github.com/ggml-org/llama.cpp), [MiniCPM](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF), and
 [pynput](https://github.com/moses-palmer/pynput).
 
 The idea came from using [Wispr Flow](https://wisprflow.ai) and wanting the same convenience without
@@ -919,6 +970,7 @@ them from third parties, and their terms are yours to follow:
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (speech recognition) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | Free for commercial use. Credit NVIDIA if you redistribute the model or build a product on it. |
 | [FastConformer streaming, English](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) (live captions without an NVIDIA GPU) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | The same. LocalFlow downloads the sherpa-onnx int8 conversion of NVIDIA's model. |
 | [gemma3:4b](https://ollama.com/library/gemma3) (text cleanup, optional) | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | **Not an open-source license.** Google's [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy) applies, and you must pass the same restrictions on to anyone you give it to. |
+| [MiniCPM5-2B](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF) (call notes, only if you set them up) | Apache-2.0 | No restrictions. It runs in [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (optional fallback) | MIT | No restrictions. |
 
 If the Gemma terms do not work for you, set `cleanup.level: none` for rules-only cleanup, or point

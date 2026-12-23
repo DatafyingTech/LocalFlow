@@ -23,6 +23,12 @@ All notable changes to LocalFlow are documented here. The format follows
 - **The volume of the sounds can be set**: right-click the dot, **Sounds**. They are soft notes now, much
   quieter than the old beeps.
 - **The captions can be hidden and shown again** during a call, from the dot and from the menu.
+- **Work notes and an e-mail after a call.** Click the notepad beside the dot, and a small AI model on your
+  computer writes notes for your ticket and, when something was solved, an e-mail to the caller. They are saved
+  beside the transcript. The first click asks before it downloads the model (1.6 GB); after that, notes come by
+  themselves. Passwords, codes and card numbers are left out.
+- **Your name and team under these e-mails**: right-click the dot, **Call notes**. The setup for laptops asks for
+  them, and a file `team.txt` beside it presets the team.
 
 ### Changed
 
