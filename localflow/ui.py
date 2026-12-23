@@ -5,7 +5,8 @@ top, draggable (position persisted in config.yaml), left-click toggles hands-fre
 right-click opens a menu mirroring the tray menu. State is colour only: grey idle, red
 listening, pulsing orange-red hands-free, blinking blue processing, red ring = error.
 It carries the WS_EX_NOACTIVATE extended style so clicking it never steals keyboard focus from
-the text field the user is dictating into.
+the text field the user is dictating into. Hovering over it shows a small panel with the call
+buttons, and a red outer ring means a call is being transcribed.
 
 Both menus are built from one "menu spec" supplied by the app:
     ("label", text)                      disabled header
@@ -27,6 +28,7 @@ from typing import Callable
 from PIL import Image, ImageDraw
 
 from . import __version__
+from .winfocus import monitor_rect
 
 log = logging.getLogger("localflow.ui")
 
@@ -44,6 +46,7 @@ STATES = {
 ACTIVE_STATES = ("listening", "handsfree", "processing")  # the only states that animate
 HANDSFREE_PULSE = ("#f97316", "#fb923c", "#ef4444")  # orange -> bright orange -> red, cycled
 BG = "#1f2937"
+TEXT, BUTTON, BUTTON_HOVER = "#f9fafb", "#374151", "#4b5563"
 TRANSPARENT = "#010203"
 
 WS_EX_NOACTIVATE = 0x08000000
@@ -67,6 +70,38 @@ def make_icon(state: str, size: int = 64) -> Image.Image:
     return img
 
 
+def no_activate(win) -> int:
+    """Keep clicks on a Tk window from taking the keyboard focus, and keep it on top. Returns its
+    window handle, or 0 when that did not work. Call it before the window is first shown."""
+    try:
+        u32 = ctypes.windll.user32
+        hwnd = u32.GetParent(win.winfo_id()) or win.winfo_id()
+        style = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        u32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
+        # HWND_TOPMOST re-assert without activating
+        u32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # NOSIZE|NOMOVE|NOACTIVATE
+        return hwnd
+    except Exception as e:
+        log.debug("WS_EX_NOACTIVATE failed: %s", e)
+        return 0
+
+
+def flat_button(tk, parent, text: str, command: Callable[[], None], font=("Segoe UI", 9)):
+    """A clickable label that lights up under the pointer. Unlike a Button it never takes focus."""
+    b = tk.Label(parent, text=text, bg=BUTTON, fg=TEXT, font=font, padx=9, pady=2, cursor="hand2")
+
+    def click(_ev) -> None:
+        try:
+            command()
+        except Exception:
+            log.exception("button failed")
+
+    b.bind("<Enter>", lambda _ev: b.configure(bg=BUTTON_HOVER))
+    b.bind("<Leave>", lambda _ev: b.configure(bg=BUTTON))
+    b.bind("<ButtonRelease-1>", click)
+    return b
+
+
 def _resolve(items):
     return list(items() if callable(items) else items)
 
@@ -77,6 +112,8 @@ class FlowBar:
 
     W, H = 22, 22
     DOT = 10
+    PANEL_H, PANEL_GAP = 28, 4
+    HOVER_MS, LEAVE_MS = 150, 500
 
     def __init__(
         self,
@@ -85,6 +122,7 @@ class FlowBar:
         on_click: Callable[[], None],
         on_moved: Callable[[int, int], None],
         menu_spec: Callable[[], list],
+        call_spec: Callable[[], list[tuple[str, Callable[[], None]]]] | None = None,
         enabled: bool = True,
     ):
         self.cfg = ui_cfg
@@ -92,6 +130,7 @@ class FlowBar:
         self.on_click = on_click
         self.on_moved = on_moved
         self.menu_spec = menu_spec
+        self.call_spec = call_spec  # buttons of the hover panel: (text, callback)
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self._root = None
@@ -102,6 +141,11 @@ class FlowBar:
         self._hide_job = None
         self._blink = False
         self._tick = 0
+        self._in_call = False
+        self._panel = None
+        self._panel_shown = False
+        self._hover_job = None
+        self._left_at = 0.0  # when the pointer was last seen on the dot or the panel
         self._suppressed = False  # hidden because a fullscreen app is in front (independent of `enabled`)
 
     # ------------------------------------------------------------------ public (thread-safe)
@@ -128,6 +172,9 @@ class FlowBar:
     def set_level(self, level: float) -> None:
         self._level = level
 
+    def set_call(self, active: bool) -> None:
+        self._q.put(("call", bool(active)))
+
     # ------------------------------------------------------------------ tk thread
     def _run(self) -> None:
         try:
@@ -153,6 +200,8 @@ class FlowBar:
         self._canvas.bind("<B1-Motion>", self._motion)
         self._canvas.bind("<ButtonRelease-1>", self._release)
         self._canvas.bind("<ButtonPress-3>", self._popup)
+        self._canvas.bind("<Enter>", self._hover)
+        self._canvas.bind("<Leave>", self._unhover)
         self._place_initial()
         self._draw()
         if self.enabled:
@@ -170,15 +219,7 @@ class FlowBar:
 
     def _apply_noactivate(self) -> None:
         """Clicks on the pill must not move keyboard focus away from the user's text field."""
-        try:
-            hwnd = self._hwnd()
-            u32 = ctypes.windll.user32
-            style = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            u32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
-            # HWND_TOPMOST re-assert without activating
-            u32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # NOSIZE|NOMOVE|NOACTIVATE
-        except Exception as e:
-            log.debug("WS_EX_NOACTIVATE failed: %s", e)
+        no_activate(self._root)
 
     def _place_initial(self) -> None:
         root = self._root
@@ -198,6 +239,8 @@ class FlowBar:
         cx, cy = w / 2, h / 2
         # dark circular background
         c.create_oval(0, 0, w - 1, h - 1, fill=BG, outline=BG)
+        if self._in_call:
+            c.create_oval(1, 1, w - 2, h - 2, outline=STATES["listening"][0], width=2)
         # status dot; grows with mic level while listening, pulses in hands-free, blinks processing
         d = self.DOT
         col = accent
@@ -227,7 +270,13 @@ class FlowBar:
                     return
                 if kind == "state":
                     self._apply_state(*payload)
+                elif kind == "call":
+                    self._in_call = payload
+                    self._draw()
+                    if self._panel_shown:
+                        self._show_panel()  # its buttons are different now
                 elif kind == "hide":
+                    self._hide_panel()
                     root.withdraw()
                 elif kind == "show":
                     if not self._suppressed:
@@ -237,6 +286,7 @@ class FlowBar:
                 elif kind == "suppress":
                     self._suppressed = payload
                     if payload:
+                        self._hide_panel()
                         root.withdraw()
                     elif self.enabled:
                         root.deiconify()
@@ -262,6 +312,85 @@ class FlowBar:
         if state in ("done", "error"):
             self._hide_job = self._root.after(1000 if state == "done" else 2500, lambda: self._apply_state("idle", None))
 
+    # ------------------------------------------------------------------ hover panel
+    def _hover(self, _ev) -> None:
+        if self.call_spec and not self._panel_shown and self._hover_job is None:
+            self._hover_job = self._root.after(self.HOVER_MS, self._show_panel)
+
+    def _unhover(self, _ev) -> None:
+        if self._hover_job is not None:
+            self._root.after_cancel(self._hover_job)
+            self._hover_job = None
+
+    def _show_panel(self) -> None:
+        self._hover_job = None
+        items = self.call_spec()
+        if not items or (self._drag and self._drag[4]):
+            return
+        tk, root = self._tk, self._root
+        first = self._panel is None
+        if first:
+            self._panel = tk.Toplevel(root, bg=BG)
+            self._panel.withdraw()
+            self._panel.overrideredirect(True)
+            self._panel.attributes("-alpha", 0.96)
+        panel = self._panel
+        for child in panel.winfo_children():
+            child.destroy()
+        for text, command in items:
+            def run(command=command) -> None:
+                self._hide_panel()
+                command()
+
+            flat_button(tk, panel, text, run).pack(side="left", padx=2, pady=2, fill="y")
+        panel.update_idletasks()
+        w = panel.winfo_reqwidth()
+        x, y = self._panel_place(w)
+        panel.geometry(f"{w}x{self.PANEL_H}+{x}+{y}")
+        if first:
+            no_activate(panel)
+        self._left_at = time.monotonic()
+        if not self._panel_shown:
+            self._panel_shown = True
+            panel.deiconify()
+            root.after(100, self._watch_pointer)
+
+    def _panel_place(self, w: int) -> tuple[int, int]:
+        """Right of the dot, or left of it near the right edge of the monitor."""
+        x, y = self._root.winfo_x(), self._root.winfo_y()
+        left, top, right, bottom = self._screen()
+        px = x + self.W + self.PANEL_GAP
+        if px + w > right:
+            px = max(left, x - self.PANEL_GAP - w)
+        return px, min(max(top, y + (self.H - self.PANEL_H) // 2), bottom - self.PANEL_H)
+
+    def _screen(self) -> tuple[int, int, int, int]:
+        """Edges of the monitor the dot is on."""
+        return monitor_rect(self._hwnd()) or (0, 0, self._root.winfo_screenwidth(), self._root.winfo_screenheight())
+
+    def _pointer(self) -> tuple[int, int]:
+        return self._root.winfo_pointerxy()
+
+    def _watch_pointer(self) -> None:
+        if not self._panel_shown:
+            return
+        px, py = self._pointer()
+        gap = self.PANEL_GAP
+        for win in (self._root, self._panel):
+            x, y = win.winfo_x(), win.winfo_y()
+            if x - gap <= px < x + win.winfo_width() + gap and y - gap <= py < y + win.winfo_height() + gap:
+                self._left_at = time.monotonic()
+        if time.monotonic() - self._left_at >= self.LEAVE_MS / 1000:
+            self._hide_panel()
+        else:
+            self._root.after(100, self._watch_pointer)
+
+    def _hide_panel(self) -> None:
+        self._unhover(None)
+        if self._panel_shown:
+            self._panel_shown = False
+            self._panel.withdraw()
+
     # ------------------------------------------------------------------ mouse
     def _press(self, ev) -> None:
         self._drag = (ev.x_root, ev.y_root, self._root.winfo_x(), self._root.winfo_y(), False)
@@ -273,6 +402,7 @@ class FlowBar:
         dx, dy = ev.x_root - sx, ev.y_root - sy
         if moved or abs(dx) > 3 or abs(dy) > 3:
             self._drag = (sx, sy, wx, wy, True)
+            self._hide_panel()
             self._root.geometry(f"+{wx + dx}+{wy + dy}")
 
     def _release(self, ev) -> None:
@@ -293,6 +423,7 @@ class FlowBar:
                 log.exception("on_click failed")
 
     def _popup(self, ev) -> None:
+        self._hide_panel()
         tk = self._tk
         try:
             menu = self._build_menu(tk.Menu(self._root, tearoff=0), self.menu_spec())
