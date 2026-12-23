@@ -301,6 +301,10 @@ class Ahead:
         return "hear" if (lv.size - last) * FRAME_S >= need else ""
 
     # ---------------------------------------------------------------- when it is over
+    def close(self) -> None:
+        """The recording has ended. `finish` or `cancel` follows."""
+        self._closed.set()
+
     def cancel(self) -> None:
         """Forget it, at once."""
         self._closed.set()

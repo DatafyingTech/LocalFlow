@@ -149,12 +149,26 @@ def test_cancel_drops_the_recording_and_what_was_transcribed_of_it(talk):
     assert not talk.engine_lock().locked()
 
 
+def test_a_recording_that_waits_its_turn_hears_nothing_of_the_next_one(talk):
+    s = Speech(long_script(5, sentences=10))
+    talk.use(s)
+    half = s.audio.size // 640 * 320
+    with talk._pipe_lock:  # something else is being worked on
+        for part in (s.audio[:half], s.audio[half:]):
+            talk.start_recording()
+            talk.play(part, speed=40)
+            talk.stop_recording()
+    first, second = done(talk)
+    assert " ".join([first, second]).lower().replace("mumble", "").count("w") == len(s.words)
+    assert first.split()[:9] == s.words[:9] and second.split()[-9:] == s.words[-9:]
+
+
 def test_a_tap_leaves_nothing_behind(talk):
     talk.use(Speech("a |"))
     talk.start_recording()
     ahead = talk._ahead
     talk.stop_recording(held_ms=100)
-    assert talk._ahead is None and ahead._closed.is_set() and talk.recorder.blocks(0) == []
+    assert talk._ahead is None and ahead._closed.is_set() and talk.recorder.blocks(0, talk.recorder.number) == []
 
 
 def test_an_engine_that_dies_during_the_recording_costs_no_words(talk, monkeypatch):

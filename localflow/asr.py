@@ -21,6 +21,7 @@ import numpy as np
 from . import gpu
 from .ahead import Stopped
 from .config import resolve_path
+from .spare import WithSpare
 
 log = logging.getLogger("localflow.asr")
 
@@ -585,11 +586,21 @@ class WhisperEngine(Engine):
         return " ".join(s.text.strip() for s in segs).strip()
 
 
+def _for_processor(cfg: dict[str, Any]) -> dict[str, Any]:
+    """The same with the int8 weights, the faster ones on a processor, if they are on disk."""
+    small = {**cfg, "asr": {**cfg["asr"], "parakeet_quantization": "int8"}}
+    return small if cfg["asr"].get("parakeet_model") == PARAKEET_MODEL and model_is_cached(small) else cfg
+
+
 def create_engine(cfg: dict[str, Any], cpu_only: bool = False) -> Engine:
     """The configured engine. `cpu_only` keeps it off the GPU even when CUDA is available."""
     name = (cfg["asr"].get("engine") or "parakeet").lower()
     if name == "parakeet":
-        return ParakeetEngine(cfg, cpu_only)
+        engine = ParakeetEngine(cfg, cpu_only)
+        if cpu_only or not gpu.speech_on_nvidia():
+            return engine
+        need = PARAKEET_VRAM_MB.get(engine.quant, PARAKEET_VRAM_MB[None])
+        return WithSpare(engine, lambda: ParakeetEngine(_for_processor(cfg), cpu_only=True), gpu.free_mb, need)
     if name == "whisper":
         return WhisperEngine(cfg, cpu_only)
     raise ValueError(f"unknown asr.engine {name!r} (parakeet | whisper)")

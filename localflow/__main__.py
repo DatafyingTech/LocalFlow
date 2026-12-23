@@ -853,6 +853,8 @@ class App:
         """Queue a finished recording. The state changes first: the next one may start right away."""
         self.set_state("processing")
         ahead, self._ahead = self._ahead, None
+        if ahead is not None:
+            ahead.close()
         self._queue.put((audio, polish, from_handsfree, ahead))
 
     def toggle_handsfree(self) -> None:
@@ -863,7 +865,7 @@ class App:
             return
         if self.handsfree:
             self.handsfree = False
-            # whole: one transcription of the whole speech, cleaned at the enhanced level
+            # whole: the text of the whole speech at once, cleaned at the enhanced level
             self._submit(self.recorder.stop(),
                          self.cfg["cleanup"].get("handsfree_level", "high") if self._handsfree_whole() else False, True)
             beep("handsfree_off", self._sounds())
@@ -892,7 +894,7 @@ class App:
                 log.info("hands-free on (chunked: paste at each %d ms pause)",
                          self.cfg["audio"].get("handsfree_silence_ms", 700))
             else:
-                log.info("hands-free on (whole: transcribe everything when you stop; cleanup level %s)",
+                log.info("hands-free on (whole: pasted when you stop; cleanup level %s)",
                          self.cfg["cleanup"].get("handsfree_level", "high"))
 
     def _handsfree_whole(self) -> bool:
@@ -935,10 +937,12 @@ class App:
         pieces = getattr(engine, "in_pieces", False) and self._window_s() > 0
         if not pieces and not on_card:
             return None
+        number = self.recorder.number
         pace = dict(keep_s=12.0, min_s=0.6, rest=0.5) if on_card else dict(keep_s=5.0, min_s=5.0, rest=2.0)
         return Ahead(
-            self.recorder.blocks, self._decode_ahead if pieces else None, stop=Stop, free=self._engine_idle,
-            wake=self._wake_card if on_card else None, repair=lambda: self.replace_engine(failed=engine), sr=self.recorder.sr, max_s=self._window_s(),
+            lambda first: self.recorder.blocks(first, number), self._decode_ahead if pieces else None,
+            stop=Stop, free=self._engine_idle, wake=self._wake_card if on_card else None,
+            repair=lambda: self.replace_engine(failed=engine), sr=self.recorder.sr, max_s=self._window_s(),
             cost_s=lambda seconds: self._cost_s * seconds, **pace).start()
 
     def _engine_idle(self) -> bool:
@@ -1193,10 +1197,11 @@ class App:
             again = lambda: self._transcribe(prepared)  # noqa: E731
         else:
             prepared, again = audio, lambda: ahead.finish(audio)
+        engine = self.engine
         try:
             raw = again()
         except Exception as e:
-            return self._recover_engine_and_retry(prepared, e, again)
+            return self._recover_engine_and_retry(prepared, e, again, engine)
         return raw, (time.perf_counter() - t) * 1000
 
     def _tell_waiting(self) -> None:
@@ -1482,9 +1487,10 @@ class App:
         threading.Thread(target=_dialog, name="phone-setup", daemon=True).start()
 
     # ------------------------------------------------------------------ shutdown
-    def _recover_engine_and_retry(self, prepared, first_error: Exception, again=None) -> tuple[str, float]:
+    def _recover_engine_and_retry(self, prepared, first_error: Exception, again=None,
+                                  failed=None) -> tuple[str, float]:
         """Reload the speech engine after a runtime failure and transcribe the same audio again. If the
-        card is of no use any more, the processor does it."""
+        card is of no use any more, the processor does it. `failed` is the engine it happened with."""
         again = again or (lambda: self._transcribe(prepared))
         # its frames hold the broken engine: two models at once, on a card that may be nearly full,
         # made a reload take minutes
@@ -1497,7 +1503,7 @@ class App:
             pass
         try:
             t = time.perf_counter()
-            self.replace_engine()
+            self.replace_engine(failed=failed)
             # no separate warmup: the retry below is the first run anyway, and the user is waiting
             reload_ms = (time.perf_counter() - t) * 1000
             t = time.perf_counter()
