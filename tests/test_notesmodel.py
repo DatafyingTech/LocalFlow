@@ -42,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({}, 401)
         if mode == "stalls":
             time.sleep(60)
-        answer = "" if mode == "empty" else json.dumps({"answer": "three"}) if mode == "good" else "no JSON"
+        answer = {"empty": "", "good": "Three."}.get(mode, "Hi!")
         self._send({"choices": [{"message": {"content": answer}}], "asked": asked})
 
     def log_message(self, *args):
@@ -268,7 +268,7 @@ def test_the_program_is_ended_when_the_answer_is_there(ready, monkeypatch):
     started, start = [], notesmodel.subprocess.Popen
     monkeypatch.setattr(notesmodel.subprocess, "Popen", lambda *a, **k: started.append(start(*a, **k)) or started[-1])
     with notesmodel.NotesModel(config.DEFAULTS)._asking(lambda: False) as ask:
-        assert json.loads(ask([{"role": "user", "content": "x"}], None, 5)) == {"answer": "three"}
+        assert ask([{"role": "user", "content": "x"}], 5) == "Three."
         assert started[0].poll() is None
     assert started[0].poll() is not None
 
@@ -280,7 +280,7 @@ def test_somebody_who_dictates_does_not_wait_for_it(ready, monkeypatch):
     threading.Timer(1.5, lambda: (busy.set(), began.append(time.monotonic()))).start()
     began = []
     with pytest.raises(callname.Interrupted), notesmodel._own_server(busy.is_set) as ask:
-        ask([{"role": "user", "content": "x"}], None, 5)
+        ask([{"role": "user", "content": "x"}], 5)
     assert time.monotonic() - began[0] < 0.5 and started[0].poll() is not None
 
 
@@ -320,5 +320,5 @@ def test_calls_never_go_to_another_computer_or_to_an_ai_that_is_switched_off(mon
 def test_no_call_text_in_the_log(ready, caplog):
     caplog.set_level(logging.DEBUG)
     with notesmodel._own_server(lambda: False) as ask:
-        ask([{"role": "user", "content": "Sandra said"}], None, 5)
+        ask([{"role": "user", "content": "Sandra said"}], 5)
     assert "Sandra" not in caplog.text

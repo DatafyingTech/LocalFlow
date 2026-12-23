@@ -51,15 +51,15 @@ class Download(NamedTuple):
         return self.url.rsplit("/", 1)[1]
 
 
-RUNTIME = Download("https://github.com/ggml-org/llama.cpp/releases/download/b13665/llama-b13665-bin-win-cpu-x64.zip",
-                   27763191, "9a0ff002897762f7b34addbd3db21062c21d794197024d5fc8156325374348be")
+RUNTIME = Download("https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-cpu-x64.zip",
+                   27446602, "6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f")  # the build of v1.2.0
 WEIGHTS = Download("https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
                    1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223")
 GOOD_IN_OLLAMA = ("gemma3:4b",)
 MEMORY_GB = 1.5  # this much must be free
 MEMORY_TEXT = "about 2 GB, only while it writes"
 TIME_TEXT = "a few minutes for a long call, in the background; it makes way when you dictate"
-CONTEXT = 8192
+CONTEXT = 6144
 THREADS = 2
 
 SERVER = "llama-server.exe"
@@ -67,7 +67,6 @@ START_S, ANSWER_S = 180.0, 900.0
 WAITS = (2, 5, 15, 30, 60)  # seconds before a broken download goes on; starts again whenever something arrived
 ROOM = 500_000_000  # left free on the disk
 NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000
-ANSWERS_JSON = {"type": "object", "required": ["answer"], "properties": {"answer": {"type": "string"}}}
 
 
 class Problem(Exception):
@@ -232,14 +231,14 @@ def _end_with_us(process: subprocess.Popen) -> Any:
     return lambda: k32.CloseHandle(ctypes.c_void_p(job))
 
 
-Ask = Callable[..., str]  # (messages, JSON schema or None, most tokens) -> the answer
+Ask = Callable[[list, int], str]  # (messages, most tokens) -> the answer
 
 
 def _start(port: int) -> list[str]:
     at = folder()
     return [str(at / "runtime" / SERVER), "--model", str(at / WEIGHTS.name), "--host", "127.0.0.1", "--port", str(port),
-            "--ctx-size", str(CONTEXT), "--threads", str(THREADS), "--threads-batch", str(THREADS), "--parallel", "1", "--offline", "--no-webui",
-            "--log-disable"]
+            "--ctx-size", str(CONTEXT), "--threads", str(THREADS), "--threads-batch", str(THREADS), "--parallel", "1", "--cache-ram", "0",
+            "--jinja", "--reasoning-budget", "0", "--offline", "--no-webui", "--log-disable"]
 
 
 @contextlib.contextmanager
@@ -261,11 +260,9 @@ def _own_server(busy: Callable[[], bool]) -> Iterator[Ask]:
     release = _end_with_us(process)
     address = f"http://127.0.0.1:{port}"
 
-    def ask(messages: list, schema: dict | None, max_tokens: int) -> str:
-        body = {"messages": messages, "temperature": 0, "max_tokens": max_tokens, "cache_prompt": True,
+    def ask(messages: list, max_tokens: int) -> str:
+        body = {"messages": messages, "temperature": 0, "top_k": 1, "max_tokens": max_tokens, "cache_prompt": False,
                 "chat_template_kwargs": {"enable_thinking": False}}
-        if schema:
-            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}
         reply = callname.post(f"{address}/v1/chat/completions", body, busy, ANSWER_S, {"Authorization": f"Bearer {key}"})
         return reply["choices"][0]["message"]["content"]
 
@@ -358,8 +355,8 @@ class NotesModel:
         # the model for dictation stays loaded as it would after a dictation, and any other goes at once
         keep = self._llm.get("keep_alive", 0) if model == self._llm.get("model") and gpu.nvidia_present() else 0
 
-        def ask(messages: list, schema: dict | None, max_tokens: int) -> str:
-            body = {"model": model, "messages": messages, "stream": False, "keep_alive": keep, **({"format": schema} if schema else {}),
+        def ask(messages: list, max_tokens: int) -> str:
+            body = {"model": model, "messages": messages, "stream": False, "keep_alive": keep,
                     "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT}}
             return callname.post(f"{self._host}/api/chat", body, busy, ANSWER_S)["message"]["content"]
 
@@ -441,8 +438,7 @@ class Setup:
         self.stage = "Trying it out"
         _unpack(archive, at / "runtime")
         with _own_server(stop) as ask:
-            answer = json.loads(ask([{"role": "user", "content": 'Which word follows "one, two,"? Answer in JSON.'}], ANSWERS_JSON, 40))
-            if not answer["answer"].strip():
+            if "three" not in ask([{"role": "user", "content": 'Which word comes next: "one, two, ..."? Answer with that word only.'}], 40).lower():
                 raise Problem(NO_START)
         (at / "ready.json").write_text(json.dumps(_marker()), encoding="utf-8")
         for old in at.iterdir():  # what an earlier version of the app used
