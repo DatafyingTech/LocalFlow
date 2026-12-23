@@ -262,6 +262,18 @@ def test_a_dictation_that_waits_for_the_engine_is_seen(app):
     assert shared.dictation_waiting()
 
 
+@pytest.mark.parametrize("engine, state, waits", [
+    (callasr.StreamingEngine, "listening", True),
+    (callasr.StreamingEngine, "handsfree", False),  # it can go on for minutes
+    (callasr.SharedEngine, "listening", False),  # an NVIDIA card is fast enough
+])
+def test_when_a_finished_segment_waits_for_the_dictation_key(app, engine, state, waits):
+    app.state = state
+    d, call = callasr.Decoder(engine(app), clock=Clock()), FakeCall()
+    d.put(call, seg("a"))
+    assert d._step() is not waits and call.done == ([] if waits else [("a", "hello")])
+
+
 # ---------------------------------------------------------------- the streaming model
 class Recognizer:
     """Hears one letter per 0.1 s."""

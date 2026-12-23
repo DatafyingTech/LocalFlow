@@ -61,7 +61,7 @@ class SharedEngine:
         return self._app.state in ("listening", "handsfree")
 
     def key_held(self) -> bool:
-        return self._app.state == "listening"
+        return False  # it runs on an NVIDIA card, fast enough not to delay the dictation
 
     def partial(self, seg_id: str, audio: np.ndarray) -> str:
         return self._app._transcribe(audio)
@@ -115,6 +115,9 @@ class StreamingEngine(SharedEngine):
         if why != self._logged:
             self._logged = why
             log.info("live captions come from the dictation engine (%s)", why)
+
+    def key_held(self) -> bool:
+        return self._app.state == "listening"
 
     def partial(self, seg_id: str, audio: np.ndarray) -> str:
         if not self.own_thread:
