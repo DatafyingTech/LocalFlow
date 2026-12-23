@@ -47,6 +47,26 @@ object InsertPolicy {
     }
 
     /**
+     * Whether an editor of this input type takes line breaks; null when the type does not tell.
+     * (TYPE_TEXT_FLAG_IME_MULTI_LINE is about the keyboard: the field itself still has one line.)
+     */
+    fun multiline(inputType: Int?): Boolean? = when (inputType?.and(EditorInfo.TYPE_MASK_CLASS)) {
+        null, EditorInfo.TYPE_NULL -> null
+        EditorInfo.TYPE_CLASS_TEXT -> inputType and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE != 0
+        else -> false                                  // numbers, phone numbers, dates
+    }
+
+    /** The text as the field can take it. A field that nothing is known about gets it unchanged. */
+    fun fit(text: String, multiline: Boolean?): String = if (multiline == false) TextSplice.oneLine(text) else text
+
+    /**
+     * Browsers and React Native take a committed line break that comes alone for the Enter key, which
+     * sends the message in many chats. Such a text goes in another way. Null = safe to commit.
+     */
+    fun breakBlocker(text: String): String? =
+        if (text.isBlank() && TextSplice.hasBreak(text)) "a line break alone could act as Enter" else null
+
+    /**
      * Separator rule for a commit at the cursor. [beforeCursor] is the text before the cursor when
      * the editor reported it, else null; then the remembered "previous was hands-free" flag decides
      * on its own (a result never ends in whitespace, so the previous one needs the space).

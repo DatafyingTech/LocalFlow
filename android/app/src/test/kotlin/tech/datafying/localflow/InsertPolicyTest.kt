@@ -21,6 +21,32 @@ class InsertPolicyTest {
     }
 
     @Test
+    fun theInputTypeTellsWhetherAFieldTakesLineBreaks() {
+        assertEquals(true, InsertPolicy.multiline(text or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        assertEquals(false, InsertPolicy.multiline(text or EditorInfo.TYPE_TEXT_VARIATION_URI))
+        assertEquals(false, InsertPolicy.multiline(text or EditorInfo.TYPE_TEXT_FLAG_IME_MULTI_LINE))
+        assertEquals(false, InsertPolicy.multiline(EditorInfo.TYPE_CLASS_NUMBER))
+        assertNull(InsertPolicy.multiline(EditorInfo.TYPE_NULL))
+        assertNull(InsertPolicy.multiline(null))
+    }
+
+    @Test
+    fun onlyAFieldKnownToHaveOneLineLosesTheBreaks() {
+        val list = "To buy:\n- milk\n- eggs"
+        assertEquals("To buy: - milk - eggs", InsertPolicy.fit(list, false))
+        assertEquals(list, InsertPolicy.fit(list, true))
+        assertEquals(list, InsertPolicy.fit(list, null))
+    }
+
+    @Test
+    fun aLineBreakAloneIsNeverCommitted() {
+        assertNotNull(InsertPolicy.breakBlocker("\n"))
+        assertNotNull(InsertPolicy.breakBlocker(" \n\n"))
+        assertNull(InsertPolicy.breakBlocker("Dear Sam,\n\nThank you."))
+        assertNull(InsertPolicy.breakBlocker(" "))
+    }
+
+    @Test
     fun olderAndroidKeepsTheOldOrder() {
         assertEquals(listOf(Method.SETTEXT, Method.PASTE, Method.CLIPBOARD), InsertPolicy.order(32))
         assertEquals(listOf(Method.SETTEXT, Method.PASTE, Method.CLIPBOARD), InsertPolicy.order(26))

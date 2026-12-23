@@ -125,8 +125,8 @@ class OverlayService : Service(), View.OnTouchListener {
     private var snap: ValueAnimator? = null
     /** What the dot shows while nothing is going on: ready, or that the PC is still loading or paused. */
     private var resting = DotView.State.IDLE
-    /** The app the user started to dictate into. */
-    @Volatile private var targetApp: String? = null
+    /** The field the user started to dictate into. */
+    @Volatile private var target: InsertionService.Field? = null
     private var toneGen: ToneGenerator? = null
     /** Foreground-service type we are currently running as (0 below Android 10). */
     private var fgType = 0
@@ -631,6 +631,7 @@ class OverlayService : Service(), View.OnTouchListener {
                 val wav = pendingWav
                 if (wav != null) {
                     toast("Sending your last recording again…")
+                    target = null                            // it goes to the field that is focused now
                     send(wav, pendingMode)
                 } else {
                     // The toast that explained the error is long gone by the time anyone looks at the
@@ -673,8 +674,8 @@ class OverlayService : Service(), View.OnTouchListener {
         rec.start()
         currentMode = mode
         overCancel = false
-        targetApp = null
-        side.execute { targetApp = InsertionService.instance?.focusedPackage() }
+        target = null
+        side.execute { target = InsertionService.instance?.focusedField() }
         // Hide the PC's model reload and the opening of the connection behind the user speaking.
         main.removeCallbacks(keepWarm)
         keepWarm.run()
@@ -732,8 +733,8 @@ class OverlayService : Service(), View.OnTouchListener {
         worker.execute {
             try {
                 // During a long hands-free speech the user may have gone to another app.
-                val app = targetApp.takeIf { mode == ApiClient.MODE_PTT } ?: InsertionService.instance?.focusedPackage()
-                val result = api.dictate(wav.bytes, mode, app, previous, wav.size())
+                val field = target.takeIf { mode == ApiClient.MODE_PTT } ?: InsertionService.instance?.focusedField()
+                val result = api.dictate(wav.bytes, mode, field?.pkg, previous, wav.size(), field?.multiline)
                 main.post { onResult(result, mode) }
             } catch (e: ApiClient.ApiException) {
                 main.post { onError(e) }

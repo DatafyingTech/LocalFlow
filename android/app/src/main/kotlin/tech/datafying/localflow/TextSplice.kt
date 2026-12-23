@@ -36,6 +36,13 @@ object TextSplice {
         return Result(before + piece + after, before.length + piece.length, piece)
     }
 
+    private val BREAKS = Regex("[ \\t]*[\\n\\r\\u000B\\u000C\\u0085\\u2028\\u2029]+\\s*")
+
+    fun hasBreak(text: String): Boolean = BREAKS.containsMatchIn(text)
+
+    /** For a field with a single line: a space where the text has one or more line breaks. */
+    fun oneLine(text: String): String = text.replace(BREAKS, " ")
+
     fun needsSeparator(before: String, separate: Boolean): Boolean =
         separate && before.isNotEmpty() && !before.last().isWhitespace()
 }
