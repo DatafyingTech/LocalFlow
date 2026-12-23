@@ -1,0 +1,210 @@
+"""Who gets the speech engine, and when: dictation, finished call segments, live text."""
+import queue
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+np = pytest.importorskip("numpy")
+
+from localflow import __main__ as main_mod  # noqa: E402
+from localflow import callasr  # noqa: E402
+from localflow.callaudio import RATE, Segment  # noqa: E402
+
+
+class FakeEngine:
+    own_thread = False
+
+    def __init__(self):
+        self.calls, self.is_ready, self.waiting, self.recording, self.fail = [], True, False, False, 0
+
+    def prepare(self): pass
+    def ready(self): return self.is_ready
+    def dictation_waiting(self): return self.waiting
+    def dictating(self): return self.recording
+
+    def partial(self, seg_id, audio):
+        self.calls.append(("partial", seg_id))
+        return "live"
+
+    def final(self, seg_id, audio):
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError("secret words")
+        self.calls.append(("final", seg_id))
+        return "text"
+
+
+class FakeCall:
+    def __init__(self):
+        self.open, self.done, self.lost, self.stopped, self.shown = [], [], [], [], []
+
+    def open_segments(self): return self.open
+    def finished(self, seg, text, took): self.done.append((seg.id, text))
+    def skipped(self, seg): self.lost.append(seg.id)
+    def engine_stopped(self, stopped): self.stopped.append(stopped)
+    def live(self, seg_id, kind, t0, text): self.shown.append((seg_id, text))
+
+
+class Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def seg(ident, seconds=2.0, t1=2.0, kind="caller"):
+    return Segment(ident, kind, "s", t1 - seconds, t1, np.zeros(int(seconds * RATE), np.int16))
+
+
+def opened(ident, seconds):
+    return (ident, "caller", 0.0, np.zeros(int(seconds * RATE), np.float32))
+
+
+@pytest.fixture
+def decoder():
+    """A decoder whose steps the test takes itself."""
+    d = callasr.Decoder(FakeEngine(), clock=Clock())
+    d.call = FakeCall()
+    d._live = d.call
+    return d
+
+
+def test_segments_are_decoded_in_order_and_none_is_skipped(decoder):
+    for i in range(5):
+        decoder.put(decoder.call, seg(f"s-{i}"))
+    decoder.call.open = [opened("o-1", 5)]
+    while decoder._queue:
+        assert decoder._step()
+    assert decoder.engine.calls == [("final", f"s-{i}") for i in range(5)]  # and no live text meanwhile
+    assert decoder._step() and decoder.engine.calls[-1] == ("partial", "o-1")
+
+
+def test_a_waiting_dictation_goes_first(decoder):
+    decoder.put(decoder.call, seg("s-1"))
+    decoder.engine.waiting = True
+    assert not decoder._step() and decoder.engine.calls == []
+    decoder.engine.waiting = False
+    assert decoder._step()
+
+
+def test_segments_wait_until_the_engine_is_loaded(decoder):
+    decoder.put(decoder.call, seg("s-1"))
+    decoder.engine.is_ready = False
+    assert not decoder._step() and decoder.oldest_waiting(decoder.call) == 2.0
+
+
+def test_live_text_needs_a_second_of_speech_and_rests_in_between(decoder):
+    decoder.call.open = [opened("a", 0.5)]
+    assert not decoder._step()
+    decoder.call.open = [opened("a", 2), opened("b", 2)]
+    assert decoder._step() and not decoder._step()
+    decoder._clock.now += 1.6
+    assert decoder._step()
+    assert [c[1] for c in decoder.engine.calls] == ["a", "b"]
+
+
+def test_no_live_text_while_a_dictation_is_recorded(decoder):
+    decoder.call.open = [opened("a", 2)]
+    decoder.engine.recording = True
+    assert not decoder._step()
+
+
+def test_a_stopped_engine_keeps_the_segment_and_retries_after_a_minute(decoder, caplog):
+    decoder.put(decoder.call, seg("s-1"))
+    decoder.engine.fail = 1
+    assert not decoder._step() and decoder.call.stopped == [True]
+    assert not decoder._step()
+    decoder._clock.now += 61
+    assert decoder._step() and decoder.call.done == [("s-1", "text")] and decoder.call.stopped[-1] is False
+    assert "secret" not in caplog.text
+
+
+def test_waiting_audio_is_capped_per_side(decoder, monkeypatch):
+    monkeypatch.setattr(callasr, "MAX_WAITING_S", 5)
+    decoder.put(decoder.call, seg("m-1", kind="me"))
+    for i in range(3):
+        decoder.put(decoder.call, seg(f"c-{i}"))
+    assert decoder.call.lost == ["c-0"]
+    assert decoder.abandon(decoder.call) == 6.0 and not decoder._queue
+
+
+def test_live_text_from_its_own_thread():
+    engine = FakeEngine()
+    engine.own_thread = True
+    d, call = callasr.Decoder(engine), FakeCall()
+    call.open = [opened("a", 0.2)]
+    d.begin(call)
+    deadline = time.time() + 5
+    while not call.shown and time.time() < deadline:
+        time.sleep(0.01)
+    d.end(call)
+    assert call.shown == [("a", "live")]
+
+
+# ---------------------------------------------------------------- the dictation engine
+class Speech:
+    name = "parakeet"
+
+    def __init__(self, broken=False):
+        self.broken, self.unloaded = broken, False
+
+    def load(self): pass
+    def unload(self): self.unloaded = True
+
+    def transcribe(self, audio):
+        if self.broken:
+            raise RuntimeError("CUDA failure 999")
+        return "hello"
+
+
+@pytest.fixture
+def app(monkeypatch, tmp_path):
+    app = main_mod.App.__new__(main_mod.App)
+    app.cfg, app.engine = {"asr": {}}, Speech()
+    app.ready, app.paused, app.state, app._queue = True, False, "idle", queue.Queue()
+    monkeypatch.setattr(main_mod, "create_engine", lambda cfg: Speech())
+    monkeypatch.setattr(main_mod, "FAILED_AUDIO_DIR", tmp_path / "failed")
+    app._recover_engine_and_retry = lambda *a: pytest.fail("a call must not use the dictation recovery")
+    return app
+
+
+AUDIO = np.zeros(RATE, np.float32)
+
+
+def test_a_failed_engine_is_reloaded_once_and_the_segment_retried(app, tmp_path):
+    broken = app.engine = Speech(broken=True)
+    shared = callasr.SharedEngine(app)
+    assert shared.final("s-1", AUDIO) == "hello"
+    assert broken.unloaded and app.engine is not broken
+    assert not (tmp_path / "failed").exists()
+
+
+def test_an_engine_that_fails_again_raises(app, monkeypatch, tmp_path):
+    app.engine = Speech(broken=True)
+    monkeypatch.setattr(main_mod, "create_engine", lambda cfg: Speech(broken=True))
+    with pytest.raises(RuntimeError):
+        callasr.SharedEngine(app).final("s-1", AUDIO)
+    assert not (tmp_path / "failed").exists()
+
+
+def test_an_engine_that_was_already_replaced_is_not_reloaded_again(app):
+    current = app.engine
+    app.replace_engine(failed=Speech())
+    assert app.engine is current
+
+
+def test_a_dictation_that_waits_for_the_engine_is_seen(app):
+    shared = callasr.SharedEngine(app)
+    assert shared.ready() and not shared.dictation_waiting()
+    with app.engine_lock():
+        t = threading.Thread(target=app._transcribe, args=(AUDIO,), daemon=True)
+        t.start()
+        deadline = time.time() + 5
+        while not shared.dictation_waiting() and time.time() < deadline:
+            time.sleep(0.01)
+        assert shared.dictation_waiting()
+    t.join(5)
+    app._queue.put(SimpleNamespace())
+    assert shared.dictation_waiting()

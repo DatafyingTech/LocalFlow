@@ -394,12 +394,7 @@ class App:
             self.set_state("loading")
             t = time.perf_counter()
             try:
-                if self.engine is not None:
-                    self.engine.unload()
-                gc.collect()
-                self.engine = create_engine(self.cfg)
-                self.engine.load()
-                self.engine.warmup()
+                self.replace_engine(warm=True)
             except Exception as e:  # noqa: BLE001
                 log.exception("switching to %s failed", label)
                 self.set_state("error", "ASR reload failed")
@@ -469,7 +464,8 @@ class App:
             t = time.perf_counter()
             try:
                 if self.engine is not None:
-                    self.engine.unload()
+                    with self.engine_lock():
+                        self.engine.unload()
             except Exception:
                 log.exception("ASR unload failed")
             gc.collect()
@@ -485,10 +481,11 @@ class App:
             self.set_state("loading")
             t = time.perf_counter()
             try:
-                if self.engine is None:
-                    self.engine = create_engine(self.cfg)
-                self.engine.load()
-                self.engine.warmup()
+                with self.engine_lock():
+                    if self.engine is None:
+                        self.engine = create_engine(self.cfg)
+                    self.engine.load()
+                    self.engine.warmup()
             except Exception as e:
                 log.exception("ASR reload failed")
                 self.set_state("error", "ASR reload failed")
@@ -818,21 +815,43 @@ class App:
         else:
             self.set_state("done" if ok else "error")
 
+    def engine_lock(self) -> FairLock:
+        """Held while the speech engine runs or is replaced, by dictation and calls alike. A thread
+        that needs `_pipe_lock` too takes that one first."""
+        return self.__dict__.setdefault("_asr_lock", FairLock())
+
+    def replace_engine(self, failed=None, warm: bool = False) -> None:
+        """Load the speech engine again. With `failed`, only if nobody has replaced that one yet."""
+        with self.engine_lock():
+            if failed is not None and self.engine is not failed:
+                return
+            if self.engine is not None:
+                try:
+                    self.engine.unload()
+                except Exception:  # noqa: BLE001 - it is being thrown away
+                    log.debug("engine.unload failed", exc_info=True)
+            gc.collect()
+            self.engine = create_engine(self.cfg)
+            self.engine.load()
+            if warm:
+                self.engine.warmup()
+
     def _transcribe(self, prepared) -> str:
         """engine.transcribe, in pieces of at most asr.max_chunk_s for long Parakeet clips.
 
         faster-whisper windows long audio itself, so Whisper always gets the whole clip.
         """
-        max_s = float((self.cfg.get("asr") or {}).get("max_chunk_s", 30) or 0)
-        if getattr(self.engine, "name", "") == "whisper" or max_s <= 0:
-            return self.engine.transcribe(prepared)
-        sr = getattr(getattr(self, "recorder", None), "sr", 16000)
-        pieces = audiomod.split_on_pauses(prepared, sr, max_s=max_s, min_s=max_s * 2 / 3)
-        if len(pieces) == 1:
-            return self.engine.transcribe(prepared)
-        texts = [(self.engine.transcribe(p) or "").strip() for p in pieces]
-        log.debug("long clip transcribed in %d pieces of up to %.0f s", len(pieces), max_s)
-        return " ".join(t for t in texts if t)
+        with self.engine_lock():
+            max_s = float((self.cfg.get("asr") or {}).get("max_chunk_s", 30) or 0)
+            if getattr(self.engine, "name", "") == "whisper" or max_s <= 0:
+                return self.engine.transcribe(prepared)
+            sr = getattr(getattr(self, "recorder", None), "sr", 16000)
+            pieces = audiomod.split_on_pauses(prepared, sr, max_s=max_s, min_s=max_s * 2 / 3)
+            if len(pieces) == 1:
+                return self.engine.transcribe(prepared)
+            texts = [(self.engine.transcribe(p) or "").strip() for p in pieces]
+            log.debug("long clip transcribed in %d pieces of up to %.0f s", len(pieces), max_s)
+            return " ".join(t for t in texts if t)
 
     def run_pipeline(self, audio, *, mode: str = "ptt", level_override: str | None = None, app_title: str = "") -> PipelineResult:
         """Audio -> text, with no side effects (no state change, injection, history or log line).
@@ -1225,12 +1244,7 @@ class App:
             pass
         try:
             t = time.perf_counter()
-            try:
-                self.engine.unload()
-            except Exception:  # noqa: BLE001
-                log.debug("engine.unload during recovery failed", exc_info=True)
-            self.engine = create_engine(self.cfg)
-            self.engine.load()
+            self.replace_engine()
             # no separate warmup: the retry below is the first run anyway, and the user is waiting
             reload_ms = (time.perf_counter() - t) * 1000
             t = time.perf_counter()

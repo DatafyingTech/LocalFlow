@@ -75,7 +75,7 @@ def load_detector() -> Detector:
 
 
 # ---------------------------------------------------------------- segments
-@dataclass
+@dataclass(eq=False)
 class Segment:
     id: str
     kind: str  # "me" | "caller"
