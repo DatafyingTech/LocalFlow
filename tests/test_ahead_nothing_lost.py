@@ -75,9 +75,9 @@ TEXTS = [hours, recipe, prices, addresses, few_words, digits, passage, sentences
 class Speaker:
     """Says the words at a rate of 2 to 5 a second, with pauses after "|" and anywhere else."""
 
-    def __init__(self, words, rnd, times=True, mishears=0.25):
+    def __init__(self, words, rnd, times=True, mishears=0.25, misses=0.0):
         self.said = [w for w in words if w != "|"]
-        self.rnd, self.times, self.mishears = rnd, times, mishears
+        self.rnd, self.times, self.mishears, self.misses = rnd, times, mishears, misses
         length = int(SR / rnd.uniform(2, 5))
         gap = int(length * rnd.uniform(0.05, 0.2))
         self.word = length - gap
@@ -102,6 +102,8 @@ class Speaker:
                 continue
             near = min(a, audio.size - b) < 0.5 * SR
             whole = b - a > 0.8 * self.word
+            if self.misses and audio.size - b < 0.5 * SR and self.rnd.random() < self.misses:
+                continue  # the last word before the end of a window is the one that gets missed
             out.append(self.said[level[a]] if whole and not (near and self.rnd.random() < self.mishears) else "?")
             times.append(max(0.0, a / SR + self.rnd.uniform(-0.04, 0.12)))
         if out and out[-1] != "?" and self.rnd.random() < 0.7:
@@ -152,6 +154,16 @@ def test_nothing_is_missing(text, times):
             rnd = random.Random(seed)
             speaker = Speaker(text(rnd), rnd, times)
             check(speaker, way(speaker))
+
+
+def test_a_word_missed_at_a_pause_comes_back_with_the_next_pass():
+    lost = 0
+    for seed in range(30):
+        rnd = random.Random(seed)
+        s = Speaker(rnd.choice([anything, sentences_again, prices])(rnd), rnd, mishears=0, misses=0.3)
+        got = live(s, **CARD).replace(".", "").split()
+        lost += max(0, len(s.said) - 2 - len(got))  # after the last half second there is no next pass
+    assert lost == 0
 
 
 def test_the_check_would_notice():

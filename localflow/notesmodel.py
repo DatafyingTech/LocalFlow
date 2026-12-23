@@ -331,7 +331,7 @@ class NotesModel:
     """Whatever can write notes on this computer now."""
 
     def __init__(self, cfg: dict[str, Any]):
-        self._llm = cfg["llm"]
+        self._llm, self._cleanup = cfg["llm"], cfg["cleanup"]
         self._host = str(self._llm.get("host") or "").rstrip("/")
         self._in_ollama = ""  # a good model that Ollama has, as of the last look
 
@@ -372,8 +372,9 @@ class NotesModel:
             raise Problem("The AI model for notes is not there.")
 
     def _ollama(self, model: str, busy: Callable[[], bool]) -> Ask:
-        # the model for dictation stays loaded as it would after a dictation, and any other goes at once
-        keep = self._llm.get("keep_alive", 0) if model == self._llm.get("model") and gpu.nvidia_present() else 0
+        # a model that dictation uses stays loaded as it would after a dictation, and any other goes at once
+        shared = model == self._llm.get("model") and gpu.nvidia_present() and str(self._cleanup.get("level", "none")).lower() != "none"
+        keep = self._llm.get("keep_alive", 0) if shared else 0
 
         def ask(messages: list, max_tokens: int) -> str:
             body = {"model": model, "messages": messages, "stream": True, "keep_alive": keep,

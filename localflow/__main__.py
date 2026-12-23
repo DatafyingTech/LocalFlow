@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, sounds, winfocus
+from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, oldconfig, sounds, winfocus
 from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
 from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, model_is_cached,
@@ -72,6 +72,10 @@ FAILED_AUDIO_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LocalF
 CLIPBOARD_FALLBACKS = ("clipboard", "paste")
 CLIPBOARD_WARN_EVERY = 5
 
+NAMING_KEEP_S = 30  # seconds the model stays loaded after naming a call, when dictation does not use it
+POLISH_FIND_S = 20.0  # how long the polish hotkey waits for Ollama to start ...
+POLISH_LOAD_S = 60.0  # ... and for the model to load
+
 
 @dataclass
 class PipelineResult:
@@ -110,6 +114,8 @@ def setup_logging(debug: bool) -> None:
 class App:
     calls: CallManager | None = None
     llm_trial: LlmTrial | None = None
+    startup_notice = ""  # shown once the app is ready
+    _polishing = False
     _switching = False  # the other speech model is being downloaded or loaded
     _ahead: Ahead | None = None  # transcribes the recording that is being made
     _awake: Ahead | None = None  # keeps the card awake while the phone records
@@ -152,6 +158,9 @@ class App:
             wanted=self._llm_wanted,
         )
         self.llm_trial = LlmTrial(cfg["llm"], self.llm)
+        self.llm.card_free = gpu.free_mb
+        self._polish_lock = threading.Lock()  # held while the model for the polish hotkey is found and loaded
+        self._told: set[str] = set()
         # a cleanup model on the CPU would take the time that a call needs
         self.llm.hold = lambda: not gpu.nvidia_present() and self.calls is not None and self.calls.busy
         self._autostart_on = False
@@ -220,14 +229,22 @@ class App:
 
     def _llm_wanted(self) -> bool:
         """Contact Ollama without being asked: at startup and to see whether it came back."""
-        return not self._llm_off() and self._llm_level_on()
+        return self._polishing or not self._llm_off() and self._llm_level_on()
+
+    def _llm_in_use(self) -> bool:
+        """Does any kind of dictation use the AI model? With the built-in rules only, Ollama is left alone."""
+        ccfg = self.cfg["cleanup"]
+        levels = [ccfg.get("level"), ccfg.get("handsfree_level"), *(ccfg.get("per_app") or {}).values()]
+        return not self._llm_off() and any(str(lv or "none").lower() != "none" for lv in levels)
 
     def _llm_level_on(self) -> bool:
-        return str(self.cfg["cleanup"].get("level", "light")).lower() != "none"
+        return str(self.cfg["cleanup"].get("level", "none")).lower() != "none"
 
     def _on_llm_back(self) -> None:
         """Ollama answers: load the model, or first find out whether it is fast enough here."""
-        lvl = self.cfg["cleanup"].get("level", "light")
+        if not self._llm_in_use():
+            return  # only the polish hotkey asked, and it loads the model itself
+        lvl = self.cfg["cleanup"].get("level", "none")
         level = lvl if lvl in llm.LEVEL_RULES else "light"
         if self.llm_trial.pending():
             threading.Thread(target=self._try_llm, args=(level,), name="llm-trial", daemon=True).start()
@@ -243,10 +260,67 @@ class App:
     def _naming_model(self) -> tuple[Any, Any] | None:
         """The model for naming call transcripts. Nobody waits for it, so one that is too slow for
         dictation will do; it is unloaded again right after. None when AI is switched off or not there."""
-        off = self.cfg["llm"].get("enabled") in (False, "off", "false") or not self._llm_level_on()
-        if off or self.paused or not self.llm.available():
+        off = self.cfg["llm"].get("enabled") in (False, "off", "false")
+        if off or self.paused or self.llm.no_room() or not self.llm.available() or not self.llm.has_model():
             return None
-        return self.llm, 0 if self._llm_off() else self.llm.keep_alive
+        if self._llm_off() or self.llm_trial is not None and self.llm_trial.pending():
+            return self.llm, 0
+        return self.llm, self.llm.keep_alive if self._llm_in_use() else NAMING_KEEP_S
+
+    # ------------------------------------------------------------------ the polish hotkey
+    def _tell_once(self, text: str, title: str = "LocalFlow: polish") -> None:
+        if text not in self._told:
+            self._told.add(text)
+            self.tray.notify(text, title)
+
+    def _model_missing(self) -> str:
+        """Find Ollama and the model, and start Ollama if it is only not running. Returns what is missing, or ""."""
+        if self._llm_off():
+            return f"The AI model is not used: {self._llm_off()}."
+        self._polishing = True
+        try:
+            until = time.monotonic() + POLISH_FIND_S
+            while not (self.llm_mon.ok or self.llm_mon.check(force=True)):
+                if self.llm.available():
+                    return f"Ollama is here, but the model is not. Run this once:  ollama pull {self.llm.model}"
+                if not self.llm_mon.launcher.installed() and llm.host_is_local(self.llm.host):
+                    return f"This needs Ollama (ollama.com) and its model {self.llm.model}, about 3.3 GB."
+                if time.monotonic() >= until:
+                    return "Ollama does not answer. Start it from the Windows Start menu."
+                time.sleep(0.5)
+            return ""
+        except Exception as e:  # noqa: BLE001 - the text is still typed, without the model
+            log.debug("looking for the model failed", exc_info=True)
+            return f"Ollama could not be asked ({type(e).__name__})."
+        finally:
+            self._polishing = False
+
+    def _polish_model(self, tell: bool) -> bool:
+        """Get the model ready for the polish hotkey: from key-down in the background, and once more, with
+        a word to the user, when the text waits for it."""
+        waiting = "Loading the AI model for polish. Your text follows in a few seconds."
+        if not self._polish_lock.acquire(timeout=0.3 if tell else 0):
+            if not tell:
+                return False
+            self.tray.notify(waiting, "LocalFlow: polish")
+            self._polish_lock.acquire()
+        try:
+            missing = self._model_missing()
+            if not missing and not self.llm.is_loaded():
+                started = self.llm.warm_now("high", asked=True)
+                if tell and started:
+                    self.tray.notify(waiting, "LocalFlow: polish")
+                if not self.llm.wait_warm(POLISH_LOAD_S) or not self.llm.is_loaded():
+                    missing = "The AI model could not be loaded now. Please try again in a moment."
+            if missing and tell:
+                log.info("polish without the model: %s", missing)
+                self._tell_once(f"{missing}\nUntil then the built-in rules clean your text.")
+            return not missing
+        finally:
+            self._polish_lock.release()
+
+    def _prepare_polish(self) -> None:
+        threading.Thread(target=self._polish_model, args=(False,), name="polish-model", daemon=True).start()
 
     def _prepare_llm(self, level: str) -> None:
         """Dictation starts: get the model ready while the user speaks."""
@@ -271,11 +345,11 @@ class App:
 
         polish = "+".join(str(k).capitalize() for k in self.cfg["hotkeys"].get("polish") or [])
         cleanup_items = [
-            ("radio", "Built-in rules only (fastest)", lambda: not with_ai(), lambda: self.set_level("none")),
+            ("radio", "Built-in rules only (fastest)", lambda: not with_ai(), lambda: self.set_ai(False)),
             ("radio", "Rules, plus AI for messy sentences", with_ai,
-             lambda: None if with_ai() else self.set_level("medium")),
+             lambda: None if with_ai() else self.set_ai(True)),
             *([("label", "Hands-free speech still uses AI (config.yaml)")]
-              if not with_ai() and str(ccfg.get("handsfree_level", "high")).lower() != "none" else []),
+              if not with_ai() and str(ccfg.get("handsfree_level", "none")).lower() != "none" else []),
             *([("label", "The rules are off in config.yaml")] if ccfg.get("rules") is False else []),
             *([("sep",), ("label", f"To have AI improve your wording, hold {polish}")] if polish else []),
         ]
@@ -503,6 +577,21 @@ class App:
             config.save(self.cfg, self.cfg_path)
         except Exception as e:
             log.warning("could not save config: %s", e)
+
+    def set_ai(self, on: bool) -> None:
+        """The choice in the menu. It counts for hands-free speech too."""
+        self.cfg["cleanup"]["handsfree_level"] = "medium" if on else "none"
+        self.set_level("medium" if on else "none")
+
+        def follow() -> None:
+            if on:
+                missing = self._model_missing()
+                if missing:
+                    self._tell_once(f"{missing}\nUntil then the built-in rules clean your text.", "LocalFlow: AI clean-up")
+            elif self.llm_mon.ok:
+                self.llm.unload()  # give the memory back now
+
+        threading.Thread(target=follow, name="ai-choice", daemon=True).start()
 
     def set_level(self, level: str) -> None:
         self.cfg["cleanup"]["level"] = level
@@ -933,7 +1022,7 @@ class App:
             self.tray.notify(f"Microphone error: {e}", "LocalFlow")
 
         if not self._llm_wanted():
-            log.info("AI cleanup is off (%s); Ollama is not contacted", self._llm_off() or "cleanup.level: none")
+            log.info("AI cleanup is off (%s); Ollama is not contacted", self._llm_off() or "built-in rules only")
         elif self.llm_mon.start():
             self._on_llm_back()  # in the background; dictation uses the rules until the model is warm
         elif self.llm.available():
@@ -949,6 +1038,8 @@ class App:
         self.set_state("idle")
         self.tray.set_state("idle", f"LocalFlow {__version__} — hold {'+'.join(sorted(self.hotkeys.ptt))} to talk")
         log.info("LocalFlow %s ready.", __version__)
+        if self.startup_notice:
+            self.tray.notify(self.startup_notice, "LocalFlow: clean-up")
         self.calls.recover()
         threading.Thread(target=modelfetch.fetch_missing, args=(self.cfg,), name="model-fetch", daemon=True).start()
 
@@ -960,7 +1051,10 @@ class App:
             sounds.play("error", self._volume())  # engines unloaded: Resume from the tray / dot menu first
             return
         self.polish_mode = polish
-        self._prepare_llm("high" if polish else self._level_for_window(inject.foreground_window_title()))
+        if polish:
+            self._prepare_polish()
+        else:
+            self._prepare_llm(self._level_for_window(inject.foreground_window_title()))
         try:
             self.recorder.start()
         except Exception as e:
@@ -1011,7 +1105,7 @@ class App:
             self.handsfree = False
             # whole: the text of the whole speech at once, cleaned at the enhanced level
             self._submit(self.recorder.stop(),
-                         self.cfg["cleanup"].get("handsfree_level", "high") if self._handsfree_whole() else False, True)
+                         self.cfg["cleanup"].get("handsfree_level", "none") if self._handsfree_whole() else False, True)
             sounds.play("handsfree_off", self._volume())
             log.info("hands-free off")
         else:
@@ -1029,8 +1123,8 @@ class App:
                 return
             self.handsfree = True
             self.polish_mode = False
-            self._prepare_llm(self.cfg["cleanup"].get("handsfree_level", "high") if not chunked
-                              else self.cfg["cleanup"].get("level", "light"))
+            self._prepare_llm(self.cfg["cleanup"].get("handsfree_level", "none") if not chunked
+                              else self.cfg["cleanup"].get("level", "none"))
             self.set_state("handsfree")
             sounds.play("handsfree", self._volume())
             self._start_level_feed()
@@ -1039,7 +1133,7 @@ class App:
                          self.cfg["audio"].get("handsfree_silence_ms", 700))
             else:
                 log.info("hands-free on (whole: pasted when you stop; cleanup level %s)",
-                         self.cfg["cleanup"].get("handsfree_level", "high"))
+                         self.cfg["cleanup"].get("handsfree_level", "none"))
 
     def _handsfree_whole(self) -> bool:
         return str(self.cfg["audio"].get("handsfree_mode", "whole")).lower() != "chunked"
@@ -1182,7 +1276,7 @@ class App:
                 self._queue.task_done()
 
     def _level_for_window(self, title: str) -> str:
-        level = self.cfg["cleanup"].get("level", "light")
+        level = self.cfg["cleanup"].get("level", "none")
         for sub, lv in (self.cfg["cleanup"].get("per_app") or {}).items():
             if sub and sub.lower() in title.lower():
                 return lv
@@ -1280,7 +1374,7 @@ class App:
         if level_override:
             level = level_override
         elif whole_speech:
-            level = ccfg.get("handsfree_level", "high")
+            level = ccfg.get("handsfree_level", "none")
         elif polish:
             level = "high"
         else:
@@ -1296,7 +1390,8 @@ class App:
         # Text that is already clean is not sent to the model: that saves the wait, and nothing can go
         # wrong with it. Breaker open = the model stalled within the last llm.breaker_s: skip it too.
         ms_llm, used = 0.0, False
-        if text and level != "none" and self.llm_ok and not cr.snippet_fired and (
+        there = self.llm_mon.ok if polish else self.llm_ok  # polish was asked for, so it needs no trial
+        if text and level != "none" and there and not cr.snippet_fired and (
                 polish or guard.needs_model(text, ccfg.get("backtrack_strong") or [])) and not _breaker_open(self.llm):
             t_llm = time.perf_counter()  # every cleanup bound counts from here, /api/ps included
             # A cold model costs 7-19 s and a contended one usually runs out the timeout and is
@@ -1304,7 +1399,7 @@ class App:
             # wait. Checked here, before the branch, so a long hands-free speech is covered too.
             cold = llm.skip_because_cold(
                 self.llm, level=level if level in llm.LEVEL_RULES else "light",
-                enabled=bool(self.cfg["llm"].get("skip_when_cold", True)),
+                enabled=not polish and bool(self.cfg["llm"].get("skip_when_cold", True)),
             )
             if cold:
                 out = llm.LLMResult(text, False, 0.0, "cold: model not loaded")
@@ -1379,7 +1474,7 @@ class App:
         if isinstance(polish, str):
             mode, level_override = "handsfree", polish
         elif polish:
-            mode, level_override = "polish", None
+            mode, level_override = ("polish", None) if self._polish_model(tell=True) else ("ptt", "none")
         else:
             mode, level_override = "ptt", None
         try:
@@ -1468,6 +1563,8 @@ class App:
         phone's field takes a single line, so nothing is laid out.
         """
         self._stop_awake()
+        if level and level != "none":
+            self.probe_llm_async()  # this request asks for the model, whatever the setting is
         self.note_last_insert(app, last_insert)
         prev = f" | prev insert: {last_insert}" if last_insert else ""
         res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app, phone=True,
@@ -1496,17 +1593,18 @@ class App:
         # /v1/dictate passes probe=False: there the probe runs in the background, because a
         # synchronous one against a dead or hung Ollama cost the phone up to 1.8 s per request
         # before transcription even started.
-        if probe and not self._llm_off():
+        in_use = self._llm_in_use()  # with the built-in rules only, Ollama is left alone
+        if in_use and probe:
             self.llm_mon.check()
-        else:
+        elif in_use:
             self.probe_llm_async()
         restarting = bool(getattr(self, "restarting", False))
         return {
             "version": __version__,
             "engine": getattr(self.engine, "name", self.cfg["asr"].get("engine", "")),
             "gpu": bool(self.engine is not None and self.engine.on_gpu()),
-            "llm": self.llm.model,
-            "llm_ok": self.llm_ok,
+            "llm": self.llm.model if in_use else "",
+            "llm_ok": in_use and self.llm_ok,
             "ready": self.ready and not restarting,
             "paused": self.paused,
             # empty unless the speech engine failed to load: the phone (and /v1/health) then get
@@ -1548,11 +1646,12 @@ class App:
         unloaded after idling, exactly as the desktop does on hotkey key-down."""
         loaded = True
         self._keep_awake()
-        if not self._llm_off():
+        in_use = self._llm_in_use()
+        if in_use:
             self.llm_mon.check()
-        if self.llm is not None and self.llm_ok:
+        if self.llm is not None and in_use and self.llm_ok:
             try:
-                level = self.cfg["cleanup"].get("handsfree_level", "high")
+                level = self.cfg["cleanup"].get("handsfree_level", "none")
                 resident = self.llm.is_loaded()  # ask Ollama; the idle timer can be wrong
                 loaded = bool(resident) if resident is not None else not self.llm.needs_warm()
                 if not loaded:
@@ -1906,7 +2005,10 @@ def main(argv: list[str] | None = None) -> int:
         _notify_already_running()
         return 0
 
+    history = cfg.get("history") or {}
+    notice = oldconfig.settle(cfg, cfg_path, config.resolve_path(history.get("path") or "history.jsonl"), LOG_PATH)
     app = App(cfg, cfg_path)
+    app.startup_notice = notice
     try:
         app.run()
     except KeyboardInterrupt:

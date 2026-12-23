@@ -274,6 +274,19 @@ def test_notes_that_are_off_or_not_set_up_are_only_written_when_asked_for(rig, c
     assert rig.manager.notes_state == "there"
 
 
+def test_a_transcript_that_is_not_open_gets_its_subject_from_the_notes(rig):
+    rig.model.ready, rig.model.draft = True, Draft(["Caller reported that the printer was offline."], "", "")
+    rig.cfg["call"].update(name_files=True, open_when_done=False)
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: rig.opened)
+    assert " - Ann - Printer was offline - " in rig.opened[0] and rig.opened[0].endswith(" - notes.txt")
+    assert str(rig.manager.last_transcript) == rig.opened[0].replace(" - notes.txt", ".txt") and rig.manager.last_transcript.exists()
+    rig.cfg["call"].update(open_when_done=True)
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: len(rig.opened) == 3)
+    assert "offline" not in rig.opened[1] and rig.opened[2] == rig.opened[1].replace(".txt", " - notes.txt")  # it is open
+
+
 def test_notes_do_not_open_during_dictation_and_never_twice(rig):
     rig.model.ready = True
     busy = [False]

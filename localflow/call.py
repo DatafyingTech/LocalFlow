@@ -447,7 +447,8 @@ class CallManager:
         self._namer = callname.Namer(str(cfg["call"]["my_name"]), str(cfg["call"]["caller_name"]), model=name_model,
                                      busy=lambda: self.busy or needed(), renamed=self._renamed)
         self._notes_model, self._on_notes = notes_model, on_notes
-        self._notes = callnotes.Writer(cfg, notes_model, busy=lambda: self.busy or needed() or resting(), done=self._noted)
+        self._notes = callnotes.Writer(cfg, notes_model, busy=lambda: self.busy or needed() or resting(), done=self._noted,
+                                        rename=self._add_subject)
         self._notes_told: set[str] = set()
         self._unnamed: dict[Path, str] = {}  # transcripts that may still change their name -> why they get notes
         self._renames: dict[Path, Path] = {}
@@ -533,6 +534,7 @@ class CallManager:
 
     def open_last(self) -> None:
         if self.last_transcript is not None and self.last_transcript.exists():
+            self._opened.add(self.last_transcript)
             self._open(self.last_transcript)
         else:
             self._notify("There is no call transcript yet.")
@@ -597,6 +599,12 @@ class CallManager:
             return
         self.last_notes = None
         self._notify("There are no notes for the last call.")
+
+    def _add_subject(self, transcript: Path, about: str) -> Path:
+        """Name the transcript after what the notes say, unless it has a subject or somebody has it open."""
+        if not about or not self.cfg["call"].get("name_files", True) or transcript in self._opened:
+            return transcript
+        return self._namer.add_subject(transcript, about)
 
     def _noted(self, transcript: Path, notes: Path | None, problem: str, why: str) -> None:
         """The writer is done with a call."""

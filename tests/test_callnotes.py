@@ -232,6 +232,13 @@ def test_whom_the_email_greets(said, guess, technician, greet):
     assert ("Hello," in callnotes.render(GOOD, greet, "", "")) == (greet == "")
 
 
+@pytest.mark.parametrize("note, about", [
+    ("Caller reported that the printer was offline.", "printer was offline"), ("Caller reported: Outlook does not start.", "Outlook does not start"),
+    ("Reset the password.", "")])
+def test_what_the_call_was_about(note, about):
+    assert callnotes.subject([note, "Closed the ticket."]) == about
+
+
 def test_the_notes_of_another_transcript_are_not_found(tmp_path):
     for name in ("a.txt", "a [1].txt", "a [1] - notes.txt", "ab - notes.txt"):
         (tmp_path / name).write_text("x")

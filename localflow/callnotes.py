@@ -46,6 +46,12 @@ def greeting(lines: list[tuple[str, str]], me: str, guess: str, technician: str)
     return who if title else words[0]
 
 
+def subject(notes: list[str]) -> str:
+    """What the call was about, for the name of its transcript: the first thing that was reported."""
+    told = re.match(r"(?:the )?caller (?:reported|said)(?: that|:)? (.+)", notes[0], re.IGNORECASE)
+    return re.sub(r"^(?:the|a|an|his|her|their|my) ", "", told[1].strip(" \"“”."), flags=re.IGNORECASE) if told else ""
+
+
 def render(draft: Draft, greet: str, technician: str, team: str) -> str:
     lines = ["WORK NOTES", *(f"- {note}" for note in draft.notes)]
     if draft.email:
@@ -76,11 +82,13 @@ class Writer:
     """Writes the notes of one call after the other, on a thread of its own.
 
     `busy`: somebody dictates or is in a call. `done` gets the transcript, its notes, or None and what to
-    tell the user, and the `why` of `add`. It is not called when the app closes."""
+    tell the user, and the `why` of `add`. It is not called when the app closes. `rename` may give the
+    transcript a name with what the call was about, and returns the name it has now."""
 
     def __init__(self, cfg: dict[str, Any], model: Any, *, busy: Callable[[], bool],
-                 done: Callable[[Path, Path | None, str, str], None], quiet_s: float = 2.0):
-        self._cfg, self._model, self._done, self._quiet_s = cfg, model, done, quiet_s
+                 done: Callable[[Path, Path | None, str, str], None],
+                 rename: Callable[[Path, str], Path] = lambda transcript, about: transcript, quiet_s: float = 2.0):
+        self._cfg, self._model, self._done, self._rename, self._quiet_s = cfg, model, done, rename, quiet_s
         self._needed = busy
         self._closing = threading.Event()
         self._until = 0.0  # when the model has to be done with the present call
@@ -109,10 +117,14 @@ class Writer:
         return self._closing.is_set() or time.monotonic() > self._until or self._needed()
 
     def _run(self, transcript: Path, why: str) -> None:
-        notes, problem = None, ""
+        key, notes, problem = transcript, None, ""
         try:
             with self._one:
-                notes, problem = self._write(transcript, patient=why != "asked")
+                draft, problem, greet = self._ask(transcript, patient=why != "asked")
+                if draft is not None:
+                    transcript = self._rename(transcript, subject(draft.notes))
+                    text = render(draft, greet, *self._signature())
+                    notes = write_checked(transcript.parent, transcript.stem + SUFFIX, text)
         except notesmodel.Problem as e:
             log.warning("the call notes could not be written: %s", e)
             problem = f"{FAILED} {e}"
@@ -120,21 +132,24 @@ class Writer:
             log.warning("the call notes could not be written: %s", type(e).__name__)
             problem = FAILED
         with self._lock:
-            self._jobs.pop(transcript, None)
+            self._jobs.pop(key, None)
         if not self._closing.is_set():
             self._done(transcript, notes, problem, why)
 
-    def _write(self, transcript: Path, patient: bool) -> tuple[Path | None, str]:
+    def _signature(self) -> list[str]:
+        """The name and the team."""
+        return [" ".join(str(self._cfg["call"].get(k) or "").split()) for k in ("technician", "team")]
+
+    def _ask(self, transcript: Path, patient: bool) -> tuple[Draft | None, str, str]:
+        """The checked draft, or what to tell the user, and whom the e-mail greets."""
         lines = callname.read(transcript.read_text(encoding="utf-8"))
         if sum(len(text.split()) for _, text in lines) < MIN_WORDS:
-            return None, TOO_SHORT
-        call = self._cfg["call"]
-        me, caller = str(call["my_name"]), str(call["caller_name"])
-        technician, team = (" ".join(str(call.get(k) or "").split()) for k in ("technician", "team"))
+            return None, TOO_SHORT, ""
+        me, caller = str(self._cfg["call"]["my_name"]), str(self._cfg["call"]["caller_name"])
         lines, secrets = callsecrets.hide(lines)
         for n in range(TRIES):
             if not self._wait_until_quiet(min(self._quiet_s * 2 ** n, QUIET_MAX_S)):
-                return None, ""
+                return None, "", ""
             began = time.monotonic()
             self._until = began + LIMIT_S
             try:
@@ -143,19 +158,15 @@ class Writer:
                 if time.monotonic() > self._until:
                     raise TimeoutError from None
                 log.info("the call notes wait: the computer is needed")
-                continue
             except notesmodel.NoMemory:
                 if not patient or n == TRIES - 1:
                     raise
                 log.info("the call notes wait: too little free memory")
                 self._closing.wait(MEMORY_WAIT_S)
-                continue
-            log.info("call notes written in %.0f s", time.monotonic() - began)
-            if not draft.notes:
-                return None, NOTHING
-            text = render(draft, greeting(lines, me, draft.greet, technician), technician, team)
-            return write_checked(transcript.parent, transcript.stem + SUFFIX, text), ""
-        return None, GAVE_UP
+            else:
+                log.info("call notes written in %.0f s", time.monotonic() - began)
+                return (draft, "", greeting(lines, me, draft.greet, self._signature()[0])) if draft.notes else (None, NOTHING, "")
+        return None, GAVE_UP, ""
 
     def _wait_until_quiet(self, seconds: float) -> bool:
         """Until nobody has needed the computer for so long. False when the app closes."""

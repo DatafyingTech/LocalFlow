@@ -265,6 +265,12 @@ class Namer:
             log.warning("the call transcript could not be named: %s", type(e).__name__)
         return path
 
+    def add_subject(self, path: Path, about: str) -> Path:
+        """The new name of a transcript that was named without a subject."""
+        text = path.read_text(encoding="utf-8")
+        started, who = started_at(text), who_by_rules(read(text), self._me)
+        return self._rename(path, stem(started, who, about)) if started and path.stem == stem(started, who) else path
+
     def _rename(self, path: Path, wanted: str) -> Path:
         new = rename(path, wanted)
         if new != path:

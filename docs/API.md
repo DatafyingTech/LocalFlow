@@ -51,6 +51,9 @@ run, a missing CUDA DLL, a full disk. `ready` is then false for good rather than
 `error` carries one plain sentence saying why, which the phone should show instead of "warming up".
 `/v1/dictate` answers 503 with the same sentence.
 
+With "Built-in rules only" (the default) `llm` is `""` and `llm_ok` is `false`: no model is used, which is not an
+error, and Ollama is not contacted.
+
 `llm_ok` is a live answer, not a startup one (since 0.2.3). Serving this endpoint re-probes Ollama
 whenever the current answer is false, and a background timer does the same every 30 s, so an
 Ollama that starts *after* LocalFlow flips `llm_ok` back to `true` on its own within about half a
@@ -59,7 +62,7 @@ pass; dictation keeps working and `/v1/dictate` still returns text.
 
 ### `POST /v1/warm`
 Auth required, empty body. Call it the moment recording starts. The PC unloads its cleanup model
-after idling (`llm.keep_alive`, 10 minutes by default) and reloading takes several seconds; this
+after idling (`llm.keep_alive`, 5 minutes by default) and reloading takes several seconds; this
 starts that reload in the background so it overlaps with the user speaking, exactly what the
 desktop hotkey does on key-down. Returns immediately. Cheap and harmless when the model is already
 loaded, so the phone may also call it when a text field gains focus.

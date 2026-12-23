@@ -338,10 +338,11 @@ def test_ollama_is_asked_and_unloaded_again(monkeypatch, nvidia):
         return read([b'{"message": {"content": "Thr"}}\n', b'{"message": {"content": "ee."}, "done": true}\n'])
 
     monkeypatch.setattr(callname, "post", post)
-    for card in (False, True):
+    for card, level in ((False, "medium"), (True, "none"), (True, "medium")):
         nvidia(card)
-        assert notesmodel.NotesModel(config.DEFAULTS)._ollama("gemma3:4b", lambda: False)([], 5) == "Three."
-    assert [body["keep_alive"] for _, body in sent] == [0, config.DEFAULTS["llm"]["keep_alive"]]
+        cfg = config._deep_merge(config.DEFAULTS, {"cleanup": {"level": level}})
+        assert notesmodel.NotesModel(cfg)._ollama("gemma3:4b", lambda: False)([], 5) == "Three."
+    assert [body["keep_alive"] for _, body in sent] == [0, 0, config.DEFAULTS["llm"]["keep_alive"]]
     assert sent[0][0] == "http://127.0.0.1:11434/api/chat" and sent[0][1]["options"]["num_ctx"] == notesmodel.CONTEXT
 
 
