@@ -93,6 +93,15 @@ class DotPictureTest {
         for (a in frames.indices) for (b in 0 until a) assertTrue("$a looks like $b", !frames[a].sameAs(frames[b]))
     }
 
+    /** The same phone set to its lower resolution: the dot is as large, in fewer pixels. */
+    @Test
+    @Config(qualifiers = "w384dp-h823dp-port-450dpi")
+    fun statesInFewerPixels() {
+        val frames = State.entries.map { frame(it, 1700) }
+        assertEquals(135, frames[0].width)
+        sheet("states-450dpi", State.entries.size, frames)
+    }
+
     @Test
     fun pillOpens() {
         val times = listOf(0L, 32, 64, 96, 128, 160, 192, 240)
