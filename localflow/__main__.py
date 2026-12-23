@@ -899,7 +899,12 @@ class App:
         if self.handsfree:
             self.set_state("handsfree")
         else:
-            self.set_state("done" if ok else "error")
+            self._set_worker_state("done" if ok else "error")
+
+    def _set_worker_state(self, state: str) -> None:
+        """Show how a dictation is going, unless the user is already recording the next one."""
+        if not self.recorder.recording:
+            self.set_state(state)
 
     def engine_lock(self) -> FairLock:
         """Held while the speech engine runs or is replaced, by dictation and calls alike. A thread
@@ -1052,10 +1057,10 @@ class App:
         if not ok:
             log.info("clip dropped: %s", why)
             if not self.handsfree:
-                self.set_state("idle")
+                self._set_worker_state("idle")
             return
         if not self.handsfree:
-            self.set_state("processing")
+            self._set_worker_state("processing")
         title = inject.foreground_window_title()
         icfg = self.cfg["inject"]
         # `polish` is False (normal), True (polish hotkey) or a level name: a whole hands-free
@@ -1079,7 +1084,7 @@ class App:
                 if self.handsfree:
                     self.set_state("handsfree")
                 else:
-                    self.set_state("idle")
+                    self._set_worker_state("idle")
             else:
                 log.info("nothing to paste after cleanup (raw=%r)", res.raw)
                 self._after_state()
