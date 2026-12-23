@@ -18,7 +18,7 @@ TESTS = ("tests/__init__.py", "tests/smoke_asr.py")
 LOADS = '''def test_the_program_can_be_loaded():
     from localflow import ahead, call, captions, cleanup, dotart, ui  # noqa: F401
 '''
-CRLF = (".bat", ".ps1")
+CRLF = (".bat", ".ps1", "FIRST.txt")
 
 
 def build(out: Path) -> Path:
