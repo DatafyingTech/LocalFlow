@@ -272,6 +272,36 @@ def test_the_end_does_not_wait_for_one_that_has_not():
     assert d.calls == 2
 
 
+def test_the_end_waits_for_one_that_is_nearly_done_if_nothing_is_done_twice():
+    s = Speech(" ".join(f"w{i}" for i in range(40)) + " | " + " ".join(f"w{i}" for i in range(40, 60)))
+    started, go_on = threading.Event(), threading.Event()
+
+    def decode(audio, stop=None):
+        started.set()
+        while stop is not None and not go_on.is_set():
+            if stop.is_set():
+                raise Stopped
+            time.sleep(0.002)
+        return s.decode(audio)
+
+    upto = int((40 * 0.26 + 0.25 + 0.4) * SR)
+    blocks = [s.audio[i: i + 320] for i in range(0, upto, 320)]
+    for cost, tries in ((0.001, 2), (1.0, 1)):  # nearly done; only just begun
+        started.clear(), go_on.clear(), s.runs.clear()
+        a = Ahead(lambda n: blocks[n:], decode, stop=Flag, cost_s=lambda sec: cost * sec, **CPU).start()
+        assert started.wait(5)
+        time.sleep(0.05)
+        threading.Timer(0.1, go_on.set).start()
+        assert a.finish(s.audio).lower().rstrip(".") == s.text and len(s.runs) == tries
+
+
+def test_the_cpu_does_not_wait_for_a_long_pause():
+    s = Speech(" ".join(f"w{i}" + (" |" if i % 9 == 8 else "") for i in range(80)), pause=0.25)
+    a, audio = live(s, cost=0.6, **CPU)
+    s.runs.clear()
+    assert a.finish(audio).lower().rstrip(".") == s.text and sum(s.runs) < 16
+
+
 def test_an_engine_that_fails_leaves_everything_for_the_end():
     d = Slow()
     d.fail = RuntimeError("CUDA failure 999")

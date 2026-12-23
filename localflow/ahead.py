@@ -218,6 +218,7 @@ class Ahead:
         self._seen = 0  # blocks taken from the recorder
         self._heard: tuple[int, list[str]] | None = None  # (sample, words after `done` up to there)
         self._running = 0  # sample up to which the transcription now running reaches; 0 = none
+        self._began = 0.0  # when that started
         self._stop: Any = None
         self._next = 0.0  # not before this time
         self._closed = threading.Event()
@@ -285,7 +286,7 @@ class Ahead:
             text, t = self._text, time.monotonic()
             window = np.concatenate(self._got)[text.start - self._first:]
             end = text.start + window.size
-            self._stop, self._running = self._new_stop(), end
+            self._stop, self._running, self._began = self._new_stop(), end, t
             try:
                 if self._closed.is_set():
                     return False
@@ -315,7 +316,8 @@ class Ahead:
         new = (self._first + last * FRAME_S * self.sr - heard) / self.sr
         if new <= 0 or new < self.min_s and (self._text.once or length < self.min_s):
             return ""
-        need = min(max(PAUSE_S, self.cost_s(length)), 0.8)  # no longer than the work itself would take
+        # work that may turn out useless is worth a wait as long as itself; `once`, none is useless
+        need = PAUSE_S if self._text.once else min(max(PAUSE_S, self.cost_s(length)), 0.8)
         return "hear" if (lv.size - last) * FRAME_S >= need else ""
 
     # ---------------------------------------------------------------- when it is over
@@ -340,7 +342,7 @@ class Ahead:
         """The text of the whole recording. May be called again if the engine failed."""
         self._closed.set()
         running, stop = self._running, self._stop
-        if running and stop is not None and not self._only_silence_after(audio, running):
+        if running and stop is not None and not self._only_silence_after(audio, running) and not self._nearly_done():
             stop.set()
         with self._busy:
             self._stop = None
@@ -348,6 +350,10 @@ class Ahead:
             if self._heard and self._only_silence_after(audio, self._heard[0]):
                 return text.text(self._heard[1])
             return text.finish(audio[text.start:])
+
+    def _nearly_done(self) -> bool:
+        """`once`: waiting for it, and then for the overlap and the rest, is quicker than all of it again."""
+        return self._text.once and time.monotonic() - self._began > self.cost_s(OVERLAP_S + 1) > 0
 
     def _only_silence_after(self, audio: np.ndarray, sample: int) -> bool:
         first = max(0, min(self._text.start, sample - self.sr))
