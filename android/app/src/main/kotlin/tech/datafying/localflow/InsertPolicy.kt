@@ -47,14 +47,31 @@ object InsertPolicy {
     }
 
     /**
-     * Whether an editor of this input type takes line breaks; null when the type does not tell.
-     * (TYPE_TEXT_FLAG_IME_MULTI_LINE is about the keyboard: the field itself still has one line.)
+     * Whether a field takes line breaks, or null when the evidence does not say. Apps are careless with
+     * the multi-line flag (Samsung Notes leaves it out), so a missing flag alone proves nothing.
+     * [node] asks the accessibility node; it is only called when the editor itself has not settled it.
      */
-    fun multiline(inputType: Int?): Boolean? = when (inputType?.and(EditorInfo.TYPE_MASK_CLASS)) {
-        null, EditorInfo.TYPE_NULL -> null
-        EditorInfo.TYPE_CLASS_TEXT -> inputType and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE != 0
-        else -> false                                  // numbers, phone numbers, dates
+    fun multiline(inputType: Int?, imeOptions: Int, node: () -> Boolean?): Boolean? {
+        val kind = inputType?.and(EditorInfo.TYPE_MASK_CLASS) ?: EditorInfo.TYPE_NULL
+        val isText = kind == EditorInfo.TYPE_CLASS_TEXT
+        if (isText && inputType!! and EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE != 0) return true
+        if (node() == true) return true                          // "false" is also what an app says that never set it
+        if (kind == EditorInfo.TYPE_NULL) return null
+        if (!isText || inputType!! and EditorInfo.TYPE_MASK_VARIATION in ONE_LINE) return false
+        if (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return true
+        return when (imeOptions and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_NONE -> true                   // Enter does nothing special: it breaks the line
+            EditorInfo.IME_ACTION_UNSPECIFIED -> null
+            else -> false                                        // Enter goes, searches, sends, moves on
+        }
     }
+
+    private val ONE_LINE = setOf(
+        EditorInfo.TYPE_TEXT_VARIATION_URI,
+        EditorInfo.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, EditorInfo.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+        EditorInfo.TYPE_TEXT_VARIATION_PASSWORD, EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+        EditorInfo.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+    )
 
     /** The text as the field can take it. A field that nothing is known about gets it unchanged. */
     fun fit(text: String, multiline: Boolean?): String = if (multiline == false) TextSplice.oneLine(text) else text

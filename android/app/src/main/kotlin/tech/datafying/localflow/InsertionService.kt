@@ -212,12 +212,13 @@ class InsertionService : AccessibilityService() {
         try { takesBreaks { findFocusedNode() } } catch (e: Exception) { null },
     )
 
-    /** What the editor says about itself comes first; many apps leave the node's flag out. */
-    private inline fun takesBreaks(node: () -> AccessibilityNodeInfo?): Boolean? {
-        if (editorHasInput() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            InsertPolicy.multiline(inputMethod?.currentInputEditorInfo?.inputType)?.let { return it }
+    private inline fun takesBreaks(crossinline node: () -> AccessibilityNodeInfo?): Boolean? {
+        val info = if (editorHasInput() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            inputMethod?.currentInputEditorInfo
+        } else null
+        return InsertPolicy.multiline(info?.inputType, info?.imeOptions ?: 0) {
+            node()?.takeIf { it.isEditable }?.isMultiLine
         }
-        return node()?.takeIf { it.isEditable }?.isMultiLine
     }
 
     private fun editorPackage(): String? {
@@ -263,7 +264,6 @@ class InsertionService : AccessibilityService() {
             clipText = text
         }
 
-        /** For the ways that go through the node; the input connection knows its own editor. */
         fun fitted(): String = InsertPolicy.fit(text, takesBreaks { target() })
 
         var used = Method.CLIPBOARD
@@ -336,7 +336,7 @@ class InsertionService : AccessibilityService() {
         InsertPolicy.commitBlocker(ic != null, im.currentInputStarted, info?.inputType)?.let { return it }
         ic!!
         info!!
-        val fitted = InsertPolicy.fit(text, InsertPolicy.multiline(info.inputType))
+        val fitted = if (TextSplice.hasBreak(text)) InsertPolicy.fit(text, takesBreaks { findFocusedNode() }) else text
         InsertPolicy.breakBlocker(fitted)?.let { return it }
 
         // Only ask the editor what precedes the cursor when it matters (a hands-free follow-up).
