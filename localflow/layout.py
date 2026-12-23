@@ -20,9 +20,9 @@ DEFAULT_LIST_LEADINS = [
 ]
 
 # ---------------------------------------------------------------- where the text goes
-_MAIL = re.compile(r"\b(?:gmail|outlook|thunderbird|proton ?mail|yahoo mail|e-?mail|mail|compose|new message|untitled - message)\b",
+_MAIL = re.compile(r"\b(?:gmail|outlook|thunderbird|proton ?mail|yahoo mail|e-?mail|mail|compose|new message|untitled - message|android\.gm)\b",
                    re.IGNORECASE)
-_CHAT = re.compile(r"\b(?:slack|discord|whats ?app|telegram|signal|messenger|teams|messages|skype|imessage|sms|instagram|"
+_CHAT = re.compile(r"\b(?:slack|discord|whats ?app|telegram|signal|messenger|teams|messages|messaging|skype|imessage|sms|instagram|"
                    r"snapchat|wechat|viber|google chat)\b", re.IGNORECASE)
 _TERMINAL = re.compile(r"\b(?:powershell|pwsh|command prompt|cmd\.exe|windowsterminal|windows terminal|terminal|mingw(?:32|64)|msys|"
                        r"git bash|mintty|putty|conhost|wezterm|alacritty|kitty|termux|ssh)\b", re.IGNORECASE)
@@ -283,6 +283,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
             continue
         if how == "named" and pat is _COLON:
             return lead, items
+        if any(plain(it.split()[0]) in PREPOSITIONS for it in items):
+            continue  # "on the table, in the box, and on the floor"
         if any(plain(w) in _TAIL | {"with", "based"} for w in items[0].split()[1:]) and not any(
                 plain(w) in _TAIL | {"with"} for it in items[1:-1] for w in it.split()[1:]):
             continue  # "information about a file, a folder or a drive": the list starts inside the first item

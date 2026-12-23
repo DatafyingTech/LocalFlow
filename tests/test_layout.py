@@ -126,6 +126,7 @@ def test_the_window_decides_what_a_greeting_means():
 
 @pytest.mark.parametrize("title, where", [
     ("general - Slack", "chat"), ("Inbox - Outlook", "mail"), ("Windows PowerShell", "terminal"),
+    ("com.google.android.gm", "mail"), ("com.whatsapp", "chat"), ("com.samsung.android.messaging", "chat"),
     ("notes.txt - Notepad", ""), ("", ""),
 ])
 def test_destination(title, where):

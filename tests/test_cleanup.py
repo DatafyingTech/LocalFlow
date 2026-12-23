@@ -375,7 +375,7 @@ def test_correct_text_is_not_touched(cfg, said):
     ("He, um, he left.", "He left."),
     ("I was, I was thinking.", "I was thinking."),
     ("Um.", ""),
-    ("So, uh, what now?", "So what now?"),
+    ("So, uh, what now?", "So, what now?"),
     ("Great, um. Next, please.", "Great. Next, please."),
     ("It fell by$3 to$20.", "It fell by $3 to $20."),
     ("The um 3 o'clock train.", "The 3 o'clock train."),

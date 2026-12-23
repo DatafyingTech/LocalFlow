@@ -45,7 +45,8 @@ class _Cue:
 
 
 def _phrase(p: str) -> str:
-    return r"[\s,]+".join(re.escape(w) for w in p.split())
+    gap = r"[\s,]+" if {"no", "wait"} & set(p.split()) else r"\s+"  # "no, wait", but not "from scratch, that is ..."
+    return gap.join(re.escape(w) for w in p.split())
 
 
 def _strengths(strong: Iterable[str], weak: Iterable[str]) -> dict[str, int]:

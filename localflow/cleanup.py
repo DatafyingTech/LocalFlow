@@ -116,7 +116,9 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
             if trail in (".", "!", "?"):
                 return (trail if before[-1] not in ".!?" else "") + " "  # "great, um." -> "great."
             if lead and trail == ",":
-                return ", " if _between_items(text, m.start(), m.end()) else " "  # "I think, uh, we" -> "I think we"
+                if _OPENING.search(before) or _between_items(text, m.start(), m.end()):
+                    return ", "  # "Hi Karen, um, thanks"
+                return " "  # "I think, uh, we" -> "I think we"
             return " " if lead is None else lead
         text = pat.sub(repl, text)
         # set off on both sides these two are fillers as well: "he said that, like, the parts are late"
@@ -126,6 +128,10 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
             text = _phrase_re(ph).sub("", text)
             text = re.sub(r"\s+,", ",", text)
     return text
+
+
+_OPENING = re.compile(r"(?:^|[.!?]\s+)(?:(?:hi|hey|hello|dear)(?: [\w'.]+){0,3}|oh|yes|no|yeah|okay|ok|well|so|thanks|sorry|please)$",
+                      re.IGNORECASE)
 
 
 def _drop_aside(m: re.Match) -> str:
@@ -154,7 +160,7 @@ def collapse_repeats(text: str) -> str:
         small = (w in _SMALL_WORDS and not ("," in m.group(0) and w in _COMMA_MEANT)) or (w in _STUTTERED_VERBS and "," not in m.group(0))
         return m.group(1) if small and not m.group(2).isupper() else m.group(0)
 
-    text = re.sub(r"\b([A-Za-z']{2,})(?:,?[ \t]+(\1)\b)+(?![\w'’-])", one, text, flags=re.IGNORECASE)
+    text = re.sub(r"\b([A-Za-z']{2,})(?:,?[ \t]+(\1)\b)+(?=[ \t]+\w)", one, text, flags=re.IGNORECASE)
     text = re.sub(r"\bI(?:,?[ \t]+I\b)+(?=[ \t]+[a-z])", "I", text)
 
     def phrase(m: re.Match) -> str:

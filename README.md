@@ -65,9 +65,11 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   long as you like. Hands-free records the whole speech and delivers one cleaned result when you
   stop, so nothing is cut off mid-sentence.
 - **Fixes what you say as you say it.** Say *"no wait"*, *"scratch that"*, *"I meant"*, or *"oops"*
-  and the correction is applied instead of transcribed.
-- **Understands lists.** *"For the store I need potatoes, cream cheese, lasagna and spaghetti"*
-  comes out as a lead-in line with a proper bullet list under it.
+  and the correction is applied instead of transcribed. Only the words you corrected are replaced.
+- **Lays out lists, letters and e-mails.** *"For the store I need potatoes, cream cheese, lasagna and
+  spaghetti"* comes out as a lead-in line with a bullet list under it. *"Dear Mrs. Alvarez, thank you
+  ... Sincerely, Daniel"* gets its greeting, paragraphs and sign-off on their own lines. This needs no
+  language model, so it works the same on a laptop.
 - **Transcribes your files too.** Right-click a video or audio file in Explorer, choose
   **Transcribe with LocalFlow**, and get a `.txt` next to it. [How it works](#transcribe-a-file).
 - **Captions your calls.** Hover over the dot and click the headphones to see what both sides say as they
@@ -143,9 +145,9 @@ is short.
 You do **not** need the CUDA toolkit or Visual Studio. The installer pulls everything through pip.
 Do not install PyTorch into this environment; it brings an incompatible cuDNN.
 
-**What is optional.** [Ollama](https://ollama.com) powers the smart cleanup that removes filler
-words, applies your self-corrections and formats lists. Without it, LocalFlow still transcribes and
-still applies its built-in rules, just less cleverly. AMD and Intel GPUs are not accelerated yet.
+**What is optional.** [Ollama](https://ollama.com) powers the smart cleanup of rambling sentences and
+unusual self-corrections. Without it, LocalFlow still transcribes, and its built-in rules still remove
+filler words, apply clear corrections and lay out lists and letters. AMD and Intel GPUs are not accelerated yet.
 
 **A microphone**, obviously. Anything works, including a laptop's built-in one. Audio is normalized
 before transcription, so a cheap mic and a quiet voice are both fine.
@@ -281,9 +283,12 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 |---|---|
 | "period", "comma", "question mark" | `.` `,` `?` |
 | "new line", "new paragraph" | A line break, or a blank line |
-| "no wait", "scratch that", "I meant", "oops" | The thing you said before it is replaced |
+| "on Tuesday, no, Wednesday", "no wait", "I meant", "oops" | The word you corrected is replaced |
+| "scratch that" | The word or sentence before it is replaced or deleted |
 | "press enter" | Your text is sent (the only time Enter is ever pressed) |
-| Three or more items in a row | A bulleted list |
+| "I need to get milk, eggs and bread", "bullet point ..." | A bulleted list |
+| "Step one ... step two ...", "First, ... Second, ... Third, ..." | A numbered list |
+| "Dear Anna, ... Best regards, Tom" | A letter with its parts on their own lines |
 
 ### What the dot is telling you
 
@@ -417,7 +422,7 @@ hotkeys:
   ptt: [ctrl, win]        # Conflicts with something? Try [ctrl, alt] or a single key like [f9]
 
 cleanup:
-  level: medium           # none = fastest, raw-ish | light | medium | high = most rewriting
+  level: medium           # none = built-in rules only | light, medium, high = plus the language model
   handsfree_level: high   # The level used for a whole hands-free speech
   dictionary:             # Names it keeps getting wrong
     local flow: LocalFlow
@@ -460,21 +465,19 @@ A single key such as `[f9]` works fine as the push-to-talk chord. Bear in mind L
 swallows the key, so whatever you pick still reaches the app you are typing into. Function keys and
 modifier chords are the safe picks; a letter key is not.
 
-**Cleanup levels.** `none` is pure transcription and the lowest latency. `light` removes fillers and
-fixes punctuation. `medium` (the default) also fixes grammar and formats lists. `high` rewrites for
-clarity and brevity — good for turning rambling into a tidy paragraph.
+**Cleanup levels.** `none` uses the built-in rules only and is the fastest. They remove fillers, turn
+spoken punctuation into marks, apply clear corrections and lay out lists, letters and paragraphs. With
+`light`, `medium` (the default) or `high`, the language model also cleans the sentences the rules cannot:
+rambling, missing punctuation, unusual corrections. Sentences that are already clean are never sent to
+it. LocalFlow compares its answer with what you said and uses only the safe edits, so a changed number,
+a lost "not" or a word you never said does not get through. For freer rewording, use the polish hotkey.
 
-**Hands-free uses its own level.** `cleanup.handsfree_level` (default `high`) is applied to a whole
-hands-free speech, because a long speech is where the heavier rewrite earns its keep. There is a
-real trade-off to know about. `high` handles spoken corrections best: in testing it resolved a
-mid-sentence "scratch that" correctly and kept every fact. It is also willing to tidy things away.
-In the same test it dropped a throwaway transition ("Oh, and one more thing.") and, where the
-speaker said the same thing twice, it kept it only once. `medium` stays closer to your wording but
-mangled that "scratch that" clause. So leave it on `high` if corrections matter most, set it to
-`medium` if you want your own words preserved as closely as possible, or `none` for a raw
-transcript. A long speech is cleaned in sentence-aligned segments of about `llm.segment_words`
-(400) words, and a segment the model fails on falls back to the rules cleanup on its own, so one
-slow request never costs you the whole speech.
+**Hands-free has its own setting.** `cleanup.handsfree_level` applies to a whole hands-free speech. It
+is cleaned in parts of at most `llm.segment_words` (400) words, and a part the model fails on keeps your
+own words, so one slow request never costs you the whole speech.
+
+**No surprises where line breaks do harm.** Nothing is laid out in a terminal, in a fullscreen game or
+with keystroke typing, and in chat apps only what you clearly announce as a list or a letter.
 
 ---
 
@@ -838,7 +841,7 @@ Ctrl+Win ──► record 16 kHz audio ──► normalize ──► Parakeet AS
        paste, or type into a game ◄── cleanup rules ◄──────┘
                                             │
                                      Ollama LLM pass
-                              (fillers, corrections, lists)
+                              (only sentences that need it)
 ```
 
 **Speech recognition** is NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
@@ -846,8 +849,8 @@ running on ONNX Runtime with CUDA. It's more accurate on English than Whisper la
 punctuates on its own, and doesn't hallucinate text during silence.
 
 **Cleanup** is a fast local [gemma3:4b](https://ollama.com/library/gemma3) pass through Ollama, with
-a strict edit-only prompt and a sanity check on its output. If it's slow, unavailable, or returns
-something suspicious, the deterministic rule-based cleanup is used instead — **you never lose an
+a strict edit-only prompt and a word-by-word check of its output. If it's slow, unavailable, or returns
+something suspicious, your words stay as the rule-based cleanup left them — **you never lose an
 utterance**.
 
 Measured on an RTX 4070 SUPER with the GPU otherwise idle:
@@ -855,7 +858,7 @@ Measured on an RTX 4070 SUPER with the GPU otherwise idle:
 | Stage | Time |
 |---|---|
 | Transcription (5.8 s of audio) | ~40 ms |
-| Rule-based cleanup | < 1 ms |
+| Rule-based cleanup and layout | ~1 ms |
 | Language model cleanup (10–40 words) | ~265–660 ms |
 | Paste | ~90 ms |
 | **Total, cleanup off** | **~150 ms** |
