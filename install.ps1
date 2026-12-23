@@ -679,9 +679,8 @@ if ($LASTEXITCODE -ne 0) { Die "Could not create config.yaml." "See the error ab
 
 if ($cpuMode) {
     & $venvPy -c "from localflow import config; c=config.load(); c['asr']['allow_cpu_fallback']=True; config.save(c); print('    asr.allow_cpu_fallback: true (CPU mode)')"
-    Info "Parakeet will run on the CPU, with its compact model. If it is too slow, try Whisper small:"
-    Info "  asr.engine: whisper   and   asr.whisper_model: small   in config.yaml"
-    Info "  (also set asr.whisper_compute_type: int8 for CPU)"
+    Info "Speech recognition will run on the CPU. For another language than English, set"
+    Info "  asr.engine: whisper,  asr.whisper_model: small  and  asr.whisper_compute_type: int8  in config.yaml"
 }
 
 if ($useInt8) {
@@ -692,7 +691,7 @@ if ($useInt8) {
     # LocalFlow picks int8 by itself when there is no NVIDIA card; here there is one that is not used
     & $venvPy -c "from localflow import config; c=config.load(); a=c['asr']; a['parakeet_quantization']=a['parakeet_quantization'] or 'int8'; config.save(c); print('    asr.parakeet_quantization: ' + a['parakeet_quantization'])"
 }
-$modelSize = if ($useInt8 -or ($cpuMode -and -not $FullPrecision)) { "0.7 GB" } else { "2.5 GB" }
+$modelSize = & $venvPy -c "from localflow import asr, config; print(asr.download_size(config.load()))"
 if (-not $ollamaReady -and -not $SkipOllama) {
     # Leave cleanup.level at its default. LocalFlow already detects Ollama at runtime and
     # falls back to rules-only when it is missing, so pinning the level here would quietly
@@ -705,7 +704,7 @@ if ($SkipSmoke) {
     Info "Skipping the model download and smoke test (-SkipSmoke)"
 } else {
     Step "Speech model + smoke test"
-    Info "Downloading NVIDIA Parakeet TDT 0.6B v2 into .\models - about $modelSize, one time only."
+    Info "Downloading the speech model into .\models - $modelSize, one time only."
     Info "Nothing is downloaded again after this; LocalFlow runs fully offline."
     if ($cpuMode) { Info "The model for live captions in calls comes with it (about 0.13 GB)." }
     Info "Progress is shown below. A long pause with no output is normal on a slow link."

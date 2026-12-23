@@ -3,11 +3,12 @@
 These are the other precision of the speech model when the user switches, and, without an NVIDIA
 card, the streaming model for live captions (NVIDIA, CC-BY-4.0) and the compact speech model on an
 install that only has the full one. Each download runs in a Python process of its own:
-the app works offline once its speech model is there (`asr._setup_hf_cache`), and the Hugging Face
+the app works offline once its speech model is there (`asr.setup_hf_cache`), and the Hugging Face
 library reads that setting only when it is imported.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import logging
 import os
@@ -16,7 +17,7 @@ import sys
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import asr, gpu
+from . import asr, cohere, gpu
 from .config import resolve_path
 
 log = logging.getLogger("localflow.modelfetch")
@@ -32,6 +33,7 @@ class Model(NamedTuple):
     revision: str
     files: tuple[str, ...]
     size: str
+    sha256: tuple[str, ...] = ()  # of the first files
 
 
 CAPTIONS = Model(
@@ -42,6 +44,13 @@ CAPTIONS = Model(
 )
 
 
+COHERE = Model(
+    "handy-computer/cohere-transcribe-2.0-nano-gguf",
+    "e964315c3683c5c767418452ccce0819f455ac11",
+    ("cohere-transcribe-2.0-nano-Q8_0.gguf",),
+    "about 0.5 GB",
+    ("2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",),
+)
 SPEECH = {quant: Model(asr.PARAKEET_REPO, asr.PARAKEET_REVISION, (*files, "config.json"), asr.PARAKEET_DOWNLOAD_GB[quant])
           for quant, files in asr.PARAKEET_FILES.items()}
 
@@ -58,14 +67,29 @@ def find(cfg: dict[str, Any], model: Model) -> Path | None:
 
 
 def missing(cfg: dict[str, Any]) -> list[Model]:
-    if gpu.speech_on_nvidia():
-        return []
     models = []
+    if asr.engine_wanted(cfg) == "cohere" and cohere.installed() and find(cfg, COHERE) is None:
+        models.append(COHERE)
+    if gpu.speech_on_nvidia():
+        return models
     if asr.waiting_for_int8(cfg) and cfg["asr"].get("parakeet_model") == asr.PARAKEET_MODEL:
         models.append(SPEECH["int8"])
     if importlib.util.find_spec("sherpa_onnx") is not None and find(cfg, CAPTIONS) is None:
         models.append(CAPTIONS)
     return models
+
+
+def _right(folder: Path, model: Model) -> bool:
+    """The files are the ones that were chosen. One that is not is deleted."""
+    for name, wanted in zip(model.files, model.sha256):
+        with open(folder / name, "rb") as f:
+            found = hashlib.file_digest(f, "sha256").hexdigest()
+        if found != wanted:
+            log.error("%s is not the expected file and was deleted", name)
+            (folder / name).resolve().unlink(missing_ok=True)
+            (folder / name).unlink(missing_ok=True)
+            return False
+    return True
 
 
 def fetch(cfg: dict[str, Any], model: Model) -> bool:
@@ -83,10 +107,12 @@ def fetch(cfg: dict[str, Any], model: Model) -> bool:
         why = (done.stderr or "").strip().splitlines()[-1:] or ["no reason given"]
         log.warning("%s could not be downloaded (%s)", model.repo, why[0][:200])
         return False
+    if not _right(find(cfg, model), model):
+        return False
     log.info("downloaded %s", model.repo)
     return True
 
 
-def fetch_missing(cfg: dict[str, Any]) -> None:
-    for model in missing(cfg):
-        fetch(cfg, model)
+def fetch_missing(cfg: dict[str, Any]) -> bool:
+    """Returns True when something is there now that was not."""
+    return any([fetch(cfg, model) for model in missing(cfg)])

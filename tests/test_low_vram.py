@@ -1,7 +1,7 @@
 """Low VRAM mode: the cache check has to know which weights it is looking for.
 
 The int8 and full-precision weights are different files in the same repo. If one counted as the
-other, `_setup_hf_cache()` would set HF_HUB_OFFLINE=1 and the missing files could never be fetched
+other, `setup_hf_cache()` would set HF_HUB_OFFLINE=1 and the missing files could never be fetched
 ("cached snapshot ... is incomplete: 2 file(s) are missing"). These tests pin the
 per-quantization file list and the download-size message.
 """

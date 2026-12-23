@@ -5,6 +5,8 @@
 # immediately and are saved back. Missing keys are filled in from the built-in defaults,
 # so you can delete anything you do not care about.
 
+config_version: 2               # leave this line
+
 # ---------------------------------------------------------------- hotkeys
 # Key names: ctrl win alt shift space esc tab enter a-z 0-9 f1-f12
 hotkeys:
@@ -43,7 +45,12 @@ audio:
 
 # ---------------------------------------------------------------- speech recognition
 asr:
-  engine: parakeet              # parakeet (fast, English) | whisper (multilingual fallback)
+  engine: auto                  # auto     = the best one for this computer: cohere with an NVIDIA
+                                #   card, parakeet without
+                                # cohere   = Cohere Transcribe 2.0 Nano: fewest mistakes, English,
+                                #   0.6 GB of video memory
+                                # parakeet = Parakeet TDT 0.6B v2: English, fastest without a card
+                                # whisper  = many languages
   parakeet_model: nemo-parakeet-tdt-0.6b-v2
   parakeet_quantization: null   # null = the best one for this computer: fp32 with an NVIDIA card,
                                 #   int8 without one

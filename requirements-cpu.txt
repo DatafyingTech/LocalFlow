@@ -9,6 +9,10 @@ onnx-asr==0.12.0
 huggingface_hub==1.30.0
 hf-xet==1.6.0
 
+# --- ASR engine: Cohere Transcribe (Vulkan on a graphics card, or the CPU; no compiler needed)
+transcribe-cpp==0.6.0
+transcribe-cpp-native==0.6.0
+
 # --- live captions of calls (streaming model on the CPU)
 sherpa-onnx==2.0.4
 sherpa-onnx-core==2.0.4

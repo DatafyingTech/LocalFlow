@@ -80,6 +80,7 @@ class WithSpare:
 
     def __init__(self, card: Any, make_spare: Callable[[], Any], free_mb: Callable[[], int | None], need_mb: int):
         self._card, self._make_spare, self._free_mb, self.need_mb = card, make_spare, free_mb, need_mb
+        self.not_its_fault: tuple[type[Exception], ...] = (Stopped,)  # errors that say nothing about the card
         self._spare: Any = None
         self._away = False  # the processor does the work
         self._lock = threading.Lock()  # around changes of the above
@@ -153,7 +154,7 @@ class WithSpare:
         card.over.wait(patience)
         if card.over.is_set() and card.error is None:
             return card.value
-        if isinstance(card.error, Stopped):
+        if isinstance(card.error, self.not_its_fault):
             raise card.error
         if card.error is None:
             log.info("the graphics card has not answered for %.1f s: the processor starts as well", patience)
@@ -165,9 +166,8 @@ class WithSpare:
             self._keep_spare_for_now()
             return card.value
         card.stop.give_up()
-        for run in (card, spare):
-            if isinstance(run.error, Stopped) and stop is not None and stop.is_set():
-                raise run.error
+        if stop is not None and stop.is_set():
+            raise Stopped
         if card.error is not None:
             log.warning("speech recognition failed on the graphics card (%s)",
                         str(card.error).splitlines()[0][:160] if str(card.error) else type(card.error).__name__)
