@@ -86,7 +86,7 @@ def test_letters(said, typed):
     "Hi there, how are you?",
     "Hey, thanks for the ride yesterday.",
     "Good morning, everyone.",
-    "Hello, this is Kevin from the front desk.",
+    "Hello, this is Robin from the front desk.",
     "Thanks, Mom.",
     "I love you. Best, Mom ever.",
     "He signed it with best regards, Tom.",
