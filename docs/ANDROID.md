@@ -235,8 +235,10 @@ focused field can take them, as a query parameter of `POST /v1/dictate`:
 |---|---|---|---|
 | `multiline` | `1`, `0` | absent | `1`: the focused field takes line breaks. `0`: it has a single line. Left out when the phone cannot tell. PCs that do not know the parameter ignore it. |
 
-The answer comes from the field's input type where LocalFlow types through the keyboard's channel, and
-from the accessibility information about the field otherwise. If text with line breaks arrives for a
+Not every app marks its fields properly, so the phone weighs several signs. `1`: the field has the
+multi-line flag, its Enter key has no action (`IME_ACTION_NONE` or `IME_FLAG_NO_ENTER_ACTION`), or the
+accessibility information says so. `0`: none of these, and its Enter key goes, searches, sends or moves
+on, or it is for an address, a password, a number or a date. If text with line breaks arrives for a
 single-line field all the same (from an older PC, say), each break becomes a space. A line break never
 sends a message: a result that is nothing but a line break is not typed through the keyboard's channel,
 because browsers and React Native apps would take it for the Enter key. Only "press enter" does that.
