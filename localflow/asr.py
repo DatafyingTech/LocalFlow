@@ -53,19 +53,19 @@ class Stop:
 
     def __init__(self) -> None:
         self._set = False
-        self._options: Any = None
+        self._options: list[Any] = []  # more than one when the processor stands in for the card
 
     def set(self) -> None:
         self._set = True
-        if self._options is not None:
-            self._options.terminate = True
+        for options in self._options:
+            options.terminate = True
 
     def is_set(self) -> bool:
         return self._set
 
     def attach(self, options: Any) -> None:
         """`options.terminate` is set to True when the time comes."""
-        self._options = options
+        self._options.append(options)
         if self._set:
             raise Stopped
 

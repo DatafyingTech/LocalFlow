@@ -89,6 +89,36 @@ def test_a_card_that_hangs_costs_a_moment_and_no_words(pair):
     assert pair.transcribe(AUDIO) == "from the processor" and len(pair.made) == 1
 
 
+def test_a_card_that_is_late_but_first_is_kept(pair):
+    pair.load()
+    slow = threading.Event()
+
+    def make():
+        slow.wait(5)  # the other model is still loading
+        pair.made.append(Model("from the processor", False))
+        return pair.made[-1]
+
+    pair._make_spare = make
+    pair._card.block = threading.Event()
+    threading.Timer(0.2, pair._card.block.set).start()
+    assert pair.transcribe(AUDIO) == "from the card" and pair.on_gpu() and pair._card.loaded
+    slow.set()
+    until(lambda: pair._spare is None)  # and the other one does not stay in memory
+    assert pair.transcribe(AUDIO) == "from the card"
+
+
+def test_a_late_card_at_the_key_press_is_kept_too(pair):
+    pair.load()
+    pair._card.block = threading.Event()
+    slow = threading.Event()
+    make = pair._make_spare
+    pair._make_spare = lambda: (slow.wait(5), make())[1]
+    threading.Timer(0.2, pair._card.block.set).start()
+    pair.wake()
+    slow.set()
+    assert pair.on_gpu() and pair.transcribe(AUDIO) == "from the card"
+
+
 def test_it_is_noticed_at_the_key_press(pair):
     pair.load()
     pair.free = 100
@@ -221,3 +251,16 @@ def test_which_engine_is_made(nvidia, monkeypatch):
 def test_free_memory_is_a_number_or_unknown():
     free = gpu.free_mb()
     assert free is None or 0 <= free < 1_000_000
+
+
+def test_a_stop_ends_both(pair):
+    from types import SimpleNamespace
+
+    stop = asr.Stop()
+    card, processor = SimpleNamespace(terminate=False), SimpleNamespace(terminate=False)
+    spare._Stop(stop).attach(card)
+    spare._Stop(stop).attach(processor)
+    stop.set()
+    assert card.terminate and processor.terminate
+    with pytest.raises(Stopped):
+        spare._Stop(stop).attach(SimpleNamespace())

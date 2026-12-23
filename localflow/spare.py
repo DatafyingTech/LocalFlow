@@ -2,9 +2,9 @@
 
 When a game or a video editor needs the card's memory, Windows moves the speech model out to normal
 memory and back, and a clip that takes 0.1 s takes 20. The free memory does not show this reliably,
-the time does: a run that is not back after about a second is given up, and the processor, which
-needs a few tenths of a second, does the same audio. The card's memory is then handed to the program
-that wants it. The model goes back when there has been room for a while. A run that fails (the PC was
+the time does: when a run is not back after about a second, the processor starts on the same audio,
+and whoever is first wins. Only a card that loses is given up, and its memory is then handed to the
+program that wants it. The model goes back when there has been room for a while. A run that fails (the PC was
 asleep, the display driver was reset) is handled in the same way.
 """
 from __future__ import annotations
@@ -20,16 +20,12 @@ from .ahead import Stopped
 
 log = logging.getLogger("localflow.spare")
 
-PATIENCE_S = 1.0  # normal is 0.03-0.1 s, up to 0.3 s when the card was asleep
+PATIENCE_S = 1.0  # then the processor starts as well. Normal is 0.03-0.1 s, up to 0.3 s when the card was asleep
 PATIENCE_PER_S = 0.05  # ... and this much for every second of audio
 ROOM_MB = 1000  # must be left free on the card when the model is back
 CHECK_S = 20.0
 CHECKS = 3  # there was room so many times in a row
 AWAY_S, MAX_AWAY_S = 120.0, 3600.0  # stay away at least this long, twice as long every time
-
-
-class _NotOnCard(Exception):
-    """The card did not do it: too slow, or it failed."""
 
 
 def out_of_memory(e: Exception) -> bool:
@@ -38,7 +34,7 @@ def out_of_memory(e: Exception) -> bool:
 
 
 class _Stop:
-    """The caller's Stop, which is also set when the card is too slow."""
+    """The caller's Stop, which is also set for the one that lost the race."""
 
     def __init__(self, stop: Any):
         self._stop, self._given_up, self._options = stop, False, None
@@ -57,6 +53,25 @@ class _Stop:
             self._stop.attach(options)
         if self._given_up:
             raise Stopped
+
+
+class _Run:
+    """One piece of work in a thread of its own."""
+
+    def __init__(self, work: Callable[[Any], Any], stop: Any, name: str):
+        self.stop, self.over, self.value, self.error = _Stop(stop), threading.Event(), None, None
+        threading.Thread(target=self._do, args=(work,), name=name, daemon=True).start()
+
+    def _do(self, work: Callable[[Any], Any]) -> None:
+        try:
+            self.value = work(self.stop)
+        except Exception as e:  # noqa: BLE001 - whoever waits for it looks at `error`
+            self.error = e.with_traceback(None)  # its frames would keep a broken model in memory
+        finally:
+            self.over.set()
+
+    def well(self) -> bool:
+        return self.over.is_set() and self.error is None
 
 
 class WithSpare:
@@ -121,53 +136,58 @@ class WithSpare:
     # ---------------------------------------------------------------- work
     def wake(self) -> None:
         if not self._away:
-            try:
-                self._on_card(self._card.wake, PATIENCE_S)
-            except _NotOnCard:
-                self._get_spare()  # while the user is still speaking
+            self._race(lambda stop: self._card.wake(), lambda stop: self._get_spare(), PATIENCE_S)
 
     def transcribe(self, audio: np.ndarray, stop: Any = None) -> str:
-        if not self._away:
-            own = _Stop(stop)
-            try:
-                return self._on_card(lambda: self._card.transcribe(audio, own),
-                                     PATIENCE_S + PATIENCE_PER_S * audio.size / 16000, own)
-            except _NotOnCard:
-                if stop is not None and stop.is_set():
-                    raise Stopped from None
-        return self._get_spare().transcribe(audio, stop)
+        if self._away:
+            return self._get_spare().transcribe(audio, stop)
+        return self._race(lambda own: self._card.transcribe(audio, own),
+                          lambda own: self._get_spare().transcribe(audio, own),
+                          PATIENCE_S + PATIENCE_PER_S * audio.size / 16000, stop)
 
-    def _on_card(self, work: Callable[[], Any], patience: float, stop: _Stop | None = None) -> Any:
-        """The result of `work`, or _NotOnCard."""
-        done, result = threading.Event(), {}
+    def _race(self, on_card: Callable[[Any], Any], on_spare: Callable[[Any], Any], patience: float, stop: Any = None) -> Any:
+        """The result of `on_card`, or of `on_spare`, which starts when the card fails or is not back in
+        time. The other one is stopped."""
+        card, spare = _Run(on_card, stop, "speech-card"), None
+        self._running = card.over
+        card.over.wait(patience)
+        if card.over.is_set() and card.error is None:
+            return card.value
+        if isinstance(card.error, Stopped):
+            raise card.error
+        if card.error is None:
+            log.info("the graphics card has not answered for %.1f s: the processor starts as well", patience)
+        spare = _Run(on_spare, stop, "speech-spare")
+        while not (card.well() or spare.well() or card.over.is_set() and spare.over.is_set()):
+            time.sleep(0.005)
+        if card.well():
+            spare.stop.give_up()
+            self._keep_spare_for_now()
+            return card.value
+        card.stop.give_up()
+        for run in (card, spare):
+            if isinstance(run.error, Stopped) and stop is not None and stop.is_set():
+                raise run.error
+        if card.error is not None:
+            log.warning("speech recognition failed on the graphics card (%s)",
+                        str(card.error).splitlines()[0][:160] if str(card.error) else type(card.error).__name__)
+        if spare.error is not None:
+            raise spare.error
+        log.warning("speech recognition continues on the processor%s",
+                    "" if card.error else ": the graphics card is too slow, probably because its memory is full")
+        self._go_away()
+        return spare.value
 
-        def run() -> None:
-            try:
-                result["value"] = work()
-            except Exception as e:  # noqa: BLE001 - raised below, where somebody waits for it
-                result["error"] = e
-            finally:
-                done.set()
+    def _keep_spare_for_now(self) -> None:
+        """The card was slow, but quicker. Should it happen again soon, the processor is ready."""
+        def drop() -> None:
+            with self._lock:
+                if not self._away:
+                    self._spare = None
 
-        self._running = done
-        threading.Thread(target=run, name="speech-card", daemon=True).start()
-        if not done.wait(patience):
-            if stop is not None:
-                stop.give_up()
-            log.warning("the graphics card did not answer within %.1f s, probably because its memory is full: "
-                        "speech recognition continues on the processor", patience)
-            self._go_away()
-            raise _NotOnCard
-        error = result.get("error")
-        if isinstance(error, Stopped):
-            raise error
-        if error is not None:
-            log.warning("speech recognition failed on the graphics card (%s) and continues on the processor",
-                        str(error).splitlines()[0][:160] if str(error) else type(error).__name__)
-            error.__traceback__ = None  # its frames keep the broken model in memory
-            self._go_away()
-            raise _NotOnCard
-        return result.get("value")
+        timer = threading.Timer(AWAY_S, drop)
+        timer.daemon = True
+        timer.start()
 
     def _get_spare(self) -> Any:
         with self._making:
