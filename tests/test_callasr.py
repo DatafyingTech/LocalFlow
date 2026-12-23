@@ -173,6 +173,19 @@ def test_errors_are_logged_once_a_minute_and_without_the_text(caplog, own_thread
     assert caplog.text.count("call decoding failed: KeyError") == 1 and "secret" not in caplog.text
 
 
+def test_an_error_that_keeps_coming_back_is_logged_once_a_minute(caplog):
+    engine, call, clock = FakeEngine(), FakeCall(), Clock()
+    engine.ready = lambda: {}["secret words"]
+    d = callasr.Decoder(engine, clock=clock)
+    d.begin(call)
+    time.sleep(0.3)
+    assert caplog.text.count("call decoding failed: KeyError") == 1
+    clock.now += 61
+    time.sleep(0.3)
+    d.end(call)
+    assert caplog.text.count("call decoding failed: KeyError") == 2 and "secret" not in caplog.text
+
+
 def test_waiting_audio_is_capped_per_side(decoder, monkeypatch):
     monkeypatch.setattr(callasr, "MAX_WAITING_S", 5)
     decoder.put(decoder.call, seg("m-1", kind="me"))

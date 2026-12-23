@@ -23,6 +23,7 @@ MIN_LIVE_S = 1.0  # shorter speech gives no useful live text from a chunk engine
 LIVE_SHARE = 3  # live text rests this many times as long as it took, so it uses a quarter of the time
 LIVE_PEAK = 0.5  # quiet speech is raised to this for the streaming model, which misses words otherwise
 ENGINE_RETRY_S = 60.0
+LOG_EVERY_S = 60.0  # an error that keeps coming back is logged this often
 MAX_TRIES = 3  # a segment that fails this often is skipped, so that the rest is not held up
 KEY_WAIT_S = 10.0  # a finished segment waits this long for the dictation key to be released
 MAX_WAITING_S = 30 * 60.0  # undecoded audio kept per side (about 58 MB)
@@ -154,6 +155,7 @@ class Decoder:
         self._retry_at = 0.0
         self._failures = 0  # in a row, of the segment that is next
         self._next_live_at = 0.0
+        self._log_at = 0.0
         self._last_live = ""  # segment decoded last, so that the two sides take turns
 
     # -------------------------------------------------------------- from the calls
@@ -208,7 +210,9 @@ class Decoder:
             try:
                 worked = self._step()
             except Exception as e:  # the message could hold call text, so only the type is logged
-                log.error("call decoding failed: %s", type(e).__name__)
+                if self._clock() >= self._log_at:
+                    self._log_at = self._clock() + LOG_EVERY_S
+                    log.error("call decoding failed: %s", type(e).__name__)
                 self._next_live_at = self._clock() + ENGINE_RETRY_S
                 worked = False
             if not worked:
