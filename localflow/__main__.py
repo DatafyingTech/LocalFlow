@@ -161,6 +161,8 @@ class App:
                                    on_copy=lambda: self.calls.copy_unsaved(), on_moved=self._captions_moved),
             notify=self.tray.notify,
             on_active=lambda active: self.pill.set_call(active),
+            name_model=self._naming_model,
+            needed=lambda: self.busy() or self._pipe_lock.locked(),
         )
         self.hotkeys = Hotkeys(
             cfg["hotkeys"],
@@ -201,7 +203,10 @@ class App:
 
     def _llm_wanted(self) -> bool:
         """Contact Ollama without being asked: at startup and to see whether it came back."""
-        return not self._llm_off() and str(self.cfg["cleanup"].get("level", "light")).lower() != "none"
+        return not self._llm_off() and self._llm_level_on()
+
+    def _llm_level_on(self) -> bool:
+        return str(self.cfg["cleanup"].get("level", "light")).lower() != "none"
 
     def _on_llm_back(self) -> None:
         """Ollama answers: load the model, or first find out whether it is fast enough here."""
@@ -216,6 +221,14 @@ class App:
         why = self.llm_trial.run(level, idle=lambda: not (self.llm.hold() or self.busy() or self._pipe_lock.locked()))
         if llm.looks_unreachable(why):
             self.llm_mon.mark_down(why)  # another trial when it is back
+
+    def _naming_model(self) -> tuple[Any, Any] | None:
+        """The model for naming call transcripts. Nobody waits for it, so one that is too slow for
+        dictation will do; it is unloaded again right after. None when AI is switched off or not there."""
+        off = self.cfg["llm"].get("enabled") in (False, "off", "false") or not self._llm_level_on()
+        if off or self.paused or not self.llm.available():
+            return None
+        return self.llm, 0 if self._llm_off() else self.llm.keep_alive
 
     def _prepare_llm(self, level: str) -> None:
         """Dictation starts: get the model ready while the user speaks."""
@@ -255,7 +268,8 @@ class App:
         hf_label = "Stop hands-free" if self.handsfree else "Start hands-free dictation"
         pause_item = ("cmd", "Resume (reload models)", self.resume) if self.paused else ("cmd", "Pause (free GPU)", self.pause)
         if self.calls.active:
-            calls = [("cmd", "Stop call transcript", self.stop_call), ("cmd", "Show captions", self.calls.show_captions)]
+            calls = [("cmd", "Stop call transcript", self.stop_call), 
+                     ("cmd", "Hide captions" if self.calls.captions_shown else "Show captions", self.calls.toggle_captions)]
         else:
             calls = [("cmd", "Start call transcript", self.start_call)]
         return [
@@ -301,7 +315,8 @@ class App:
     def call_spec(self) -> list:
         """Buttons beside the dot while the mouse is over it: (icon, callback)."""
         if self.calls.active:
-            return [("stop", self.stop_call), ("captions", self.calls.show_captions)]
+            return [("stop", self.stop_call),
+                    ("captions" if self.calls.captions_shown else "captions_off", self.calls.toggle_captions)]
         items = [("headphones", self.start_call)]
         if self.calls.last_transcript is not None:
             items.append(("transcript", self.open_last_call))

@@ -16,6 +16,9 @@ All notable changes to LocalFlow are documented here. The format follows
 - **The dot opens when the mouse is over it.** It stretches to the side with room and shows a pair of
   headphones to caption a call, and the last transcript once there is one. The box with **Call** is gone.
 - A button says what it does when the mouse rests on it.
+- **Call transcripts are named after what is in them**: the time, the caller, a few words about the call and
+  the date. Everything happens on your computer. `call.name_files: false` keeps the old names.
+- **The captions can be hidden and shown again** during a call, from the dot and from the menu.
 
 ### Changed
 
@@ -25,6 +28,8 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ### Fixed
 
+- **Show captions** did nothing while the captions were already showing. It is a switch now.
+- The menu of the tray icon could be out of date and offer to start a call that was already running.
 - The dot went back to looking ready when the speech engine could not be loaded. The error stays now.
 
 ## [0.5.1] - 2026-12-23

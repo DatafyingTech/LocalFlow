@@ -1,6 +1,7 @@
 """The caption window and the dot with its call buttons, built for real but far outside the screen."""
 import ctypes
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -133,6 +134,20 @@ def test_showing_and_updating_never_takes_the_focus(window):
         assert foreground() not in ours
     style = ctypes.windll.user32.GetWindowLongW(window._hwnd, ui.GWL_EXSTYLE)
     assert style & ui.WS_EX_NOACTIVATE and style & ui.WS_EX_TOPMOST
+
+
+def test_the_captions_button_hides_the_window_and_shows_it_again(window):
+    window._thread = threading.current_thread()
+    window._begin()
+    for shown_now in (False, True, False):
+        window.toggle()
+        window._poll()
+        pump(window._root)
+        assert window.visible == bool(window._root.winfo_viewable()) == shown_now
+    window._show("a", "caller", 1.0, "Said while it was hidden.", False)
+    window.toggle()
+    window._poll()
+    assert "Said while it was hidden." in window._text.get("1.0", "end")
 
 
 def test_header_follows_the_call(window):

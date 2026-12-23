@@ -135,11 +135,18 @@ def _captions(x, y):
     return np.minimum(frame, np.minimum(_bar(x, y, -3.0, 3.0, 0.5, 1.2), _bar(x, y, -1.5, 1.5, 2.5, 1.2)))
 
 
-ICONS = {"headphones": _headphones, "transcript": _transcript, "stop": _stop, "captions": _captions}
+def _captions_off(x, y):
+    slash = np.abs(x - y) * 0.7071
+    slash = np.maximum(slash, np.abs(x + y) * 0.7071 - 9.0)
+    return np.minimum(np.maximum(_captions(x, y), 2.0 - slash), slash - 0.75)
+
+
+ICONS = {"headphones": _headphones, "transcript": _transcript, "stop": _stop, "captions": _captions,
+         "captions_off": _captions_off}
 
 
 HINTS = {"headphones": "Caption this call", "transcript": "Open last transcript", "stop": "Stop captions",
-         "captions": "Show captions"}
+         "captions": "Hide captions", "captions_off": "Show captions"}
 HINT_SIZE = (170, 32)  # room for the longest of them with its shadow
 
 

@@ -59,7 +59,7 @@ class Captions:
     def finishing(self): self.order.append("finishing")
     def unsaved(self): self.order.append("unsaved")
     def saved(self, has_file, message): self.messages.append((has_file, message))
-    def reveal(self): pass
+    def toggle(self): self.visible = not self.visible
 
 
 class Tape:
@@ -117,7 +117,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(call_mod, "SAVE_RETRY_S", 0.05)
 
     class Rig:
-        cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path)}, "debug": True})
+        cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path), "name_files": False}, "debug": True})
         clock, engine, captions = Clock(), Engine(), Captions()
         notes, active, opened, tapes = [], [], [], []
 
@@ -165,6 +165,17 @@ def test_a_two_sided_call_becomes_a_transcript(rig, tmp_path, caplog):
     assert rig.opened == [str(next(tmp_path.glob("*.txt")))]
     # call text stays out of the log, with debug on too, and out of the notifications
     assert "4 segments" in caplog.text and not any(t in caplog.text + str(rig.notes) for t in TEXTS.values())
+
+
+def test_the_transcript_is_named_after_the_caller_and_still_opens(rig, tmp_path):
+    rig.cfg["call"]["name_files"] = True
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    deadline = time.time() + 5
+    while " - Ann - " not in rig.manager.last_transcript.name and time.time() < deadline:
+        time.sleep(0.01)
+    rig.manager.open_last()
+    assert rig.opened == [str(p) for p in tmp_path.iterdir()] and " - Ann - " in rig.opened[0]
+    assert calltranscript.latest([tmp_path]) == rig.manager.last_transcript
 
 
 def test_echo_in_the_microphone_is_dropped(rig):

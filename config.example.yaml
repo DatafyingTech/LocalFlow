@@ -212,6 +212,7 @@ call:
   caller_name: Caller
   speaker: ''                   # part of one output device's name; '' = listen to every output
   folder: ''                    # where transcripts go; '' = %LOCALAPPDATA%\LocalFlow\calls
+  name_files: true              # name transcripts by time, caller and subject; false = "2026-12-23 13-35 call"
   caption_font_size: 14
   caption_x: null               # remembered when you move or resize the caption window
   caption_y: null

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .callname import NAMED
 from .filetranscribe import _write_new
 
 log = logging.getLogger("localflow.calltranscript")
@@ -39,7 +40,7 @@ def latest(where: list[Path]) -> Path | None:
     found = []
     for folder in where:
         try:
-            found += [(p.stat().st_mtime, p) for p in folder.glob("????-??-?? ??-?? call*.txt")]
+            found += [(p.stat().st_mtime, p) for p in folder.glob("*.txt") if NAMED.fullmatch(p.stem)]
         except OSError:
             continue
     return max(found, default=(0, None))[1]

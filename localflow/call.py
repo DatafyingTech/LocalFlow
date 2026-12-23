@@ -20,7 +20,7 @@ from typing import Any, Callable
 import numpy as np
 import pyperclip
 
-from . import callaudio, callecho, calltranscript, cleanup, wasapi
+from . import callaudio, callecho, callname, calltranscript, cleanup, wasapi
 from .callasr import CallEngine, Decoder
 from .callaudio import RATE, Segment, Source
 
@@ -436,8 +436,14 @@ class CallManager:
     def __init__(self, cfg: dict[str, Any], engine: CallEngine, *, captions: Any, notify: Callable[[str], None],
                  on_active: Callable[[bool], None], devices: Callable[[], Any] | None = None,
                  open_file: Callable[[str], None] | None = None, detector: Callable[[], Any] = callaudio.load_detector,
-                 clock: Callable[[], float] = time.perf_counter):
+                 clock: Callable[[], float] = time.perf_counter,
+                 name_model: Callable[[], tuple[Any, Any] | None] = lambda: None,
+                 needed: Callable[[], bool] = lambda: False):
+        """`name_model`: the language model that names transcripts, see callname.Namer. `needed`: somebody
+        is dictating, so the computer has no time for that now."""
         self.cfg, self.clock, self.detector = cfg, clock, detector
+        self._namer = callname.Namer(str(cfg["call"]["my_name"]), str(cfg["call"]["caller_name"]), model=name_model,
+                                     busy=lambda: self.busy or needed(), renamed=self._renamed)
         self.debug = bool(cfg.get("debug"))
         self.decoder = Decoder(engine, float(cfg["call"]["partial_interval_s"]))
         self.last_transcript: Path | None = None
@@ -496,12 +502,18 @@ class CallManager:
         where = calltranscript.folders(self.cfg)
         saved = [path for folder in where for path in calltranscript.recover(folder)]
         self.last_transcript = self.last_transcript or calltranscript.latest(where)
+        for path in saved:
+            self._name(path)
         if saved:
             log.info("recovered %d call transcript(s)", len(saved))
             self._notify("A call that was cut off has been saved. Hover over the dot to open the last transcript.")
 
-    def show_captions(self) -> None:
-        self._captions.reveal()
+    @property
+    def captions_shown(self) -> bool:
+        return self._captions.visible
+
+    def toggle_captions(self) -> None:
+        self._captions.toggle()
 
     def open_last(self) -> None:
         if self.last_transcript is not None and self.last_transcript.exists():
@@ -529,6 +541,15 @@ class CallManager:
             pyperclip.copy(text)
         except pyperclip.PyperclipException:
             self._notify("The clipboard is in use by another app. Try again.")
+
+    def _name(self, path: Path) -> None:
+        if self.cfg["call"].get("name_files", True):
+            self._namer.name(path)
+
+    def _renamed(self, old: Path, new: Path) -> None:
+        with self._lock:
+            if self.last_transcript == old:
+                self.last_transcript = new
 
     # -------------------------------------------------------------- from the calls
     def open_devices(self) -> Any:
@@ -564,6 +585,8 @@ class CallManager:
             self._unfinished.remove(call)
             if path is not None:
                 self.last_transcript = path
+        if path is not None:
+            self._name(path)
         if self._shown is call and self._captions.visible:
             self._captions.saved(path is not None, message)
         else:

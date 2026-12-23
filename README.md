@@ -312,10 +312,18 @@ See what both sides of a call say while they say it, and keep a transcript. It w
 softphone, Teams, Zoom or a call in the browser, because it listens to your speakers and your
 microphone, not to the app.
 
-1. **Hover over the dot** and click the headphones. **Call** in the right-click menu does the same.
+1. **Hover over the dot** and click the headphones. **Start call transcript** in the right-click menu does the same.
 2. A caption window opens. Speech from your speakers is labelled **Caller**, your microphone **Me**.
    Drag it, resize it, or press **Hide**; the call goes on without it.
 3. Press **Stop** in the window, or the square on the dot. The transcript opens from the same place.
+
+The button beside the square hides the captions and shows them again; the call goes on either way.
+
+**The file says what is inside:** `1.35 PM - Pat Lee - Printer offline at reception - 2026-12-23.txt`. The
+caller's name comes from how people introduce and greet each other. If Ollama is installed, its local model adds
+the subject and finds names said in other ways, also on a computer where it is too slow for dictation: it runs
+after the call and makes way when you dictate. What nobody said is left out. Set `call.name_files: false` for
+names like `2026-12-23 13-35 call.txt`.
 
 **Tell the people on the call.** Many countries and states require everyone's consent before a
 conversation is recorded or transcribed. Asking for it is up to you.

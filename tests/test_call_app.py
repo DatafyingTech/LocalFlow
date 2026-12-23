@@ -31,7 +31,8 @@ class Calls:
     def stop(self, reason=""): self.active = self.busy = False; self.log.append("call stop")  # noqa: E702
     def shutdown(self): self.log.append("call shutdown")
     def recover(self): self.log.append("recover")
-    def show_captions(self): self.log.append("captions")
+    captions_shown = True
+    def toggle_captions(self): self.captions_shown = not self.captions_shown; self.log.append("captions")  # noqa: E702
     def open_last(self): self.log.append("open last")
     def open_folder(self): self.log.append("open folder")
     def copy_unsaved(self): self.log.append("copy")
@@ -68,13 +69,16 @@ def test_menu_and_dot_start_and_stop_a_call(ready):
     labels(ready)["Start call transcript"]()
     assert [b[0] for b in ready.call_spec()] == ["stop", "captions"]
     assert "Start call transcript" not in labels(ready)
-    labels(ready)["Show captions"]()
+    labels(ready)["Hide captions"]()
+    assert [b[0] for b in ready.call_spec()] == ["stop", "captions_off"]
+    ready.call_spec()[1][1]()
+    assert "Hide captions" in labels(ready)
     ready.call_spec()[0][1]()
     ready.calls.last_transcript = "a file"
     assert [b[0] for b in ready.call_spec()] == ["headphones", "transcript"]
     ready.call_spec()[1][1]()
     labels(ready)["Open transcripts folder"]()
-    assert ready.log[2:] == ["call start", "captions", "call stop", "open last", "open folder"]
+    assert ready.log[2:] == ["call start", "captions", "captions", "call stop", "open last", "open folder"]
 
 
 def test_the_menu_offers_a_copy_only_of_an_unsaved_transcript(ready):

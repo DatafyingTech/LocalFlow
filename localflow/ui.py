@@ -53,6 +53,7 @@ QUIET, LOUD = 0.0008, 0.08  # microphone level (RMS) that shows as nothing and a
 WS_EX_NOACTIVATE = 0x08000000
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_TOPMOST = 0x00000008
+WM_RBUTTONUP = 0x0205
 GWL_EXSTYLE = -20
 SYSTEM_DPI_AWARE = -2
 OFFSCREEN = -32000
@@ -561,6 +562,21 @@ class Tray:
         self.icon = pystray.Icon(
             "LocalFlow", self._icons["loading"], f"LocalFlow {__version__} — loading", menu=pystray.Menu(self._items)
         )
+
+        self._keep_menu_current()
+
+    def _keep_menu_current(self) -> None:
+        """pystray builds the menu once and shows that again. Build it when it is opened instead, or it
+        offers to start a call that is already running."""
+        handlers = getattr(self.icon, "_message_handlers", {})
+        for message, handler in list(handlers.items()):
+            if handler == getattr(self.icon, "_on_notify", None):
+                def on_notify(wparam, lparam, handler=handler):
+                    if lparam == WM_RBUTTONUP:
+                        self.icon.update_menu()
+                    return handler(wparam, lparam)
+
+                handlers[message] = on_notify
 
     def _items(self):
         yield from self._build(self.menu_spec())

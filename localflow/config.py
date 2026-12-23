@@ -160,6 +160,7 @@ DEFAULTS: dict[str, Any] = {
         "caller_name": "Caller",
         "speaker": "",  # substring of one output device; "" = listen to every output
         "folder": "",  # where transcripts go; "" = %LOCALAPPDATA%\LocalFlow\calls
+        "name_files": True,  # "1.35 PM - Pat Lee - Printer offline - 2026-12-23"; False = "2026-12-23 13-35 call"
         "caption_font_size": 14,
         "caption_x": None,  # remembered when you move or resize the caption window
         "caption_y": None,

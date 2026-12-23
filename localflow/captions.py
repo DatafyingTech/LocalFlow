@@ -82,6 +82,12 @@ class CaptionWindow:
             self.visible = True
             self._post(self._reveal)
 
+    def toggle(self) -> None:
+        """Hide the window, or show it again. Text that arrives while it is hidden is in it later."""
+        if self._thread is not None:
+            self.visible = not self.visible
+            self._post(self._reveal if self.visible else self._hide)
+
     def _post(self, handler: Callable[..., None], *args: Any) -> None:
         if self._thread is not None:
             self._q.put((handler, args))
