@@ -17,7 +17,7 @@ from typing import Any, Callable
 import numpy as np
 
 from . import cpu, gpu
-from .ahead import Stopped
+from .ahead import Stopped, Timed
 from .asr import CPU_APP_THREADS, Engine, Stop, cpu_threads, setup_hf_cache
 
 log = logging.getLogger("localflow.cohere")
@@ -131,10 +131,14 @@ class CohereEngine(Engine):
         if self._on_card and self._session is not None:
             self._run(np.random.default_rng(0).normal(0, 1e-2, 8000).astype(np.float32))
 
-    def _run(self, audio: np.ndarray) -> str:
+    def _run(self, audio: np.ndarray) -> Timed:
+        """The times of the words cost 6 ms; without them nobody could tell how much two windows overlap."""
         assert self._session is not None, "call load() first"
-        return self._session.run(np.ascontiguousarray(audio, dtype=np.float32), language="en",
-                                 transcript_style="verbatim").text
+        found = self._session.run(np.ascontiguousarray(audio, dtype=np.float32), language="en",
+                                  transcript_style="verbatim", timestamps="word")
+        text = Timed(tidy(found.text))
+        text.times = [w.t0_ms / 1000 for w in found.words] if len(found.words) == len(text.split()) else None
+        return text
 
     def transcribe(self, audio: np.ndarray, stop: Stop | None = None) -> str:
         from transcribe_cpp import errors
@@ -154,7 +158,7 @@ class CohereEngine(Engine):
             raise Stopped
         if too_much(text, seconds):
             raise Unsure(f"{len(text.split())} words in {seconds:.1f} s")
-        return tidy(text)
+        return text
 
 
 class WithParakeet:

@@ -137,7 +137,7 @@ class OutputRepetition(OutputTruncated): pass
 def package(monkeypatch, disk, tmp_path):
     lib = types.ModuleType("transcribe_cpp")
     lib.__version__, lib.vulkan, lib.runs, lib.models = "0.6.0", True, [], []
-    lib.answer, lib.during = "Hello there.", None
+    lib.answer, lib.during, lib.aligned = "Hello there.", None, None
 
     class Session:
         def __init__(self, n_threads): self.n_threads, self.cancelled, self.closed = n_threads, False, False
@@ -150,7 +150,8 @@ def package(monkeypatch, disk, tmp_path):
                 lib.during(self)
             if isinstance(lib.answer, Exception):
                 raise lib.answer
-            return types.SimpleNamespace(text=lib.answer)
+            words = [types.SimpleNamespace(text=w, t0_ms=100 * i) for i, w in enumerate(lib.answer.split())]
+            return types.SimpleNamespace(text=lib.answer, words=words[: lib.aligned])
 
     class Model:
         def __init__(self, path, backend, device):
@@ -176,10 +177,20 @@ def test_on_the_right_card(package, tmp_path):
     model = package.models[0]
     assert model.backend == "vulkan" and model.device.name.startswith("NVIDIA") and e.on_gpu() and e.warmup() >= 0
     assert e.transcribe(SPEECH) == "Hello there."
-    assert package.runs[-1] == (32000, {"language": "en", "transcript_style": "verbatim"})
+    assert package.runs[-1] == (32000, {"language": "en", "transcript_style": "verbatim", "timestamps": "word"})
     session = e._session
     e.unload()
     assert model.closed and session.closed and not e.on_gpu()
+
+
+def test_word_times_come_with_the_text(package, tmp_path):
+    e = CohereEngine(cfg(tmp_path))
+    e.load()
+    package.answer = "Meet me at 4.30 p.m. today."
+    said = e.transcribe(SPEECH)
+    assert said == "Meet me at 4:30 p.m. today." and said.times == [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+    package.aligned = 3  # the package could not place every word
+    assert e.transcribe(SPEECH).times is None
 
 
 def test_on_the_processor(package, nvidia, tmp_path, monkeypatch):
