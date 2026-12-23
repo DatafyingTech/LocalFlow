@@ -1,4 +1,5 @@
 """Whole calls with fake devices, a fake clock and a fake engine."""
+import datetime as dt
 import logging
 import threading
 import time
@@ -304,6 +305,25 @@ def test_text_on_screen_is_saved_when_the_app_closes_before_it_is_decoded(rig, t
     assert rig.text().count("Hello Ann.") == 1 and len(list(tmp_path.iterdir())) == 1
 
 
+def test_text_that_comes_after_its_phrase_was_given_up_is_not_written_again(rig, monkeypatch):
+    monkeypatch.setattr(call_mod, "POLL_S", 0.005)
+    rig.engine.own_thread = True
+    rig.engine.gate.clear()
+    late, note, finished = threading.Event(), call_mod.Call._note, call_mod.Call.finished
+
+    def let_the_engine_answer(call, *a):  # the phrases were given up, and the file is not written yet
+        rig.engine.gate.set()
+        assert late.wait(10)
+        note(call, *a)
+
+    monkeypatch.setattr(call_mod.Call, "_note", let_the_engine_answer)
+    monkeypatch.setattr(call_mod.Call, "finished", lambda *a: (finished(*a), late.set()))
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False, ends=False)
+    rig.wait(lambda m: {t for _, _, t in list(m._recording._live.values())} == set(TEXTS.values()))
+    rig.manager.shutdown(timeout=0.2)
+    assert late.is_set() and [rig.text().count(t) for t in TEXTS.values()] == [1, 1, 1, 1]
+
+
 def test_speech_that_was_given_up_is_never_called_silence(rig):
     rig.engine.gate.clear()
     rig.engine.partial = lambda seg_id, audio: ""
@@ -365,6 +385,15 @@ def test_an_unusable_folder_means_the_default_one_and_the_user_is_told(rig, bloc
     rig.manager.open_last()
     rig.manager.open_folder()
     assert rig.opened == [str(saved), str(blocked)]
+
+
+def test_a_call_cut_off_in_the_default_folder_is_recovered(rig, blocked):
+    cut_off = calltranscript.Transcript([blocked], "Me", "Caller", dt.datetime(2026, 12, 22, 14, 3))
+    cut_off.line("me", "mic-1", 1.0, 2.0, "Hello Ann.")
+    cut_off._close_file()
+    rig.manager.recover()
+    (saved,) = blocked.iterdir()
+    assert "Hello Ann." in saved.read_text(encoding="utf-8") and rig.manager.last_transcript == saved
 
 
 def test_a_transcript_that_cannot_be_saved_can_be_copied(rig, blocked, monkeypatch):

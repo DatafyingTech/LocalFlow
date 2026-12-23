@@ -104,6 +104,16 @@ def test_a_segment_waits_for_the_dictation_key_but_not_for_ever(decoder, monkeyp
     assert decoder._step() and [d[0] for d in decoder.call.done] == ["a", "b"]
 
 
+def test_failures_are_counted_per_segment(decoder):
+    for ident in "ab":
+        decoder.put(decoder.call, seg(ident))
+        decoder.engine.fail = 2
+        for _ in range(3):
+            decoder._step()
+            decoder._clock.now += 61
+    assert decoder.call.lost == [] and [d[0] for d in decoder.call.done] == ["a", "b"]
+
+
 def test_segments_wait_until_the_engine_is_loaded(decoder):
     decoder.put(decoder.call, seg("s-1"))
     decoder.engine.is_ready = False
