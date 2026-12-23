@@ -48,6 +48,7 @@ ACTIVE_STATES = ("listening", "handsfree", "processing")  # the only states that
 HANDSFREE_PULSE = ("#f97316", "#fb923c", "#ef4444")  # orange -> bright orange -> red, cycled
 BG = "#1f2937"
 TEXT, BUTTON, BUTTON_HOVER = "#f9fafb", "#374151", "#4b5563"
+FLOW_BLUE = "#2563eb", "#3b82f6"  # the button that goes on, and under the pointer
 QUIET, LOUD = 0.0008, 0.08  # microphone level (RMS) that shows as nothing and as full
 
 WS_EX_NOACTIVATE = 0x08000000
@@ -109,9 +110,10 @@ def towards(value: float, target: float, step: float) -> float:
     return min(target, value + step) if value < target else max(target, value - step)
 
 
-def flat_button(tk, parent, text: str, command: Callable[[], None], font=("Segoe UI", 9)):
+def flat_button(tk, parent, text: str, command: Callable[[], None], font=("Segoe UI", 9),
+                colours: tuple[str, str] = (BUTTON, BUTTON_HOVER)):
     """A clickable label that lights up under the pointer. Unlike a Button it never takes focus."""
-    b = tk.Label(parent, text=text, bg=BUTTON, fg=TEXT, font=font, padx=9, pady=2, cursor="hand2")
+    b = tk.Label(parent, text=text, bg=colours[0], fg=TEXT, font=font, padx=9, pady=2, cursor="hand2")
 
     def click(_ev) -> None:
         try:
@@ -119,8 +121,8 @@ def flat_button(tk, parent, text: str, command: Callable[[], None], font=("Segoe
         except Exception:
             log.exception("button failed")
 
-    b.bind("<Enter>", lambda _ev: b.configure(bg=BUTTON_HOVER))
-    b.bind("<Leave>", lambda _ev: b.configure(bg=BUTTON))
+    b.bind("<Enter>", lambda _ev: b.configure(bg=colours[1]))
+    b.bind("<Leave>", lambda _ev: b.configure(bg=colours[0]))
     b.bind("<ButtonRelease-1>", click)
     return b
 
@@ -219,6 +221,14 @@ class FlowBar:
     def set_call(self, active: bool) -> None:
         self._q.put(("call", bool(active)))
 
+    def refresh(self) -> None:
+        """Ask for the buttons again, in case the pill is open."""
+        self._q.put(("items", None))
+
+    def do(self, make: Callable[[object, int], None]) -> None:
+        """Call `make` with the Tk root and the window of the dot, on their thread, to open another window."""
+        self._q.put(("do", make))
+
     # ------------------------------------------------------------------ tk thread
     def _run(self) -> None:
         try:
@@ -290,11 +300,17 @@ class FlowBar:
                     return
                 if kind == "state":
                     self._apply_state(*payload)
-                elif kind == "call":
-                    self._in_call = payload
+                elif kind in ("call", "items"):
+                    if kind == "call":
+                        self._in_call = payload
                     if self._open:
                         self._items = self.call_spec()  # other buttons now
                     self._paint()
+                elif kind == "do":
+                    try:
+                        payload(self._root, self._window.hwnd)
+                    except Exception:
+                        log.exception("a window could not be opened")
                 elif kind == "hide":
                     self._shut()
                     self._window.hide()
@@ -348,6 +364,8 @@ class FlowBar:
         lit = [float(i == self._hover_item) for i in range(len(self._glow))]
         if self._expand != self._open or self._call_lit != self._in_call or self._glow != lit:
             return self.FRAME_MS
+        if self._open and any(name in dotart.WAITING for name, _ in self._items) and animations_wanted():
+            return self.STATE_FRAME_MS
         since = now - self._since
         return (self.FRAME_MS if since < dotart.MORPH_S else self.STATE_FRAME_MS) if dotart.moves(self._state, since) else 0
 
