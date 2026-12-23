@@ -136,12 +136,3 @@ def test_the_caption_window_position_is_saved(ready):
     ready._captions_moved(10, 20, 700, 210)
     saved = lf.config.load(ready.cfg_path)["call"]
     assert [saved[f"caption_{k}"] for k in "xywh"] == [10, 20, 700, 210]
-
-
-@pytest.mark.parametrize("has_nvidia, off", [(True, None), (False, "fp32")])
-def test_switching_the_compact_model_off_is_remembered(ready, monkeypatch, nvidia, has_nvidia, off):
-    nvidia(has_nvidia)
-    monkeypatch.setattr(lf.threading, "Thread", lambda target, args, **k: types.SimpleNamespace(start=lambda: None))
-    ready.cfg["asr"].update(engine="parakeet", parakeet_quantization="int8")
-    ready.toggle_low_vram()
-    assert ready.cfg["asr"]["parakeet_quantization"] == off and not ready.low_vram_on()

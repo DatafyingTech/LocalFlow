@@ -27,7 +27,8 @@ from . import __version__
 from . import audio as audiomod
 from . import autostart, cleanup, config, explorer_menu, gpu, inject, llm, modelfetch, winfocus
 from .llmtrial import LlmTrial
-from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
+from .asr import (PARAKEET_MODEL, CudaNotActiveError, create_engine, download_size, model_is_cached,
+                  parakeet_quantization)
 from .call import CallManager
 from .callasr import SharedEngine, StreamingEngine
 from .captions import CaptionWindow
@@ -101,6 +102,7 @@ def setup_logging(debug: bool) -> None:
 class App:
     calls: CallManager | None = None
     llm_trial: LlmTrial | None = None
+    _switching = False  # the other speech model is being downloaded or loaded
 
     def __init__(self, cfg: dict, cfg_path: Path):
         self.cfg = cfg
@@ -458,38 +460,56 @@ class App:
             return
         if self._call_needs_engine():
             return
-        want_int8 = not self.low_vram_on()
-        full = None if gpu.nvidia_present() else "fp32"  # unset means int8 without an NVIDIA card
-        self.cfg["asr"]["parakeet_quantization"] = "int8" if want_int8 else full
-        self.save_cfg()
-        log.info("low VRAM mode -> %s", "on (int8)" if want_int8 else "off (full precision)")
-        threading.Thread(target=self._reload_engine, args=(want_int8,), name="low-vram", daemon=True).start()
+        if self._switching:
+            self.tray.notify("The other speech model is still being downloaded.", "LocalFlow")
+            return
+        self._switching = True
+        threading.Thread(target=self._switch_precision, args=(not self.low_vram_on(),), name="low-vram", daemon=True).start()
 
-    def _reload_engine(self, want_int8: bool) -> None:
-        """Rebuild the speech engine with the current config, off the menu thread."""
+    def _switch_precision(self, want_int8: bool) -> None:
+        """Download the other speech model if needed, then load it, then save the setting. Dictation
+        goes on with the old model until then, and keeps it if anything fails."""
         on_nvidia = gpu.nvidia_present()
         label = "Full precision" if not want_int8 else "Low VRAM mode" if on_nvidia else "The compact speech model"
-        if self.paused or not self.ready:
-            self.tray.notify(f"{label} will be used the next time the speech model loads.", "LocalFlow")
-            return
-        if not self._pipe_lock.acquire(timeout=30):
-            self.tray.notify(f"LocalFlow stayed busy, so {label} will apply at the next restart.", "LocalFlow")
-            return
+        asr_cfg = self.cfg["asr"]
+        old = asr_cfg.get("parakeet_quantization")
+        new = "int8" if want_int8 else None if on_nvidia else "fp32"  # unset means int8 without an NVIDIA card
         try:
-            if not model_is_cached(self.cfg):
-                size = download_size(self.cfg)
+            wanted = {**self.cfg, "asr": {**asr_cfg, "parakeet_quantization": new}}
+            if not model_is_cached(wanted) and asr_cfg.get("parakeet_model") == PARAKEET_MODEL:
                 which = "compact" if want_int8 else "full-precision"
-                self.tray.notify(f"Downloading the {which} speech model ({size}). This happens once.", "LocalFlow")
-            self.set_state("loading")
-            t = time.perf_counter()
-            try:
-                self.replace_engine(warm=True)
-            except Exception as e:  # noqa: BLE001
-                log.exception("switching to %s failed", label)
-                self.set_state("error", "ASR reload failed")
-                self.tray.notify(f"Could not switch: {e}", "LocalFlow error")
-                return
-            self.set_state("idle")
+                self.tray.notify(f"Downloading the {which} speech model ({download_size(wanted)}). This happens once. "
+                                 "You can keep dictating.", "LocalFlow")
+                if not modelfetch.fetch(self.cfg, modelfetch.SPEECH["int8" if want_int8 else None]):
+                    self.tray.notify(f"The {which} speech model could not be downloaded, so nothing was changed. "
+                                     "Check the internet connection and try again.", "LocalFlow")
+                    return
+            with self._pipe_lock:  # after the dictations that are waiting
+                if self.paused or not self.ready:
+                    asr_cfg["parakeet_quantization"] = new
+                    self.save_cfg()
+                    self.tray.notify(f"{label} will be used the next time the speech model loads.", "LocalFlow")
+                    return
+                self._set_worker_state("loading")
+                t = time.perf_counter()
+                try:
+                    asr_cfg["parakeet_quantization"] = new
+                    self.replace_engine(warm=True)
+                except Exception as e:  # noqa: BLE001
+                    log.exception("switching to %s failed", label)
+                    asr_cfg["parakeet_quantization"] = old
+                    try:
+                        self.replace_engine(warm=True)
+                    except Exception:  # noqa: BLE001
+                        log.exception("the previous speech model cannot be loaded either")
+                        self._set_worker_state("error")
+                        self.tray.notify(f"The speech model could not be loaded: {e}\n{self.LOAD_REMEDY}", "LocalFlow error")
+                        return
+                    self._set_worker_state("idle")
+                    self.tray.notify(f"Could not switch, so nothing was changed: {e}", "LocalFlow error")
+                    return
+                self.save_cfg()
+                self._set_worker_state("idle")
             ms = (time.perf_counter() - t) * 1000
             log.info("%s active: speech engine reloaded in %.0f ms (GPU=%s)", label, ms, self.engine.on_gpu())
             self.tray.notify(
@@ -501,7 +521,7 @@ class App:
                 "LocalFlow",
             )
         finally:
-            self._pipe_lock.release()
+            self._switching = False
 
     def toggle_hide_fullscreen(self) -> None:
         on = not self.cfg["ui"].get("hide_when_fullscreen", False)

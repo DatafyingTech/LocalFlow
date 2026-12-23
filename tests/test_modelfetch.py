@@ -32,8 +32,8 @@ def full_model(tmp_path):
 def test_a_cpu_install_gets_the_caption_model_and_the_compact_speech_model(cfg, tmp_path):
     assert modelfetch.missing(cfg) == [modelfetch.CAPTIONS]  # the engine downloads its own first model
     full_model(tmp_path)
-    assert modelfetch.missing(cfg) == [modelfetch.COMPACT_SPEECH, modelfetch.CAPTIONS]
-    put(tmp_path / "hub" / REPO / "snapshots" / modelfetch.COMPACT_SPEECH.revision, modelfetch.COMPACT_SPEECH.files)
+    assert modelfetch.missing(cfg) == [modelfetch.SPEECH["int8"], modelfetch.CAPTIONS]
+    put(tmp_path / "hub" / REPO / "snapshots" / modelfetch.SPEECH["int8"].revision, modelfetch.SPEECH["int8"].files)
     assert modelfetch.missing(cfg) == [modelfetch.CAPTIONS]
 
 

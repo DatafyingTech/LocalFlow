@@ -1,7 +1,8 @@
-"""Downloads the models that a computer without an NVIDIA card uses, in the background.
+"""Downloads models in the background.
 
-These are the streaming model for live captions (NVIDIA, CC-BY-4.0) and, on an install that only
-has the full speech model, the compact one. Each download runs in a Python process of its own:
+These are the other precision of the speech model when the user switches, and, without an NVIDIA
+card, the streaming model for live captions (NVIDIA, CC-BY-4.0) and the compact speech model on an
+install that only has the full one. Each download runs in a Python process of its own:
 the app works offline once its speech model is there (`asr._setup_hf_cache`), and the Hugging Face
 library reads that setting only when it is imported.
 """
@@ -41,8 +42,8 @@ CAPTIONS = Model(
 )
 
 
-COMPACT_SPEECH = Model(asr.PARAKEET_REPO, asr.PARAKEET_REVISION, (*asr.PARAKEET_FILES["int8"], "config.json"),
-                       asr.PARAKEET_DOWNLOAD_GB["int8"])
+SPEECH = {quant: Model(asr.PARAKEET_REPO, asr.PARAKEET_REVISION, (*files, "config.json"), asr.PARAKEET_DOWNLOAD_GB[quant])
+          for quant, files in asr.PARAKEET_FILES.items()}
 
 
 def _repo_dir(cfg: dict[str, Any], repo: str) -> Path:
@@ -61,7 +62,7 @@ def missing(cfg: dict[str, Any]) -> list[Model]:
         return []
     models = []
     if asr.waiting_for_int8(cfg) and cfg["asr"].get("parakeet_model") == asr.PARAKEET_MODEL:
-        models.append(COMPACT_SPEECH)
+        models.append(SPEECH["int8"])
     if importlib.util.find_spec("sherpa_onnx") is not None and find(cfg, CAPTIONS) is None:
         models.append(CAPTIONS)
     return models
@@ -80,7 +81,7 @@ def fetch(cfg: dict[str, Any], model: Model) -> bool:
     )
     if find(cfg, model) is None:
         why = (done.stderr or "").strip().splitlines()[-1:] or ["no reason given"]
-        log.warning("%s could not be downloaded; trying again at the next start (%s)", model.repo, why[0][:200])
+        log.warning("%s could not be downloaded (%s)", model.repo, why[0][:200])
         return False
     log.info("downloaded %s", model.repo)
     return True
