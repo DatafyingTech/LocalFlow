@@ -32,6 +32,8 @@ def clean(text, **kw):
     ("Let's meet Tuesday at 3, no, Wednesday.", "Let's meet Wednesday at 3."),
     ("We need 5 boxes of paper, no, 6.", "We need 6 boxes of paper."),
     ("The report is due Friday. Correction. Monday.", "The report is due Monday."),
+    ("Cut 5 inches off the left side. Sorry, 6 inches.", "Cut 6 inches off the left side."),
+    ("Book it for Monday at 9, no, Tuesday at 10.", "Book it for Tuesday at 10."),
     ("Buy apples, no wait, oranges.", "Buy oranges."),
     ("He was born in 1984, sorry, 1985, in Texas.", "He was born in 1985 in Texas."),
     ("I think the answer is five. No, six.", "I think the answer is six."),

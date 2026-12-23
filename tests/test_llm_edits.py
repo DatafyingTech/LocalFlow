@@ -53,7 +53,7 @@ def test_a_forgotten_sentence_stays_and_the_rest_of_the_answer_is_used(monkeypat
     said = "um so I need the map by Monday. I don't know, you know, how good it is. um and call Tom."
     c, _ = client(monkeypatch, lambda t: "I need the map by Monday. And call Tom.")
     r = c.cleanup(said, "high")
-    assert r.used and "how good it is" in r.text and "don't" in r.text and "um" not in r.text.split()
+    assert r.used and "how good it is" in r.text and "don't" in r.text and r.text.startswith("I need")
 
 
 def test_every_digit_is_kept(monkeypatch):

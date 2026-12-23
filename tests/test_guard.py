@@ -29,6 +29,8 @@ def merged(said, wrote, **kw):
     ("Bring the keys, the ladder and the drill.", "Bring:\n- The keys\n- The ladder\n- The drill"),
     ("The ER is on the left.", "The er is on the left."),
     ("Ask Rose about it.", "Ask rose about it."),
+    ("I think it is broken, I mean, it makes a strange noise.", "It makes a strange noise."),
+    ("The UM campus is closed.", "The campus is closed."),
     ("The correction officer said no wait times were reported.", "The officer said times were reported."),
 ])
 def test_a_dangerous_edit_is_not_taken_over(said, wrote):

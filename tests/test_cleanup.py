@@ -56,6 +56,11 @@ def test_tts_sentence(cfg):
         ("Um, I think, uh, we should go.", "I think we should go."),
         ("this is umm really uhh good", "This is really good"),
         ("Hmm. Let me think.", "Let me think."),
+        ("He said that, like, the parts are late.", "He said that the parts are late."),
+        ("He is like, you know, the best.", "He is the best."),
+        ("It rained, you know, but we went.", "It rained, but we went."),
+        ("As you know, I like tea.", "As you know, I like tea."),
+        ("Do you know, by any chance, a place like this?", "Do you know, by any chance, a place like this?"),
     ],
 )
 def test_fillers(cfg, raw, expected):

@@ -20,7 +20,7 @@ from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODA
 # ---------------------------------------------------------------- which sentences need a model
 _CHATTY = re.compile(
     r"\blike,|, like\b|\b(?:for|was|were|is|it's|and|so|be) like (?=[\w$])|\byou know,|, you know\b|\bi mean,|"
-    r"\b(?:sort|kind) of,|, (?:sort|kind) of\b|^(?:so|and|okay|well)?,? ?basically\b|\buh|\bum\b", re.IGNORECASE)
+    r"\b(?:sort|kind) of,|, (?:sort|kind) of\b|^(?:so|and|okay|well)?,? ?basically\b|(?-i:\b(?:uh|um)\b)", re.IGNORECASE)
 _SAID_TWICE = re.compile(r"\b([\w']+(?:[ \t]+[\w']+){1,4}),?[ \t]+\1\b|\b(\w{2,}),?[ \t]+\2\b", re.IGNORECASE)
 _EVERYDAY = {"correction", "oops", "i mean", "actually"}  # judged by their place in the sentence, not on sight
 _LONG, _VERY_LONG = 32, 50  # words in a sentence without / with a comma that suggest missing punctuation
@@ -131,7 +131,7 @@ def _may_drop(w: _Words, i: int, j: int) -> bool:
     while k < j:
         x, pair = w.key[k], tuple(w.key[k: k + 2])
         p = w.key[k - 1] if k else ""
-        if x in _FILLERS:
+        if x in _FILLERS and not (len(w.raw[k]) > 1 and w.raw[k].isupper()):  # "the UM campus"
             k += 1
         elif x == "like" and (p not in _LIKE_IS_MEANT or "," in w.gap[k + 1] or "," in w.gap[k]):
             k += 1
@@ -148,12 +148,12 @@ def _may_drop(w: _Words, i: int, j: int) -> bool:
 
 
 def _regions(w: _Words) -> list[tuple[int, int, int, int]]:
-    """(first word that may go, first cue word, end of the cue, last word that may go) for every spoken correction."""
+    """(first word that may go, first cue word, end of the cue, last word that may go) for every spoken correction.
+
+    "I mean" and "actually" are mostly not corrections, so after them no whole clause may go.
+    """
     out = []
-    starts = [0]
-    for m in WORD.finditer(w.text):
-        starts.append(m.start())
-    starts = starts[1:]
+    starts = [m.start() for m in WORD.finditer(w.text)]
     strengths = corrections._strengths((*corrections._ERASE, *(p for p, s in corrections._CONFIGURED.items() if s > 1)),
                                        ("i mean", "actually"))
     pat = corrections._pattern(strengths)
@@ -170,13 +170,14 @@ def _regions(w: _Words) -> list[tuple[int, int, int, int]]:
             cue.strength == corrections.STRONG and len(cue.phrases) > 1)
         if not (set_off or sure):
             continue
-        back, stops = first, 0
-        while back > 0 and first - back < 14:
-            if re.search(r"[.!?\n]", w.gap[back]) and back != first:
-                break
-            if back == first and re.search(r"[.!?]", w.gap[back]):
-                stops += 1
+        back = first
+        while back > 0 and first - back < 14 and (back == first or not re.search(r"[.!?\n]", w.gap[back])):
             back -= 1
+        if cue.strength == corrections.WEAK:
+            near = first
+            while near > back and first - near < 4 and w.key[near - 1] not in PRONOUNS | AUXILIARIES | MODALS:
+                near -= 1
+            back = near
         out.append((back, first, end, min(len(w), end + 8)))
 
 

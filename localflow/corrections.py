@@ -332,9 +332,12 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
         return None
     if cue.strength == WEAK and "actually" in cue.phrases and not set_off:
         return None
-    follows = [t.low for t in b if t.start >= end_of_new][: len(left) + 2]
-    said_again = left and (left[0].low in follows or (_kind(left[-1]) and any(_kind(t) == _kind(left[-1]) for t in b[skip + 1:])))
-    kept = "" if not left or said_again else text[left[0].start: left[-1].end]
+    # what the speaker says again goes with the old words ("Monday at 9, no, Tuesday at 10"), the rest stays
+    for t in [t for t in b if t.start >= end_of_new]:
+        if not left or not (t.low == left[0].low or (_kind(t) and _kind(t) == _kind(left[0]))):
+            break
+        end_of_new, left = t.end, left[1:]
+    kept = text[left[0].start: left[-1].end] if left else ""
     if new.raw[0].isdigit() and text[a[i].start] in "$€£":
         return join(a[i].start + 1, end_of_new, kept, new=new.start)
     return join(a[i].start, end_of_new, kept, new=new.start)

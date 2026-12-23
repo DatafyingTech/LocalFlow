@@ -119,11 +119,19 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
                 return ", " if _between_items(text, m.start(), m.end()) else " "  # "I think, uh, we" -> "I think we"
             return " " if lead is None else lead
         text = pat.sub(repl, text)
+        # set off on both sides these two are fillers as well: "he said that, like, the parts are late"
+        text = re.sub(r"(?<=\w)(?:,? like, you know,|, like,|, you know,(?: like,)?) (?=\w)", _drop_aside, text)
     for ph in phrases:
         if ph:
             text = _phrase_re(ph).sub("", text)
             text = re.sub(r"\s+,", ",", text)
     return text
+
+
+def _drop_aside(m: re.Match) -> str:
+    """Leaves one comma where the sentence needs it: before "and", "but", ... and in "fruit, like, apples"."""
+    follow = re.match(r"\w+", m.string[m.end():]).group(0).lower()
+    return ", " if follow in ("but", "so", "which", "who", "because", "and", "or", "not") else " "
 
 
 def _between_items(text: str, start: int, end: int) -> bool:
