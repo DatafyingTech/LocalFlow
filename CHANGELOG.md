@@ -31,9 +31,9 @@ dot and press **Call**. Dictation is also much faster on computers without an NV
 - **Without an NVIDIA GPU, the compact (int8) speech model is the default** and uses three processor
   threads. Existing installs download it once (about 0.7 GB) and use it from the next start. To keep
   full precision, set `asr.parakeet_quantization: fp32`. The same goes for installs made with `-CPU`.
-- **Without an NVIDIA GPU, AI cleanup is timed once.** If the model cannot start answering in time, it
-  is switched off and Ollama is no longer contacted, so dictations stop waiting for it. With an NVIDIA
-  GPU nothing changes.
+- **Without an NVIDIA GPU, AI cleanup is timed once**, when you have not dictated for half a minute. If
+  the model cannot start answering in time, it is switched off and Ollama is no longer contacted, so
+  dictations stop waiting for it. With an NVIDIA GPU nothing changes.
 - **Updating an install without an NVIDIA GPU no longer asks** whether to continue in CPU mode. The
   new answer applies from the update after this one.
 

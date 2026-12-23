@@ -19,7 +19,8 @@ log = logging.getLogger("localflow.llm")
 
 VERSION = 1  # raise it to have every computer run the trial again
 PHRASE = "um so can you ask them to move the the meeting on tuesday to thursday afternoon"
-RETRY_S = 20.0  # a second try, so that one busy moment does not decide
+QUIET_S = 30.0  # no dictation or call for this long before each try
+POLL_S = 0.25
 RESULT_PATH = config.PROJECT_DIR / "llm_trial.json"
 
 
@@ -63,14 +64,15 @@ class LlmTrial:
     def run(self, level: str, idle: Callable[[], bool], sleep: Callable[[float], None] = time.sleep) -> str:
         """Load the model and time it. Returns why it could not be judged, or "".
 
-        It waits for an idle moment: speech recognition at the same time would slow the model down.
+        A slow model keeps the whole processor busy for many seconds, so every try waits until nobody
+        has dictated for a while.
         """
-        for attempt in range(2):
-            if attempt:
-                sleep(RETRY_S)
+        for _ in range(2):  # a second try, so that one busy moment does not decide
             while True:
-                while not idle():
-                    sleep(1.0)
+                quiet = 0.0
+                while quiet < QUIET_S:
+                    sleep(POLL_S)
+                    quiet = quiet + POLL_S if idle() else 0.0
                 self._client.warmup(level=level)
                 reply = self._client.cleanup(PHRASE, level, bypass_breaker=True)
                 if reply.used or idle():

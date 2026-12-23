@@ -87,12 +87,40 @@ def test_ollama_that_goes_away_decides_nothing(path):
     assert trial.pending() and not path.exists()
 
 
-def test_a_slow_answer_during_a_dictation_does_not_count(path):
-    busy = iter([True, True, False, False, True, True])  # idle, then busy when the answer comes; then idle
-    client = Client(SLOW, FAST)
-    trial = LlmTrial({}, client, path)
-    run(trial, idle=lambda: next(busy, True))
+class Day(Client):
+    """A client that notes when it is contacted, and a clock with dictations at `busy`: (from, to)."""
+
+    def __init__(self, *replies, busy=(), dictate_during=0):
+        super().__init__(*replies)
+        self.now, self.busy, self.dictate_during, self.at = 0.0, list(busy), dictate_during, []
+
+    def sleep(self, s): self.now += s
+    def idle(self): return not any(a <= self.now < b for a, b in self.busy)
+
+    def warmup(self, level):
+        self.at.append(self.now)
+
+    def cleanup(self, *a, **k):
+        self.at.append(self.now)
+        if self.dictate_during:
+            self.dictate_during -= 1
+            self.busy.append((self.now, self.now + 3))
+        return self.replies.pop(0)
+
+
+def test_nothing_is_contacted_until_nobody_has_dictated_for_30_seconds(path):
+    day = Day(SLOW, FAST, busy=[(10, 12), (41, 43)])  # the second one ends the first wait a second early
+    LlmTrial({}, day, path).run("light", day.idle, day.sleep)
+    first, second = day.at[0], day.at[2]
+    assert first == pytest.approx(73, abs=1) and second == pytest.approx(first + 30, abs=1)
+
+
+def test_a_slow_answer_during_a_dictation_does_not_count_and_the_next_try_waits_again(path):
+    day = Day(SLOW, SLOW, SLOW, FAST, dictate_during=2)
+    trial = LlmTrial({}, day, path)
+    trial.run("light", day.idle, day.sleep)
     assert not trial.off() and not trial.pending()
+    assert day.at[0::2] == pytest.approx([30, 63, 96, 126], abs=1)
 
 
 @pytest.mark.parametrize("value, off", [(True, False), ("on", False), (False, True), ("off", True), ("False", True)])

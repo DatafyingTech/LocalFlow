@@ -121,9 +121,10 @@ slower)**. The installer turns it on for you if your card has less than 6 GB.
 | **No NVIDIA GPU** | Run `install.bat -CPU`. LocalFlow then uses the compact (int8) speech model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop CPU, more on a laptop. |
 
 **AI cleanup without an NVIDIA GPU.** On most processors the cleanup model is too slow to be worth
-waiting for. LocalFlow times it once, and if it cannot start answering within 1.5 seconds it uses
-the built-in rules from then on and leaves Ollama alone. The menu and `--doctor` say so when that
-happens. `llm.enabled: true` in `config.yaml` uses the model anyway, `false` never does.
+waiting for. LocalFlow times it once, as soon as you have not dictated for half a minute, and uses the
+built-in rules until then. If the model cannot start answering within 1.5 seconds, it stays with the
+rules and leaves Ollama alone. The menu and `--doctor` say so when that happens. `llm.enabled: true`
+in `config.yaml` uses the model anyway, `false` never does.
 
 **About `llm.num_ctx`.** It is the context window given to the cleanup model, and it ships at
 **4096**. The largest request LocalFlow can ever send is one full segment at level `high`: 835

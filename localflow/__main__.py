@@ -212,7 +212,7 @@ class App:
             self.llm.warm_now(level=level)
 
     def _try_llm(self, level: str) -> None:
-        why = self.llm_trial.run(level, idle=lambda: not self.llm.hold() and not self.busy())
+        why = self.llm_trial.run(level, idle=lambda: not (self.llm.hold() or self.busy() or self._pipe_lock.locked()))
         if llm.looks_unreachable(why):
             self.llm_mon.mark_down(why)  # another trial when it is back
 

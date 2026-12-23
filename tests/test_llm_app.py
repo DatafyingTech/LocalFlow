@@ -123,6 +123,23 @@ def test_the_trial_runs_first_and_dictation_does_not_wait_for_it(ready, nvidia):
     assert ready.llm_ok
 
 
+def test_the_trial_waits_for_dictations_from_the_phone_and_calls_too(ready, nvidia):
+    nvidia(False)
+    idles = []
+    ready.llm_trial.run = lambda level, idle: idles.append(idle) or ""
+    ready.load_models()
+    (idle,) = idles
+    assert idle()
+    with ready._pipe_lock:  # held while a dictation is transcribed, wherever it comes from
+        assert not idle()
+    ready.set_state("listening")
+    assert not idle()
+    ready.set_state("done")
+    assert idle()
+    ready.calls = SimpleNamespace(busy=True, active=True)
+    assert not idle()
+
+
 def test_a_trial_that_lost_ollama_is_repeated_when_it_is_back(ready, nvidia):
     nvidia(False)
     ready.llm_trial.run = lambda level, idle: ready.trials.append(level) or "error ConnectTimeout"
