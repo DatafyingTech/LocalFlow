@@ -154,7 +154,7 @@ def cfg():
     "She wants no sugar, no milk, just coffee.",
     "The house has no Wi-Fi, no TV, and no phone.",
     "No Tom, no party.",
-    "I see no Sarah, no Mike, and no Kevin in the list.",
+    "I see no Sarah, no Mike, and no Robin in the list.",
     "He has no first name, no last name, just a nickname.",
     "No red ones, no green ones, only blue ones.",
     "From 9 to 5, no breaks.",
