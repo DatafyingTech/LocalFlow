@@ -84,6 +84,7 @@ class Segment:
     t1: float  # end of the last speech; the audio runs a little longer
     audio: np.ndarray  # int16
     noise: bool = False  # too little speech to be worth decoding
+    suspect: bool = False  # sounded somewhat like the caller's echo
 
 
 class Source:
@@ -148,6 +149,13 @@ class Source:
         if self._start is None:
             return None
         return self._id(), self._start / RATE, self._audio()[self._start - self._base:].copy()
+
+    def open_segment_id(self) -> str:
+        return self._id() if self._start is not None else ""
+
+    def measured_until(self) -> float:
+        """`loudness` is known up to here."""
+        return self._loud_end * LOUD_FRAME / RATE
 
     def loudness(self, t0: float, t1: float) -> np.ndarray:
         """log10 loudness per 20 ms between two times, FLOOR where nothing was captured."""

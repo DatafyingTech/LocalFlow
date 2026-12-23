@@ -151,6 +151,23 @@ DEFAULTS: dict[str, Any] = {
         "auto_pause_fullscreen": False,
         "auto_resume_delay_s": 5,
     },
+    "call": {
+        # live captions and a saved transcript of a call: hover over the dot and press Call
+        "my_name": "Me",  # labels in the captions and the transcript
+        "caller_name": "Caller",
+        "speaker": "",  # substring of one output device; "" = listen to every output
+        "folder": "",  # where transcripts go; "" = %LOCALAPPDATA%\LocalFlow\calls
+        "caption_font_size": 14,
+        "caption_x": None,  # remembered when you move or resize the caption window
+        "caption_y": None,
+        "caption_w": None,
+        "caption_h": None,
+        "hide_from_screen_share": True,  # captions stay invisible to others when you share the screen
+        "partial_interval_s": 1.5,  # least time between two updates of live text from the main speech model
+        "end_silence_ms": 800,  # a pause this long ends a phrase
+        "max_segment_s": 12,  # a phrase is cut at a short pause after this long
+        "auto_stop_min": 15,  # stop when nobody spoke and nothing played for this long; 0 = never
+    },
     "history": {
         "enabled": True,
         "path": "history.jsonl",

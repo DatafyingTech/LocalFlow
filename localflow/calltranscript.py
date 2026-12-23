@@ -56,6 +56,7 @@ class Transcript:
         self._path: Path | None = None
         self._unsaved: list[bytes] = []
         self._retry_at = 0.0
+        self._finished = False
         self._head = {"type": "start", "v": 1, "started": started.isoformat(timespec="seconds"),
                       "me": me, "caller": caller}
         self._write(self._head)
@@ -95,6 +96,7 @@ class Transcript:
             text = render(self._records, self._names, self._started, t_end)
             self._where.mkdir(parents=True, exist_ok=True)
             out = _write_checked(self._where, self._stem(), text)
+        self._finished = True
         self._close_file()
         if self._path:
             _delete(self._path)
@@ -109,6 +111,8 @@ class Transcript:
         self._write(record)
 
     def _write(self, record: Record) -> None:
+        if self._finished:  # text that came too late must not start a new journal
+            return
         self._unsaved.append(_encode(record))
         if not self.problem or self._clock() >= self._retry_at:
             self._flush()

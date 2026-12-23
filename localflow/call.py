@@ -1,0 +1,527 @@
+"""Call mode: records the speakers and the microphone, shows live captions and saves a transcript.
+
+One thread per call reads the devices, cuts the audio into segments and, when the call ends, waits
+for the last text and writes the file. `callasr.Decoder` turns segments into text on its own thread.
+Audio stays in memory, and call text never goes to the log or a notification.
+"""
+from __future__ import annotations
+
+import collections
+import datetime as dt
+import logging
+import os
+import re
+import statistics
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+
+from . import callaudio, callecho, calltranscript, cleanup, wasapi
+from .callasr import CallEngine, Decoder
+from .callaudio import RATE, Segment, Source
+
+log = logging.getLogger("localflow.call")
+
+POLL_S = 0.05
+RESCAN_S = 2.0  # how often the list of devices is checked
+SETTLE_S = 0.2  # a device that sent nothing for this long is playing nothing
+STATUS_S = 0.25
+ASLEEP_S = 5.0  # a longer gap between two polls means the computer slept
+END_AFTER_SLEEP_S = 120.0
+BEHIND_S = 10.0  # finished speech waiting longer than this is mentioned
+SOUND = -3.0  # loudness (log10) that counts as something playing
+SAVE_RETRY_S = 5.0
+
+
+# ---------------------------------------------------------------- devices
+class Devices:
+    """The microphone and every output, kept open while devices come and go."""
+
+    def __init__(self, mic: str = "", speaker: str = "", clock: Callable[[], float] = time.perf_counter):
+        self._mic, self._speaker, self._clock = mic.lower(), speaker.lower(), clock
+        self._open: dict[tuple[str, str], wasapi.Capture] = {}  # (kind, endpoint id)
+        self._ids: dict[str, str] = {}  # endpoint id -> source id
+        self._failed: set[str] = set()
+        self._scan_at = 0.0
+        self._started = False
+        self.opened = 0
+        self.has_mic = False
+
+    def read(self) -> list[tuple[str, str, list | None]]:
+        """(kind, source id, packets) per device; None in place of packets when it was lost."""
+        if not self._started:
+            wasapi.co_init()
+            self._started = True
+        if self._clock() >= self._scan_at:
+            self._scan()
+        out = []
+        for key, capture in list(self._open.items()):
+            try:
+                out.append((key[0], self._source_id(key), capture.read()))
+            except wasapi.WasapiError as e:
+                log.info("an audio device was lost (0x%08X)", e.hresult)
+                self._drop(key)
+                self._scan_at = 0.0
+                out.append((key[0], self._source_id(key), None))
+        return out
+
+    def reopen(self) -> None:
+        self.close()
+        self._scan_at = 0.0
+
+    def close(self) -> None:
+        for key in list(self._open):
+            self._drop(key)
+
+    def _drop(self, key: tuple[str, str]) -> None:
+        self._open.pop(key).close()
+
+    def _source_id(self, key: tuple[str, str]) -> str:
+        return "mic" if key[0] == "me" else self._ids.setdefault(key[1], f"out{len(self._ids) + 1}")
+
+    def _scan(self) -> None:
+        self._scan_at = self._clock() + RESCAN_S
+        try:
+            outputs = wasapi.outputs()
+            named = [e for e in outputs if self._speaker and self._speaker in e.name.lower()]
+            wanted = [("caller", e.id) for e in named or outputs]
+            mic = self._find_mic()
+        except wasapi.WasapiError as e:
+            log.info("the audio devices cannot be listed right now (0x%08X)", e.hresult)
+            return
+        if mic:
+            wanted.append(("me", mic.id))
+        for key in set(self._open) - set(wanted):
+            self._drop(key)
+        for key in wanted:
+            if key in self._open:
+                continue
+            try:
+                self._open[key] = wasapi.Capture(key[1], loopback=key[0] == "caller")
+                self.opened += 1
+                self._failed.discard(key[1])
+            except wasapi.WasapiError as e:
+                if key[1] not in self._failed:
+                    self._failed.add(key[1])
+                    log.info("one audio device cannot be opened (0x%08X)", e.hresult)
+        self.has_mic = any(kind == "me" for kind, _ in self._open)
+
+    def _find_mic(self) -> wasapi.Endpoint | None:
+        if self._mic:
+            named = next((e for e in wasapi.inputs() if self._mic in e.name.lower()), None)
+            if named:
+                return named
+        return wasapi.default_input()
+
+
+# ---------------------------------------------------------------- one call
+class Call:
+    def __init__(self, manager: "CallManager"):
+        self._m = manager
+        cfg = manager.cfg["call"]
+        self._clock = manager.clock
+        self.t_start = self._clock()
+        self._names = {"me": str(cfg["my_name"]), "caller": str(cfg["caller_name"])}
+        self._transcript = calltranscript.Transcript(
+            calltranscript.folder(manager.cfg), self._names["me"], self._names["caller"], dt.datetime.now())
+        self._devices = manager.open_devices()
+        self._detect: callaudio.Detector | None = None
+        self._auto_stop_s = float(cfg.get("auto_stop_min") or 0) * 60
+        self._segmenting = {"end_silence_ms": cfg["end_silence_ms"], "max_segment_s": cfg["max_segment_s"]}
+        self._audio_lock = threading.Lock()  # guards the sources
+        self._sources: dict[str, Source] = {}
+        self._text_lock = threading.Lock()  # guards everything below
+        self._lines: collections.deque[tuple[str, float, float, str]] = collections.deque(maxlen=50)
+        self._live: dict[str, tuple[str, float, str]] = {}  # segment id -> (source id, start, text)
+        self._closed: collections.deque[str] = collections.deque(maxlen=200)  # segment ids done with
+        self._pending: dict[str, float] = {}  # segment id -> seconds of audio not decoded yet
+        self._skipped: dict[str, float] = {}  # side -> seconds given up because of the backlog
+        self._decoded = threading.Condition(self._text_lock)
+        self._engine_down = False
+        self._stop = threading.Event()
+        self._hurry = threading.Event()
+        self.reason = ""
+        self.stats = collections.Counter()
+        self._delays: list[float] = []
+        self.thread = threading.Thread(target=self._run, name="call", daemon=True)
+
+    # -------------------------------------------------------------- from the manager
+    def stop(self, reason: str = "") -> None:
+        self.reason = self.reason or reason
+        self._stop.set()
+
+    def hurry(self) -> None:
+        """Save now, without waiting for speech that is not decoded yet."""
+        self._hurry.set()
+        with self._decoded:
+            self._decoded.notify_all()
+
+    # -------------------------------------------------------------- the call's thread
+    def _run(self) -> None:
+        try:
+            t_end = self._record()
+        except Exception as e:  # whatever was captured so far still has to be saved
+            log.error("call recording stopped by an error: %s", type(e).__name__, exc_info=self._m.debug)
+            t_end = self._now()
+            self.reason = "The call transcript stopped because of an audio error."
+        try:
+            self._m._recording_ended(self)
+            self._devices.close()
+            with self._audio_lock:
+                closed = [seg for src in self._sources.values() for seg in src.close()]
+            self._queue(closed)
+            self._finish(t_end)
+        except Exception as e:
+            log.error("finishing the call failed: %s", type(e).__name__)
+            self._m._finished(self, None, "Not saved yet. LocalFlow will try again when it next starts.")
+
+    def _now(self) -> float:
+        return self._clock() - self.t_start
+
+    def _record(self) -> float:
+        """Read the devices until the call ends. Returns the time it ended."""
+        self._devices.read()  # opens them, so nothing is missed while the detector loads
+        self._detect = self._m.detector()
+        last = active = self._now()
+        status_at = 0.0
+        while not self._stop.is_set():
+            now = self._now()
+            asleep, last = now - last, now
+            if asleep >= END_AFTER_SLEEP_S:
+                self.reason = "The computer went to sleep, so the call transcript was ended and saved."
+                return now - asleep
+            if asleep > ASLEEP_S:
+                self._devices.reopen()
+                self._note(now - asleep, f"Computer was asleep for {_length(asleep)}")
+            closed, sound = self._poll(now)
+            self._queue(closed)
+            if sound:
+                active = now
+            elif self._auto_stop_s and now - active > self._auto_stop_s:
+                self.reason = f"Nothing was heard for {_length(now - active)}, so the call transcript was ended and saved."
+                return active
+            if now >= status_at:
+                status_at = now + STATUS_S
+                self._show_status(now)
+            self._stop.wait(POLL_S)
+        return self._now()
+
+    def _poll(self, now: float) -> tuple[list[Segment], bool]:
+        """One round over the devices: finished segments, and whether anything was heard."""
+        closed: list[Segment] = []
+        packets = self._devices.read()
+        with self._audio_lock:
+            for kind, source_id, got in packets:
+                src = self._sources.get(source_id)
+                if src is None:
+                    src = self._sources[source_id] = Source(kind, source_id, self._detect, **self._segmenting)
+                if got is None:
+                    closed += src.close()
+                for t, _flags, samples in got or []:
+                    closed += src.add(t / 1e7 - self.t_start, samples)
+            for src in self._sources.values():
+                closed += src.fill_silence(now - SETTLE_S)
+            sound = any(src.open_segment_id() for src in self._sources.values()) or any(
+                src.loudness(now - 1, now).max() > SOUND for src in self._sources.values() if src.kind == "caller")
+        return closed, sound
+
+    def _queue(self, closed: list[Segment]) -> None:
+        for seg in closed:
+            with self._audio_lock:
+                src = self._sources[seg.source_id]
+                score = callecho.score(src, self._rivals(src), seg.t0, seg.t1)
+            certain = score >= callecho.CERTAIN and seg.t1 - seg.t0 >= callecho.CERTAIN_S
+            if seg.noise or certain:
+                self.stats["echo"] += certain
+                self._forget(seg.id)
+                continue
+            seg.suspect = score >= callecho.SUSPECT
+            self.stats["segments"] += 1
+            with self._text_lock:
+                self._pending[seg.id] = seg.audio.size / RATE
+            self._m.decoder.put(self, seg)
+
+    def _rivals(self, src: Source) -> list[Source]:
+        """Sources whose sound `src` may be repeating: the speakers for the microphone, and the
+        outputs that were there first for another output playing the same thing."""
+        callers = [s for s in self._sources.values() if s.kind == "caller"]
+        return callers[: callers.index(src)] if src in callers else callers
+
+    def _finish(self, t_end: float) -> None:
+        self._m._show(self, "finishing")
+        with self._decoded:
+            self._decoded.wait_for(lambda: not self._pending or self._hurry.is_set())
+            lost = sum(self._pending.values())
+            self._pending.clear()
+        self._m.decoder.abandon(self)
+        for kind, seconds in self._skipped.items():
+            self._note(t_end, f"{_length(seconds)} of speech ({self._names[kind]}) was skipped: the computer could not keep up")
+        if lost:
+            self._note(t_end, f"The last {_length(lost)} of speech was not transcribed: LocalFlow was closed")
+        while True:
+            try:
+                with self._text_lock:
+                    path = self._transcript.finish(t_end)
+                break
+            except OSError as e:
+                log.warning("the call transcript cannot be written yet (%s)", type(e).__name__)
+                self._m._show(self, "status", "Not saved yet: check the disk", t_end, {})
+                if self._hurry.wait(SAVE_RETRY_S):
+                    raise
+        self._log_numbers(t_end)
+        self._m._finished(self, path, "Saved" if path else "No speech was heard, so nothing was saved")
+
+    # -------------------------------------------------------------- from the decoder
+    def open_segments(self) -> list[tuple[str, str, float, np.ndarray]]:
+        """What is being said right now, without what is only the caller's echo."""
+        out, hidden = [], []
+        with self._audio_lock:
+            for src in self._sources.values():
+                seg = src.open_segment()
+                if seg is None:
+                    continue
+                rivals = self._rivals(src)
+                measured = src.measured_until() - callecho.LATE_S
+                if measured - seg[1] < callecho.MIN_COMPARE_S:
+                    echo = any(r.open_segment_id() for r in rivals)  # too early to tell
+                else:
+                    echo = callecho.score(src, rivals, seg[1], measured) >= callecho.CERTAIN
+                if echo:
+                    hidden.append(seg[0])
+                else:
+                    out.append((seg[0], src.kind, seg[1], seg[2]))
+        for seg_id in hidden:
+            if seg_id in self._live:
+                self._forget(seg_id, for_good=False)
+        return out
+
+    def live(self, seg_id: str, kind: str, t0: float, text: str) -> None:
+        text = self._dictionary(text)
+        with self._text_lock:
+            if not text or seg_id in self._closed:
+                return
+            self._live[seg_id] = (seg_id.rpartition("-")[0], t0, text)
+            self._transcript.live(kind, seg_id, t0, text)
+            self.stats["live"] += 1
+        self._m._show(self, "show", seg_id, kind, t0, text, True)
+
+    def finished(self, seg: Segment, text: str, took: float) -> None:
+        try:
+            self._take(seg, text, took)
+        finally:  # a segment that is never marked done would keep the call from ending
+            self._done(seg)
+
+    def _take(self, seg: Segment, text: str, took: float) -> None:
+        text = self._dictionary(text)
+        now = self._now()
+        self.stats["decode_ms"] += round(took * 1000)
+        self.stats["audio_ms"] += round(seg.audio.size / RATE * 1000)
+        with self._audio_lock:
+            rivals = {s.source_id for s in self._rivals(self._sources[seg.source_id])}
+        with self._text_lock:
+            said = [(a, b, t) for sid, a, b, t in self._lines if sid in rivals]
+            said += [(a, now, t) for sid, a, t in self._live.values() if sid in rivals]
+        if not re.search(r"\w", text):
+            self._forget(seg.id)
+        elif callecho.repeats(seg, text, said, seg.suspect):
+            self.stats["echo"] += 1
+            self._forget(seg.id)
+        else:
+            with self._text_lock:
+                self._live.pop(seg.id, None)
+                self._closed.append(seg.id)
+                self._lines.append((seg.source_id, seg.t0, seg.t1, text))
+                self._transcript.line(seg.kind, seg.id, seg.t0, seg.t1, text)
+                self._delays.append(now - seg.t1)
+            self._m._show(self, "show", seg.id, seg.kind, seg.t0, text, False)
+
+    def skipped(self, seg: Segment) -> None:
+        with self._text_lock:
+            self._skipped[seg.kind] = self._skipped.get(seg.kind, 0.0) + seg.audio.size / RATE
+        self._forget(seg.id)
+        self._done(seg)
+
+    def engine_stopped(self, stopped: bool) -> None:
+        if stopped and not self._engine_down:
+            self._note(self._now(), "Speech recognition stopped here; the audio is kept and tried again every minute")
+        self._engine_down = stopped
+
+    # -------------------------------------------------------------- shared pieces
+    def _done(self, seg: Segment) -> None:
+        with self._decoded:
+            self._pending.pop(seg.id, None)
+            self._decoded.notify_all()
+
+    def _dictionary(self, text: str) -> str:
+        return cleanup.apply_dictionary(text, self._m.cfg["cleanup"].get("dictionary") or {})
+
+    def _forget(self, seg_id: str, for_good: bool = True) -> None:
+        with self._text_lock:
+            self._live.pop(seg_id, None)
+            self._transcript.drop(seg_id)
+            if for_good:
+                self._closed.append(seg_id)
+        self._m._show(self, "remove", seg_id)
+
+    def _note(self, t: float, text: str) -> None:
+        with self._text_lock:
+            self._transcript.note(max(0.0, t), text)
+
+    def _show_status(self, now: float) -> None:
+        with self._text_lock:
+            self._transcript.retry()
+            problem = self._transcript.problem
+        oldest = self._m.decoder.oldest_waiting(self)
+        behind = now - oldest if oldest is not None else 0.0
+        if problem:
+            text = f"Not saving: {problem}"
+        elif self._engine_down:
+            text = "Speech engine stopped"
+        elif not self._m.decoder.engine.ready():
+            text = "Loading the speech engine"
+        elif behind > BEHIND_S:
+            text = f"Catching up ({behind:.0f} s)"
+        elif not self._devices.has_mic:
+            text = "No microphone"
+        else:
+            text = ""
+        with self._audio_lock:
+            levels: dict[str, bool] = {}
+            for src in self._sources.values():
+                levels[src.kind] = levels.get(src.kind, False) or bool(src.loudness(now - 0.6, now).max() > SOUND)
+        self._m._show(self, "status", text, now, levels)
+
+    def _log_numbers(self, t_end: float) -> None:
+        """How the call went, in numbers: the only way to learn how fast somebody's PC is."""
+        s, d = self.stats, self._delays
+        log.info("call: %.0f s, %d segments, %d live updates, decode %.0f ms per s of audio, text after "
+                 "%.1f s median / %.1f s worst, %d echo dropped, %d devices opened",
+                 t_end, s["segments"], s["live"], s["decode_ms"] / max(1e-3, s["audio_ms"] / 1000),
+                 statistics.median(d) if d else 0, max(d, default=0), s["echo"], self._devices.opened)
+
+
+def _length(seconds: float) -> str:
+    return f"{round(seconds / 60)} min" if seconds >= 60 else f"{round(seconds)} s"
+
+
+# ---------------------------------------------------------------- all calls
+class CallManager:
+    """Starts and stops calls. `captions` is a captions.CaptionWindow, or anything with its methods."""
+
+    def __init__(self, cfg: dict[str, Any], engine: CallEngine, *, captions: Any, notify: Callable[[str], None],
+                 on_active: Callable[[bool], None], devices: Callable[[], Any] | None = None,
+                 open_file: Callable[[str], None] | None = None, detector: Callable[[], Any] = callaudio.load_detector,
+                 clock: Callable[[], float] = time.perf_counter):
+        self.cfg, self.clock, self.detector = cfg, clock, detector
+        self.debug = bool(cfg.get("debug"))
+        self.decoder = Decoder(engine, float(cfg["call"]["partial_interval_s"]))
+        self.last_transcript: Path | None = None
+        self._captions, self._notify, self._on_active = captions, notify, on_active
+        self._devices, self._open_file = devices, open_file
+        self._lock = threading.Lock()
+        self._recording: Call | None = None
+        self._shown: Call | None = None  # the call the caption window belongs to
+        self._unfinished: list[Call] = []
+
+    @property
+    def active(self) -> bool:
+        """A call is being recorded."""
+        return self._recording is not None
+
+    @property
+    def busy(self) -> bool:
+        """A call is being recorded, or its last text is still being decoded and saved."""
+        return bool(self._unfinished)
+
+    def start(self) -> None:
+        with self._lock:
+            if self._recording is not None:
+                return
+            call = self._recording = self._shown = Call(self)
+            self._unfinished.append(call)
+        self._captions.begin()
+        self._on_active(True)
+        self.decoder.begin(call)
+        call.thread.start()
+        log.info("call transcript started")
+
+    def stop(self, reason: str = "") -> None:
+        call = self._recording
+        if call is not None:
+            call.stop(reason)
+
+    def shutdown(self, timeout: float = 8.0) -> None:
+        """Save every call before the app goes away. Speech not decoded in time becomes a note."""
+        self.stop()
+        deadline = time.monotonic() + timeout
+        calls = list(self._unfinished)
+        for call in calls:
+            call.thread.join(max(0.0, deadline - time.monotonic()))
+        for call in calls:
+            call.hurry()
+            call.thread.join(2.0)
+
+    def recover(self) -> None:
+        """Save the calls that were cut off when LocalFlow last closed."""
+        where = calltranscript.folder(self.cfg)
+        saved = calltranscript.recover(where)
+        self.last_transcript = self.last_transcript or calltranscript.latest(where)
+        if saved:
+            log.info("recovered %d call transcript(s)", len(saved))
+            self._notify("A call that was cut off has been saved. Hover over the dot to open the last transcript.")
+
+    def show_captions(self) -> None:
+        self._captions.reveal()
+
+    def open_last(self) -> None:
+        if self.last_transcript is not None and self.last_transcript.exists():
+            self._open(self.last_transcript)
+        else:
+            self._notify("There is no call transcript yet.")
+
+    def open_folder(self) -> None:
+        where = calltranscript.folder(self.cfg)
+        try:
+            where.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            self._notify(f"The transcripts folder cannot be opened: {e.strerror}")
+            return
+        self._open(where)
+
+    # -------------------------------------------------------------- from the calls
+    def open_devices(self) -> Any:
+        if self._devices is not None:
+            return self._devices()
+        return Devices(str(self.cfg["audio"].get("device") or ""), str(self.cfg["call"].get("speaker") or ""), self.clock)
+
+    def _open(self, path: Path) -> None:
+        try:
+            (self._open_file or os.startfile)(str(path))
+        except OSError as e:
+            self._notify(f"Windows could not open it: {e.strerror}")
+
+    def _show(self, call: Call, method: str, *args: Any) -> None:
+        if self._shown is call:
+            getattr(self._captions, method)(*args)
+
+    def _recording_ended(self, call: Call) -> None:
+        with self._lock:
+            if self._recording is call:
+                self._recording = None
+        self.decoder.end(call)
+        self._on_active(False)
+        if call.reason:
+            self._notify(call.reason)
+
+    def _finished(self, call: Call, path: Path | None, message: str) -> None:
+        with self._lock:
+            self._unfinished.remove(call)
+            if path is not None:
+                self.last_transcript = path
+        if self._shown is call and self._captions.visible:
+            self._captions.saved(path is not None, message)
+        else:
+            self._notify(f"Call transcript: {message}")

@@ -1,0 +1,354 @@
+"""Whole calls with fake devices, a fake clock and a fake engine."""
+import logging
+import threading
+import time
+
+import pytest
+
+np = pytest.importorskip("numpy")
+
+from localflow import call as call_mod  # noqa: E402
+from localflow import calltranscript, config  # noqa: E402
+from localflow.callaudio import RATE, energy_detector  # noqa: E402
+
+# the fake engine knows who said what by how loud it is
+TEXTS = {0.05: "Hi, this is Ann.", 0.1: "Hello Ann.", 0.15: "Can you hear me?", 0.2: "Yes, clearly."}
+
+
+class Engine:
+    own_thread = False
+
+    def __init__(self):
+        self.gate = threading.Event()
+        self.gate.set()
+        self.fail = 0
+
+    def prepare(self): pass
+    def ready(self): return True
+    def dictation_waiting(self): return False
+    def dictating(self): return False
+    def partial(self, seg_id, audio): return self._text(audio)
+
+    def final(self, seg_id, audio):
+        self.gate.wait(20)
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError("engine")
+        return self._text(audio)
+
+    def _text(self, audio):
+        level = np.percentile(np.abs(audio), 98) / 2.33
+        return TEXTS[min(TEXTS, key=lambda k: abs(k - level))]
+
+
+class Captions:
+    visible = True
+
+    def __init__(self):
+        self.rows, self.messages, self.states, self.order = {}, [], [], []
+
+    def begin(self): self.rows.clear()
+    def show(self, seg_id, kind, t0, text, live): self.rows[seg_id] = (kind, t0, text, live)
+    def remove(self, seg_id): self.rows.pop(seg_id, None)
+    def status(self, text, seconds, levels): self.states.append(text)
+    def finishing(self): self.order.append("finishing")
+    def saved(self, has_file, message): self.messages.append((has_file, message))
+    def reveal(self): pass
+
+
+class Tape:
+    """Plays prepared audio; every read moves the clock on. Speakers send nothing while silent."""
+
+    has_mic, opened = True, 2
+
+    def __init__(self, clock, me, caller, on_end, sleeps=()):
+        self.clock, self.tracks = clock, {"mic": ("me", me), "out1": ("caller", caller)}
+        self.start, self.on_end, self.sleeps = clock.now, on_end, list(sleeps)
+        self.lose, self.reopened, self.closed = {}, 0, False
+
+    def read(self, step=0.05):
+        a = self.clock.now - self.start
+        if self.sleeps and a >= self.sleeps[0][0]:
+            self.clock.now += self.sleeps.pop(0)[1]
+            a = self.clock.now - self.start
+        self.clock.now += step
+        out = []
+        for sid, (kind, audio) in self.tracks.items():
+            x = audio[round(a * RATE) : round((a + step) * RATE)]
+            if sid in self.lose and a >= self.lose[sid]:
+                del self.lose[sid]
+                out.append((kind, sid, None))
+            elif x.size and (kind == "me" or x.any()):
+                out.append((kind, sid, [((self.start + a) * 1e7, 0, x)]))
+        if a * RATE > max(t[1].size for t in self.tracks.values()):
+            self.on_end()
+        return out
+
+    def reopen(self): self.reopened += 1
+    def close(self): self.closed = True
+
+
+class Clock:
+    now = 5000.0
+
+    def __call__(self):
+        return self.now
+
+
+def track(seconds, *said, seed=0):
+    """`said`: (start, length, level)."""
+    rng = np.random.default_rng(seed)
+    x = np.zeros(int(seconds * RATE), np.float32)
+    for start, length, level in said:
+        n = int(length * RATE)
+        x[int(start * RATE) :][:n] = rng.normal(0, level, n)
+    return x
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    monkeypatch.setattr(call_mod, "POLL_S", 0)
+    monkeypatch.setattr(call_mod, "SAVE_RETRY_S", 0.05)
+
+    class Rig:
+        cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path)}, "debug": True})
+        clock, engine, captions = Clock(), Engine(), Captions()
+        notes, active, opened, tapes = [], [], [], []
+
+        def __init__(self):
+            self.manager = self.new_manager()
+
+        def new_manager(self):
+            return call_mod.CallManager(
+                self.cfg, self.engine, captions=self.captions, notify=self.notes.append, on_active=self.active.append,
+                devices=lambda: self.tapes[-1], open_file=self.opened.append, detector=lambda: energy_detector,
+                clock=self.clock)
+
+        def play(self, me, caller, wait=True, ends=True, **kw):
+            self.tapes.append(Tape(self.clock, me, caller, self.manager.stop if ends else lambda: None, **kw))
+            self.manager.start()
+            if wait:
+                self.wait()
+            return self.tapes[-1]
+
+        def wait(self, done=lambda m: not m.busy):
+            deadline = time.time() + 20
+            while not done(self.manager):
+                assert time.time() < deadline, "the call did not finish"
+                time.sleep(0.01)
+
+        def text(self):
+            return "\n".join(f.read_text(encoding="utf-8") for f in sorted(tmp_path.glob("*.txt")))
+
+    Rig.notes, Rig.active, Rig.opened, Rig.tapes = [], [], [], []
+    return Rig()
+
+
+CALLER = [(1, 2, 0.05), (6, 2, 0.15)]
+ME = [(3.5, 1.5, 0.1), (9, 1.5, 0.2)]
+
+
+def test_a_two_sided_call_becomes_a_transcript(rig, tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    tape = rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    lines = [ln.split("] ", 1)[1] for ln in rig.text().splitlines()[3:]]
+    assert lines == ["Caller: Hi, this is Ann.", "Me: Hello Ann.", "Caller: Can you hear me?", "Me: Yes, clearly."]
+    assert [r[2] for r in sorted(rig.captions.rows.values(), key=lambda r: r[1])] == list(TEXTS.values())
+    assert rig.captions.messages == [(True, "Saved")] and rig.active == [True, False] and tape.closed
+    rig.manager.open_last()
+    assert rig.opened == [str(next(tmp_path.glob("*.txt")))]
+    # call text stays out of the log, with debug on too, and out of the notifications
+    assert "4 segments" in caplog.text and not any(t in caplog.text + str(rig.notes) for t in TEXTS.values())
+
+
+def test_echo_in_the_microphone_is_dropped(rig):
+    voice = track(12, *CALLER) * np.repeat(np.random.default_rng(3).uniform(0.2, 1, 120), RATE // 10).astype(np.float32)
+    mic = np.concatenate([np.zeros(1600, np.float32), voice])[: voice.size] * 0.3 + track(12, (9.5, 1.5, 0.2), seed=1)
+    rig.play(mic, voice)
+    assert rig.text().count("Me:") == 1 and "Me: Yes, clearly." in rig.text()
+
+
+def test_a_lost_device_ends_its_phrase_and_the_call_goes_on(rig):
+    rig.tapes.append(None)
+    tape = Tape(rig.clock, track(12, *ME, seed=1), track(12, *CALLER), rig.manager.stop)
+    tape.lose = {"out1": 2.0}
+    rig.tapes.append(tape)
+    rig.manager.start()
+    rig.wait()
+    assert "Can you hear me?" in rig.text() and "Yes, clearly." in rig.text()
+
+
+def test_a_short_sleep_is_noted_and_the_call_goes_on(rig):
+    tape = rig.play(track(100, *ME, (80, 1.5, 0.1), seed=1), track(100, *CALLER), sleeps=[(12, 60)])
+    assert tape.reopened == 1
+    assert "(Computer was asleep for 1 min)" in rig.text() and rig.text().count("Hello Ann.") == 2
+
+
+def test_a_long_sleep_ends_the_call(rig):
+    rig.play(track(900, *ME, (800, 1.5, 0.1), seed=1), track(900, *CALLER), sleeps=[(12, 600)])
+    assert rig.text().count("Hello Ann.") == 1 and "(12 s)" in rig.text()
+    assert "sleep" in rig.notes[0]
+
+
+def test_a_forgotten_call_stops_by_itself_but_not_during_hold_music(rig):
+    rig.cfg["call"]["auto_stop_min"] = 1
+    music = track(130, (5, 120, 0.002), seed=2)  # too quiet for speech, loud enough to hear
+    rig.play(track(400, (1, 2, 0.1), seed=1), np.concatenate([music, np.zeros(270 * RATE, np.float32)]))
+    minutes = float(rig.captions.states and rig.clock.now - 5000) / 60
+    assert 3.0 < minutes < 3.4 and "Nothing was heard" in rig.notes[0]
+
+
+def test_silence_leaves_no_file(rig, tmp_path):
+    rig.play(track(3), track(3))
+    assert rig.captions.messages == [(False, "No speech was heard, so nothing was saved")] and not list(tmp_path.iterdir())
+
+
+def test_the_next_call_starts_while_the_last_one_is_finished(rig, tmp_path):
+    rig.engine.gate.clear()
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.wait(lambda m: not m.active)
+    rig.play(track(4, (1, 2, 0.2), seed=1), track(4), wait=False)
+    assert rig.manager.active and rig.manager.busy
+    rig.engine.gate.set()
+    rig.wait()
+    assert len(list(tmp_path.glob("*.txt"))) == 2 and rig.text().count("Yes, clearly.") == 2
+
+
+def test_a_failing_engine_is_noted_and_nothing_is_lost(rig, monkeypatch):
+    monkeypatch.setattr("localflow.callasr.ENGINE_RETRY_S", 0.05)
+    rig.engine.fail = 2
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    assert all(t in rig.text() for t in TEXTS.values()) and rig.text().count("Speech recognition stopped") == 1
+
+
+def test_shutdown_saves_what_is_there_and_says_what_is_missing(rig, tmp_path):
+    rig.engine.gate.clear()
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.wait(lambda m: not m.active)
+    rig.manager._unfinished[0]._transcript.line("me", "x-1", 0, 1, "Before.")
+    rig.manager.shutdown(timeout=0.2)
+    assert not rig.manager.busy and "Before." in rig.text() and "was not transcribed" in rig.text()
+    rig.engine.gate.set()
+    time.sleep(0.2)
+    assert not list(tmp_path.glob("*.jsonl"))  # late text does not start a new journal
+
+
+def test_a_killed_call_is_recovered_at_the_next_start(rig):
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False, ends=False)
+    rig.wait(lambda m: len(m._recording._lines) == 4)
+    transcript = rig.manager._recording._transcript
+    with rig.manager._recording._text_lock:
+        transcript._write = lambda record: None  # as if the process had ended here
+        transcript.finish = lambda t: None
+        transcript._close_file()
+    rig.manager.stop()
+    rig.wait()
+    again = rig.new_manager()
+    again.recover()
+    assert all(t in rig.text() for t in TEXTS.values()) and calltranscript.RECOVERED in rig.text()
+    assert again.last_transcript and "cut off" in rig.notes[-1]
+
+
+def test_a_full_disk_at_the_end_is_retried(rig, monkeypatch):
+    real, tries = calltranscript._write_checked, []
+
+    def full_twice(*a):
+        tries.append(1)
+        if len(tries) < 3:
+            raise OSError(28, "No space left on device")
+        return real(*a)
+
+    monkeypatch.setattr(calltranscript, "_write_checked", full_twice)
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    assert len(tries) == 3 and "Hello Ann." in rig.text()
+
+
+# ---------------------------------------------------------------- devices
+class FakeWasapi:
+    WasapiError, Endpoint = call_mod.wasapi.WasapiError, call_mod.wasapi.Endpoint
+
+    def __init__(self):
+        self.outs = [self.Endpoint("a", "Speakers"), self.Endpoint("b", "Headset Earphone")]
+        self.mics = [self.Endpoint("m", "Microphone Array"), self.Endpoint("h", "Headset Microphone (Model X)")]
+        self.open, self.refuse, self.broken = [], set(), set()
+
+    def co_init(self): pass
+    def outputs(self): return self.outs
+    def inputs(self): return self.mics
+    def default_input(self): return self.mics[0] if self.mics else None
+
+    def Capture(self, ident, loopback):
+        if ident in self.refuse:
+            raise self.WasapiError(0x88890008, "open")
+        fake = self
+
+        class C:
+            def read(self):
+                if ident in fake.broken:
+                    raise fake.WasapiError(0x88890004, "read")
+                return []
+
+            def close(self): fake.open.remove(ident)
+
+        self.open.append(ident)
+        return C()
+
+
+@pytest.fixture
+def wasapi(monkeypatch):
+    fake = FakeWasapi()
+    monkeypatch.setattr(call_mod, "wasapi", fake)
+    return fake
+
+
+def ids(result):
+    return sorted((kind, sid, packets) for kind, sid, packets in result)
+
+
+def test_every_output_and_the_default_microphone_are_opened(wasapi):
+    d = call_mod.Devices()
+    assert ids(d.read()) == [("caller", "out1", []), ("caller", "out2", []), ("me", "mic", [])]
+    assert wasapi.open == ["a", "b", "m"] and d.has_mic
+    d.close()
+    assert wasapi.open == []
+
+
+def test_named_devices_are_used_and_missing_ones_fall_back(wasapi):
+    d = call_mod.Devices("Headset Microphone (Mod", "speakers")
+    d.read()
+    assert wasapi.open == ["a", "h"]
+    d = call_mod.Devices("gone", "gone")
+    wasapi.open.clear()
+    d.read()
+    assert wasapi.open == ["a", "b", "m"]
+
+
+def test_devices_are_followed_as_they_come_and_go(wasapi, caplog):
+    caplog.set_level(logging.INFO)
+    clock = Clock()
+    wasapi.refuse = {"b"}
+    d = call_mod.Devices(clock=clock)
+    d.read()
+    clock.now += 3
+    d.read()
+    assert wasapi.open == ["a", "m"] and caplog.text.count("cannot be opened") == 1 and "Headset" not in caplog.text
+    wasapi.refuse, wasapi.outs = set(), wasapi.outs[1:]
+    clock.now += 3
+    d.read()
+    assert sorted(wasapi.open) == ["b", "m"]
+
+
+def test_a_device_that_fails_is_reported_once_and_opened_again_at_once(wasapi):
+    d = call_mod.Devices(clock=Clock())
+    d.read()
+    wasapi.broken = {"m"}
+    assert ("me", "mic", None) in d.read()
+    wasapi.broken = set()
+    assert ("me", "mic", []) in d.read()
+
+
+def test_a_call_without_a_microphone_is_possible(wasapi):
+    wasapi.mics = []
+    d = call_mod.Devices()
+    d.read()
+    assert not d.has_mic and wasapi.open == ["a", "b"]
