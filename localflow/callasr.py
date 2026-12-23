@@ -23,6 +23,7 @@ MIN_LIVE_S = 1.0  # shorter speech gives no useful live text from a chunk engine
 LIVE_SHARE = 3  # live text rests this many times as long as it took, so it uses a quarter of the time
 LIVE_PEAK = 0.5  # quiet speech is raised to this for the streaming model, which misses words otherwise
 ENGINE_RETRY_S = 60.0
+MAX_TRIES = 3  # a segment that fails this often is skipped, so that the rest is not held up
 MAX_WAITING_S = 30 * 60.0  # undecoded audio kept per side (about 58 MB)
 
 
@@ -143,6 +144,7 @@ class Decoder:
         self._thread: threading.Thread | None = None
         self._live_thread: threading.Thread | None = None
         self._retry_at = 0.0
+        self._failures = 0  # in a row, of the segment that is next
         self._next_live_at = 0.0
         self._last_live = ""  # segment decoded last, so that the two sides take turns
 
@@ -199,6 +201,7 @@ class Decoder:
                 worked = self._step()
             except Exception as e:  # the message could hold call text, so only the type is logged
                 log.error("call decoding failed: %s", type(e).__name__)
+                self._next_live_at = self._clock() + ENGINE_RETRY_S
                 worked = False
             if not worked:
                 time.sleep(0.05)
@@ -221,12 +224,18 @@ class Decoder:
         try:
             text = self.engine.final(seg.id, seg.audio.astype(np.float32) / 32767)
         except Exception as e:
-            log.error("the speech engine cannot decode the call (%s); trying again in a minute", type(e).__name__)
+            self._failures += 1
+            log.error("the speech engine cannot decode the call (%s), try %d", type(e).__name__, self._failures)
+            call.engine_stopped(True)
+            if self._failures == MAX_TRIES:
+                self._failures = 0
+                call.give_up(seg, "speech recognition failed")
+                return True
             with self._cond:
                 self._queue.appendleft((call, seg))
             self._retry_at = self._clock() + ENGINE_RETRY_S
-            call.engine_stopped(True)
             return False
+        self._failures = 0
         call.engine_stopped(False)
         call.finished(seg, text, self._clock() - t)
         return True

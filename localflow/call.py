@@ -365,7 +365,7 @@ class Call:
 
     def engine_stopped(self, stopped: bool) -> None:
         if stopped and not self._engine_down:
-            self._note(self._now(), "Speech recognition stopped here; the audio is kept and tried again every minute")
+            self._note(self._now(), "Speech recognition stopped here and is tried again every minute")
         self._engine_down = stopped
 
     # -------------------------------------------------------------- shared pieces

@@ -121,6 +121,43 @@ def test_a_stopped_engine_keeps_the_segment_and_retries_after_a_minute(decoder, 
     assert "secret" not in caplog.text
 
 
+def test_a_segment_that_always_fails_is_skipped_after_three_tries(decoder):
+    real = decoder.engine.final
+
+    def final(seg_id, audio):
+        if seg_id == "a":
+            raise RuntimeError("this one never works")
+        return real(seg_id, audio)
+
+    decoder.engine.final = final
+    for ident in "abc":
+        decoder.put(decoder.call, seg(ident))
+    for _ in range(3):
+        assert decoder.call.done == []
+        decoder._step()
+        decoder._clock.now += 61
+    decoder._step()
+    decoder._step()
+    assert decoder.call.lost == ["a"] and [d[0] for d in decoder.call.done] == ["b", "c"]
+    assert decoder.call.stopped[-1] is False
+
+
+@pytest.mark.parametrize("own_thread", [False, True])
+def test_errors_are_logged_once_a_minute_and_without_the_text(caplog, own_thread):
+    """The message of an error could hold what was said."""
+    engine, call = FakeEngine(), FakeCall()
+    engine.own_thread = own_thread
+    call.open = [] if own_thread else [opened("a", 2)]
+    call.finished = engine.partial = lambda *a: {}["secret words"]
+    d = callasr.Decoder(engine, clock=Clock())
+    d.begin(call)
+    if own_thread:
+        d.put(call, seg("b"))
+    time.sleep(0.5)
+    d.end(call)
+    assert caplog.text.count("call decoding failed: KeyError") == 1 and "secret" not in caplog.text
+
+
 def test_waiting_audio_is_capped_per_side(decoder, monkeypatch):
     monkeypatch.setattr(callasr, "MAX_WAITING_S", 5)
     decoder.put(decoder.call, seg("m-1", kind="me"))

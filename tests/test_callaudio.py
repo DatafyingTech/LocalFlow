@@ -89,6 +89,21 @@ def test_a_short_gap_becomes_silence_and_a_long_one_closes():
     assert src.open_segment()[1] == pytest.approx(10, abs=0.05)
 
 
+@pytest.mark.parametrize("lag", [0.1, 0.35, 0.6, 0.9, 1.1])
+def test_audio_that_comes_late_is_kept(lag):
+    said = np.concatenate([quiet(1), voice(4), quiet(2), voice(3), quiet(2)])
+    src, segs, sent = source(), [], 0
+    for i in range(1, 300):
+        now = i * 0.05
+        due = max(sent, min(said.size, int((now - lag) * RATE) // 160 * 160))
+        segs += play(src, said[sent:due], t=sent / RATE)
+        sent = due
+        segs += src.fill_silence(now - 0.2)
+    kept = sum(np.count_nonzero(s.audio) for s in segs)
+    assert kept > 0.98 * 7 * RATE
+    assert [round(s.t0 + 0.3) for s in segs if not s.noise][-1] == 7 and len(segs) <= 3
+
+
 def test_a_device_clock_that_runs_ahead_does_not_shift_the_timeline():
     src = source()
     for i in range(6000):  # one minute, 0.5% too many samples

@@ -25,6 +25,7 @@ PREROLL = int(0.3 * RATE)  # kept from before the first speech frame
 MIN_SPEECH_FRAMES = 7  # about 200 ms; less is a click or a beep
 FILL_GAP = int(0.03 * RATE)  # a longer hole between packets is filled with silence
 CLOSE_GAP = 2 * RATE  # and one longer than this ends the segment
+MAX_LATE = RATE  # the most that the end of a phrase waits for a slow device
 MAX_AHEAD = int(0.1 * RATE)  # a device clock may run this far ahead of the call's
 SILENCE_RMS = 0.004  # speech level for the fallback detector
 
@@ -100,6 +101,7 @@ class Source:
         self._base = self._end = 0
         self._checked = 0  # the detector has seen everything before this
         self._real_end = 0  # end of the last captured audio, as opposed to silence filled in
+        self._late = 0  # how much later than expected its audio has come
         self._start: int | None = None  # of the open segment
         self._speech: list[int] = []  # speech frames in it
         self._continued = False  # it is the rest of a segment that was cut for length
@@ -114,6 +116,7 @@ class Source:
         """Audio captured at time `t`. Returns the segments it closed."""
         closed: list[Segment] = []
         at = round(t * RATE)
+        self._unfill(max(at, self._real_end))
         gap = at - self._end
         if gap > CLOSE_GAP:
             closed = self.close()
@@ -128,11 +131,24 @@ class Source:
 
     def fill_silence(self, until: float) -> list[Segment]:
         """A device that plays nothing sends nothing, so the end of a phrase has to be filled in."""
-        missing = round(until * RATE) - self._end
+        missing = round(until * RATE) - self._late - self._end
         if missing <= 0 or (self._start is None and self._checked >= self._real_end):
             return []
         self._append(np.zeros(min(missing, CLOSE_GAP), np.float32))
         return self._advance()
+
+    def _unfill(self, at: int) -> None:
+        """Audio came later than expected: take back the silence filled in after `at`, and wait longer
+        from now on, because live text has already heard that silence."""
+        at = max(at, self._base)
+        if at >= self._end:
+            return
+        self._late = min(MAX_LATE, max(self._late, self._end - at))
+        self._parts, self._end = [self._audio()[: at - self._base]], at
+        if self._checked > at:
+            self._checked -= -(-(self._checked - at) // FRAME) * FRAME
+            self._speech = [f for f in self._speech if f < self._checked]
+            self._closed_at = min(self._closed_at, self._checked)
 
     def close(self) -> list[Segment]:
         """End the open segment now, judging the audio the detector has not seen yet."""
