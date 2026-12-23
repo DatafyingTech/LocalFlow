@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import glob
+import importlib.metadata
 import logging
 import os
 import site
@@ -46,6 +47,17 @@ def nvidia_present() -> bool:
         return cuda.cuInit(0) == 0 and cuda.cuDeviceGetCount(ctypes.byref(count)) == 0 and count.value > 0
     except (OSError, AttributeError):
         return False
+
+
+@functools.lru_cache(maxsize=None)
+def speech_on_nvidia() -> bool:
+    """True when speech recognition runs on an NVIDIA card. An install made with -CPU has the plain
+    onnxruntime, so it does not, whatever card there is."""
+    try:
+        importlib.metadata.version("onnxruntime-gpu")
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    return nvidia_present()
 
 
 CPU_MODE_NOTE = "CPU mode (as configured): running without CUDA"

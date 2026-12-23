@@ -58,7 +58,7 @@ def find(cfg: dict[str, Any], model: Model) -> Path | None:
 
 
 def missing(cfg: dict[str, Any]) -> list[Model]:
-    if gpu.nvidia_present():
+    if gpu.speech_on_nvidia():
         return []
     models = []
     if asr.waiting_for_int8(cfg) and cfg["asr"].get("parakeet_model") == asr.PARAKEET_MODEL:

@@ -141,7 +141,8 @@ class App:
             wanted=self._llm_wanted,
         )
         self.llm_trial = LlmTrial(cfg["llm"], self.llm)
-        self.llm.hold = lambda: self.calls is not None and self.calls.busy
+        # a cleanup model on the CPU would take the time that a call needs
+        self.llm.hold = lambda: not gpu.nvidia_present() and self.calls is not None and self.calls.busy
         self._autostart_on = False
 
         self.pill = FlowBar(
@@ -154,7 +155,7 @@ class App:
         )
         self.tray = Tray(menu_spec=self.menu_spec)
         self.calls = CallManager(
-            cfg, SharedEngine(self) if gpu.nvidia_present() else StreamingEngine(self),
+            cfg, SharedEngine(self) if gpu.speech_on_nvidia() else StreamingEngine(self),
             captions=CaptionWindow(cfg["call"], on_stop=self.stop_call, on_open=self.open_last_call,
                                    on_copy=lambda: self.calls.copy_unsaved(), on_moved=self._captions_moved),
             notify=self.tray.notify,
@@ -272,7 +273,7 @@ class App:
             *([("label", f"AI cleanup is off: {self._llm_off()}")] if self._llm_off() else []),
             ("menu", "ASR engine (restart to apply)", engines),
             ("menu", "Microphone", mics),
-            ("check", "Low VRAM mode (frees 2.4 GB, slower)" if gpu.nvidia_present() else "Compact speech model (less memory)",
+            ("check", "Low VRAM mode (frees 2.4 GB, slower)" if gpu.speech_on_nvidia() else "Compact speech model (less memory)",
              self.low_vram_on, self.toggle_low_vram),
             ("check", "Force keystroke typing", lambda: bool(self.cfg["inject"].get("force_scancode", False)), self.toggle_force_scancode),
             ("check", "Hide dot in fullscreen apps", lambda: bool(self.cfg["ui"].get("hide_when_fullscreen", False)), self.toggle_hide_fullscreen),
@@ -470,7 +471,7 @@ class App:
     def _switch_precision(self, want_int8: bool) -> None:
         """Download the other speech model if needed, then load it, then save the setting. Dictation
         goes on with the old model until then, and keeps it if anything fails."""
-        on_nvidia = gpu.nvidia_present()
+        on_nvidia = gpu.speech_on_nvidia()
         label = "Full precision" if not want_int8 else "Low VRAM mode" if on_nvidia else "The compact speech model"
         asr_cfg = self.cfg["asr"]
         old = asr_cfg.get("parakeet_quantization")

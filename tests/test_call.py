@@ -248,6 +248,24 @@ def test_the_next_call_starts_while_the_last_one_is_finished(rig, tmp_path):
     assert len(list(tmp_path.glob("*.txt"))) == 2 and rig.text().count("Yes, clearly.") == 2
 
 
+def test_the_dot_shows_a_call_that_starts_while_the_last_one_ends(rig):
+    def tell(active):
+        if not active and len(rig.tapes) == 1:
+            rig.tapes.append(Tape(rig.clock, track(4), track(4), lambda: None))
+            threading.Thread(target=rig.manager.start).start()
+            time.sleep(0.1)
+        rig.active.append(active)
+
+    rig.manager._on_active = tell
+    rig.cfg["call"]["auto_stop_min"] = 0  # the fake clock runs fast
+    rig.play(track(3), track(3), wait=False)
+    time.sleep(0.5)
+    seen = rig.manager.active, rig.active[:]
+    rig.manager.stop()
+    rig.wait()
+    assert seen == (True, [True, False, True])
+
+
 def test_a_failing_engine_is_noted_and_nothing_is_lost(rig, monkeypatch):
     monkeypatch.setattr("localflow.callasr.ENGINE_RETRY_S", 0.05)
     rig.engine.fail = 2
@@ -418,6 +436,24 @@ def test_every_output_and_the_default_microphone_are_opened(wasapi):
     assert wasapi.open == ["a", "b", "m"] and d.has_mic
     d.close()
     assert wasapi.open == []
+
+
+def test_an_unexpected_error_for_one_side_leaves_the_other(wasapi):
+    def broken():
+        raise wasapi.WasapiError(0x80070490, "default device")
+
+    clock, working = Clock(), wasapi.default_input
+    wasapi.default_input = broken
+    d = call_mod.Devices(clock=clock)
+    d.read()
+    assert wasapi.open == ["a", "b"] and not d.has_mic
+    wasapi.default_input = working
+    clock.now += 3
+    d.read()
+    wasapi.default_input = wasapi.outputs = broken
+    clock.now += 3
+    d.read()
+    assert wasapi.open == ["a", "b", "m"] and d.has_mic  # what is open stays open
 
 
 def test_named_devices_are_used_and_missing_ones_fall_back(wasapi):

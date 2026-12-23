@@ -89,12 +89,15 @@ class Devices:
             outputs = wasapi.outputs()
             named = [e for e in outputs if self._speaker and self._speaker in e.name.lower()]
             wanted = [("caller", e.id) for e in named or outputs]
-            mic = self._find_mic()
         except wasapi.WasapiError as e:
-            log.info("the audio devices cannot be listed right now (0x%08X)", e.hresult)
-            return
-        if mic:
-            wanted.append(("me", mic.id))
+            log.info("the outputs cannot be listed right now (0x%08X)", e.hresult)
+            wanted = [key for key in self._open if key[0] == "caller"]
+        try:
+            mic = self._find_mic()
+            wanted += [("me", mic.id)] if mic else []
+        except wasapi.WasapiError as e:
+            log.info("the microphone cannot be found right now (0x%08X)", e.hresult)
+            wanted += [key for key in self._open if key[0] == "me"]
         for key in set(self._open) - set(wanted):
             self._drop(key)
         for key in wanted:
@@ -466,8 +469,8 @@ class CallManager:
                 return
             call = self._recording = self._shown = Call(self)
             self._unfinished.append(call)
+            self._on_active(True)
         self._captions.begin()
-        self._on_active(True)
         self.decoder.begin(call)
         call.thread.start()
         log.info("call transcript started")
@@ -544,11 +547,10 @@ class CallManager:
             getattr(self._captions, method)(*args)
 
     def _recording_ended(self, call: Call) -> None:
-        with self._lock:
-            if self._recording is call:
-                self._recording = None
         self.decoder.end(call)
-        self._on_active(False)
+        with self._lock:  # a call that starts now must not be told of before this one's end
+            self._recording = None
+            self._on_active(False)
         if call.reason:
             self._notify(call.reason)
 

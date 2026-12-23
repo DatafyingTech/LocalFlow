@@ -133,7 +133,8 @@ def test_a_trial_that_lost_ollama_is_repeated_when_it_is_back(ready, nvidia):
     assert len(ready.trials) == 2
 
 
-def test_no_warm_up_during_a_call(ready):
+def test_no_warm_up_during_a_call(ready, nvidia):
+    nvidia(False)
     ready.load_models()
     ready.warmed.clear()
     ready.calls = SimpleNamespace(busy=True, active=True)

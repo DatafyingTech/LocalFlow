@@ -303,7 +303,7 @@ def _c_asr_variant(cfg: dict[str, Any]) -> tuple[str, str]:
     except Exception as e:  # noqa: BLE001
         return WARN, f"cannot check ({type(e).__name__}: {e})"
     quant = parakeet_quantization(cfg)
-    if not gpu.nvidia_present():
+    if not gpu.speech_on_nvidia():
         if quant == "int8":
             return OK, "compact model (int8), about 1.2 GB of memory; the faster one on a CPU"
         if waiting_for_int8(cfg):
@@ -479,7 +479,7 @@ def _c_call_audio(cfg: dict[str, Any]) -> tuple[str, str]:
 def _c_captions(cfg: dict[str, Any]) -> tuple[str, str]:
     from . import gpu, modelfetch
 
-    if gpu.nvidia_present():
+    if gpu.speech_on_nvidia():
         return OK, "from the main speech model, on the NVIDIA card"
     if modelfetch.find(cfg, modelfetch.CAPTIONS):
         return OK, "from the streaming caption model"

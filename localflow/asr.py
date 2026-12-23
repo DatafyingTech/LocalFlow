@@ -32,7 +32,7 @@ def cpu_threads(cpu_only: bool) -> int:
     """Threads for an engine that runs on the CPU, or 0 for the library's own choice."""
     if cpu_only:
         return min(CPU_ONLY_THREADS, os.cpu_count() or 1)
-    return 0 if gpu.nvidia_present() else min(CPU_APP_THREADS, os.cpu_count() or 1)
+    return 0 if gpu.speech_on_nvidia() else min(CPU_APP_THREADS, os.cpu_count() or 1)
 
 
 class CudaNotActiveError(RuntimeError):
@@ -153,7 +153,7 @@ def parakeet_quantization(cfg: dict[str, Any]) -> str | None:
     q = _quantization_setting(cfg)
     if q:
         return None if q in ("none", "fp32", "full") else q
-    return None if gpu.nvidia_present() or waiting_for_int8(cfg) else "int8"
+    return None if gpu.speech_on_nvidia() or waiting_for_int8(cfg) else "int8"
 
 
 def _quantization_setting(cfg: dict[str, Any]) -> str:
@@ -164,7 +164,7 @@ def _quantization_setting(cfg: dict[str, Any]) -> str:
 def waiting_for_int8(cfg: dict[str, Any]) -> bool:
     """int8 is the right choice here but only fp32 is on disk. fp32 is used until int8 is there,
     so that an update never leaves somebody without internet without a speech model."""
-    if engine_name(cfg) != "parakeet" or _quantization_setting(cfg) or gpu.nvidia_present():
+    if engine_name(cfg) != "parakeet" or _quantization_setting(cfg) or gpu.speech_on_nvidia():
         return False
     return _files_cached(cfg, PARAKEET_FILES[None]) and not _files_cached(cfg, PARAKEET_FILES["int8"])
 

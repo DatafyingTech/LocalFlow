@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip("numpy")  # localflow.asr imports numpy at module level
 
+from localflow import gpu  # noqa: E402
 from localflow.asr import (  # noqa: E402
     PARAKEET_FILES,
     PARAKEET_VRAM_MB,
@@ -20,6 +21,8 @@ from localflow.asr import (  # noqa: E402
     parakeet_quantization,
     required_model_files,
 )
+
+speech_on_nvidia = gpu.speech_on_nvidia  # the real one: every test replaces it (conftest)
 
 
 def cfg(models_dir, quant=None, engine="parakeet"):
@@ -64,6 +67,24 @@ def test_without_an_nvidia_card_int8_is_the_default(tmp_path, nvidia, value, on_
         put(tmp_path, *PARAKEET_FILES[q])
     assert parakeet_quantization(cfg(tmp_path, value)) == expected
     assert model_is_cached(cfg(tmp_path, value)) == (expected in on_disk)
+
+
+def test_an_install_made_with_cpu_ignores_the_nvidia_card(tmp_path, nvidia):
+    nvidia(True, used=False)
+    assert cpu_threads(False) in (1, 2, 3) and parakeet_quantization(cfg(tmp_path)) == "int8"
+
+
+def test_the_installed_onnxruntime_decides_whether_the_card_is_used(monkeypatch):
+    installed = {"onnxruntime-gpu"}
+
+    def version(name):
+        if name not in installed:
+            raise gpu.importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(gpu.importlib.metadata, "version", version)
+    assert speech_on_nvidia.__wrapped__()
+    installed.clear()
+    assert not speech_on_nvidia.__wrapped__()
 
 
 @pytest.mark.parametrize("has_nvidia,cpu_only,most", [(True, False, 0), (True, True, 4), (False, True, 4), (False, False, 3)])

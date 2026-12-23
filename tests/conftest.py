@@ -6,9 +6,11 @@ from localflow import gpu
 @pytest.fixture(autouse=True)
 def nvidia(monkeypatch):
     """Every test sees a computer with an NVIDIA card, wherever it runs. The defaults differ without
-    one, so a test about that calls `nvidia(False)`."""
-    def present(yes):
+    one, so a test about that calls `nvidia(False)`, or `nvidia(True, used=False)` for an install
+    made with -CPU."""
+    def present(yes, used=True):
         monkeypatch.setattr(gpu, "nvidia_present", lambda: yes)
+        monkeypatch.setattr(gpu, "speech_on_nvidia", lambda: yes and used)
 
     present(True)
     return present

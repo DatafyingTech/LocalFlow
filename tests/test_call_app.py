@@ -84,6 +84,14 @@ def test_the_menu_offers_a_copy_only_of_an_unsaved_transcript(ready):
     assert ready.log[-1] == "copy"
 
 
+@pytest.mark.parametrize("has_nvidia, used", [(True, True), (True, False), (False, True)])
+def test_a_call_holds_back_the_cleanup_model_only_without_an_nvidia_card(ready, nvidia, has_nvidia, used):
+    nvidia(has_nvidia, used)
+    assert not ready.llm.hold()
+    ready.start_call()
+    assert ready.llm.hold() is (not has_nvidia)
+
+
 def test_the_engine_stays_loaded_during_a_call(ready):
     ready.start_call()
     ready.pause(auto=True)
