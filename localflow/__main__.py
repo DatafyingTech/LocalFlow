@@ -1008,7 +1008,7 @@ class App:
             lambda first: self.recorder.blocks(first, number), self._decode_ahead if pieces else None,
             stop=Stop, free=self._engine_idle, wake=self._wake_card if on_card else None,
             repair=lambda: self.replace_engine(failed=engine), sr=self.recorder.sr, max_s=self._window_s(),
-            cost_s=lambda seconds: self._cost_s * seconds, **pace).start()
+            stoppable=getattr(engine, "stops_soon", True), cost_s=lambda seconds: self._cost_s * seconds, **pace).start()
 
     def _engine_idle(self) -> bool:
         """Nobody else needs the speech engine now."""

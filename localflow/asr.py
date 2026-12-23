@@ -76,6 +76,7 @@ class Engine:
     name = "base"
     in_pieces = False  # may be given a recording piece by piece, cut at pauses
     can_stop = False  # transcribe() takes a Stop
+    stops_soon = True  # ... and ends within milliseconds of it
     window_s = 0.0  # longest piece, 0 = any
 
     def load(self) -> None:

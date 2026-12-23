@@ -320,6 +320,26 @@ def test_the_end_waits_for_one_that_is_nearly_done_if_nothing_is_done_twice():
         assert a.finish(s.audio).lower().rstrip(".") == s.text and len(s.runs) == tries
 
 
+def test_an_engine_that_cannot_stop_is_not_told_to():
+    s = Speech(" ".join(f"w{i}" for i in range(40)) + " | " + " ".join(f"w{i}" for i in range(40, 60)))
+    told = []
+
+    class Told(Flag):
+        def set(self): told.append(1)
+
+    started = threading.Event()
+
+    def decode(audio, stop=None):
+        started.set()
+        time.sleep(0.2)
+        return s.decode(audio)
+
+    blocks = [s.audio[i: i + 320] for i in range(0, int(11.05 * SR), 320)]
+    a = Ahead(lambda n: blocks[n:], decode, stop=Told, stoppable=False, cost_s=lambda sec: sec, **CPU).start()
+    assert started.wait(5)
+    assert a.finish(s.audio).lower().rstrip(".") == s.text and told == [] and len(s.runs) == 2
+
+
 def test_the_cpu_does_not_wait_for_a_long_pause():
     s = Speech(" ".join(f"w{i}" + (" |" if i % 9 == 8 else "") for i in range(80)), pause=0.25)
     a, audio = live(s, cost=0.6, **CPU)

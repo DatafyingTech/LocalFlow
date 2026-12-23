@@ -108,6 +108,11 @@ class CohereEngine(Engine):
     def on_gpu(self) -> bool:
         return self._on_card
 
+    @property
+    def stops_soon(self) -> bool:
+        """Its encoder runs to the end: up to 2 s on two cores, a tenth of a second on a card."""
+        return self._on_card
+
     def unload(self) -> None:
         session, model, self._session, self.model = self._session, self.model, None, None
         self._on_card = False
