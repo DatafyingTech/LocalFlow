@@ -46,6 +46,7 @@ def test_a_dangerous_edit_is_not_taken_over(said, wrote):
     ("Meet me on Friday, actually make that Thursday.", "Meet me on Thursday.", "Meet me on Thursday."),
     ("so um send the invoice to Mark no no oops I meant to say send it to Sarah instead and cc me",
      "Send the invoice to Sarah and cc me.", "Send the invoice to Sarah and cc me."),
+    ("i dont think its too late", "I don't think it's too late.", "I don't think it's too late."),
     ("a two bedroom flat near here", "A two-bedroom flat near here.", "A two-bedroom flat near here."),
 ])
 def test_a_safe_edit_is_taken_over(said, wrote, typed):
@@ -76,6 +77,11 @@ def test_polish_may_reword_but_not_change_facts():
     assert merged(said, "We need to look into why the server went down on Monday.", free=True) == \
         "We need to look into why the server went down on Monday."
     assert "Monday" in merged(said, "We need to look into why the server went down.", free=True)
+    said = "Yesterday me and Lisa was at the office with 3 boxes."
+    assert merged(said, "Yesterday, Lisa and I were at the office with 3 boxes.", free=True) == \
+        "Yesterday, Lisa and I were at the office with 3 boxes."
+    assert merged(said, "Yesterday, Lisa and Tom were at the office with 3 boxes.", free=True).count("Tom") == 0
+    assert "3 boxes" in merged(said, "Yesterday, Lisa and I were at the office with boxes.", free=True)
     assert "not" in merged("It is not ready yet.", "It is ready.", free=True)
 
 

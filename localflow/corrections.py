@@ -36,6 +36,9 @@ _REACTIONS = {"really", "seriously", "wow", "honestly", "thanks", "sorry", "sure
               "worries", "idea", "doubt", "need", "longer", "matter", "later", "never", "always", "everything", "nothing"}
 
 
+_HEDGES = {"more", "like", "about", "maybe", "probably", "around", "almost", "closer", "to"}
+
+
 @dataclass
 class _Cue:
     start: int
@@ -240,7 +243,8 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
             return None  # "I live in Ohio, actually in Dayton"
         if len(old) > (8 if cue.strength == ERASE else 6) or len(chunk) > 6:
             return None
-        if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in chunk) and cue.strength < ERASE:
+        to_whom = len(old) == len(chunk) == 2 and chunk[1].low in PRONOUNS and old[1].low in PRONOUNS  # "for me, I mean for us"
+        if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in chunk) and cue.strength < ERASE and not to_whom:
             return None
         # what follows the replaced phrase stays: "to Mark on Friday, no wait, to Sarah"
         cut = len(old)
@@ -291,6 +295,12 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
         new, skip = b[1], 1  # "in Dayton, I mean to Toledo" keeps the old "in"
         if new.low in FUNCTION_WORDS:
             return None
+    hedge = b[0].start if skip == 0 else None
+    while new.low in _HEDGES and skip + 1 < len(b):  # "40, no, more like 45"
+        skip += 1
+        new = b[skip]
+    if skip == 0 or hedge is None or b[skip - 1].low not in _HEDGES or not _kind(new):
+        hedge = None
     touching = not set_off and not re.search(r"\w", text[a[-1].end: cue.start])
     kind = _kind(new)
     end_of_new = new.end
@@ -341,7 +351,7 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
     kept = text[left[0].start: left[-1].end] if left else ""
     if new.raw[0].isdigit() and text[a[i].start] in "$€£":
         return join(a[i].start + 1, end_of_new, kept, new=new.start)
-    return join(a[i].start, end_of_new, kept, new=new.start)
+    return join(a[i].start, end_of_new, kept, new=new.start if hedge is None else hedge)
 
 
 def _one_word(text: str, cue: _Cue) -> str | None:

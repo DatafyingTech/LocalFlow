@@ -30,8 +30,8 @@ _REPEAT_ALLOW = {"had", "that", "very", "no", "ha", "bye", "so", "is", "do", "yo
 # only these are collapsed: a stutter falls on a small word or on the verb that opens a clause. Any other
 # repeated word may be meant ("a long, long day", "555 555 1234", "Duran Duran").
 _SMALL_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | CONJUNCTIONS | {"please"}) - _REPEAT_ALLOW - {
-    "over", "never", "not", "there", "through", "about", "around", "up", "down", "than", "as"}
-_COMMA_MEANT = PREPOSITIONS - {"to", "of", "for", "with", "from"}  # "log in, in case it is needed"
+    "over", "never", "not", "there", "through", "around", "up", "down", "than", "as"}
+_COMMA_MEANT = PREPOSITIONS - {"to", "of", "for", "with", "from", "about", "into", "until"}  # "log in, in case it is needed"
 _STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "have", "make", "take", "tell", "call", "put", "see", "give",
                     "let", "like", "said", "went", "got", "want"}
 _PHRASE_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
@@ -116,6 +116,8 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
             if trail in (".", "!", "?"):
                 return (trail if before[-1] not in ".!?" else "") + " "  # "great, um." -> "great."
             if lead and trail == ",":
+                if re.match(r"(?:like|you know),", text[m.end():]):
+                    return ", "  # another filler follows
                 if _OPENING.search(before) or _between_items(text, m.start(), m.end()):
                     return ", "  # "Hi Karen, um, thanks"
                 return " "  # "I think, uh, we" -> "I think we"

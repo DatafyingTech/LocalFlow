@@ -14,8 +14,8 @@ import re
 from typing import Iterable
 
 from . import corrections
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, NEGATIONS, PREPOSITIONS, PRONOUNS, WORD, plain,
-                    sentence_ends)
+from .words import (AUXILIARIES, DETERMINERS, FUNCTION_WORDS, MODALS, NEGATIONS, PRONOUNS, WORD,
+                    is_number, plain, sentence_ends)
 
 # ---------------------------------------------------------------- which sentences need a model
 _CHATTY = re.compile(
@@ -82,7 +82,8 @@ def needs_model(text: str, cues: Iterable[str] = ()) -> bool:
 
 
 # ---------------------------------------------------------------- taking over the safe edits
-_OPENERS = {"so", "well", "okay", "ok", "yeah", "right", "now", "alright", "anyway", "and"}
+_OPENERS = {"so", "well", "okay", "ok", "yeah", "alright", "anyway"}
+_OTHER_WORD = {"its", "were", "well", "ill", "shell", "hell", "wed", "id", "lets", "whore", "cant", "wont"}  # not always short for "it's" ...
 _FILLERS = {"um", "uh", "uhm", "umm", "erm", "er", "hmm", "ah", "basically"}
 _LIKE_IS_MEANT = {"i", "we", "you", "they", "would", "i'd", "we'd", "you'd", "they'd", "to", "look", "looks", "looked", "feel", "feels",
                   "felt", "sound", "sounds", "sounded", "something", "anything", "nothing", "more", "not", "don't", "doesn't",
@@ -91,6 +92,7 @@ _AGREE = [{"a", "an"}, {"is", "are"}, {"was", "were"}, {"has", "have"}, {"don't"
           {"wasn't", "weren't"}]
 _MARKS = set(" \t\n,.;:!?")
 _LIST_MARK = re.compile(r"(?m)^[ \t]*(?:[-*\u2022]|\d{1,2}[.)])[ \t]+")
+_HEDGES = {"guess", "suppose", "think", "sort", "kind", "like", "basically", "actually", "really", "maybe", "well", "um", "uh"}
 _ASIDE = {"instead", "rather", "please", "just", "so", "then", "and", "well"}
 
 
@@ -218,17 +220,19 @@ def _punctuation(said: str, wrote: str, dropped: bool) -> bool:
 def merge(said: str, wrote: str, *, free: bool = False) -> tuple[str, float]:
     """The speaker's text with the model's safe edits. Returns (text, share of the words the model got wrong).
 
-    `free` is for the polish hotkey, where the user asks for better wording: small rewordings are allowed
-    as long as no name, number or "not" comes or goes.
+    `free` is for the polish hotkey, where the user asks for better wording: rewordings are allowed as long
+    as no name, number or "not" comes or goes.
     """
     wrote = _LIST_MARK.sub("", wrote) if not _LIST_MARK.search(said) else wrote
     a, b = _Words(said), _Words(wrote)
     if not len(a) or not len(b):
         return said, 1.0
     ops = difflib.SequenceMatcher(None, a.key, b.key, autojunk=False).get_opcodes()
+    if free:
+        ops = _reworded(a, b, ops)
     gone = {k for tag, i1, i2, _, _ in ops if tag in ("delete", "replace") for k in range(i1, i2)}
     regions = _regions(a)
-    cased = any(r[0].isupper() for r in a.raw[1:] if r != "I") or bool(re.search(r"[.!?]\s*$", said))
+    cased = any(r[0].isupper() for r in a.raw[1:] if r != "I") or bool(re.search(r"[.!?,]", said))
     verdicts: list[str] = []  # "both", "said", "wrote", or "drop"
     explained: list[int | None] = []
     wrong = 0.0
@@ -242,11 +246,13 @@ def merge(said: str, wrote: str, *, free: bool = False) -> tuple[str, float]:
             if region is not None or _may_drop(a, i1, i2):
                 verdict = "drop"
         elif tag == "replace":
-            if _letters(old) == _letters(new):
+            if len(old) == len(new) == 1 and old[0] == new[0].replace("'", "") and not (cased and old[0] in _OTHER_WORD):
+                verdict = "wrote"  # "dont" -> "don't"
+            elif _letters(old) == _letters(new):
                 verdict = "wrote" if "-" in "".join(new) and "-" not in "".join(old) and not re.search(r"\d", "".join(old)) else "said"
             elif len(old) == len(new) == 1 and any({old[0], new[0]} == pair for pair in _AGREE):
                 verdict = "wrote"
-        if verdict == "said" and free and _small_rewording(a, b, i1, i2, j1, j2):
+        elif tag == "reword":
             verdict = "wrote" if j2 > j1 else "drop"
         if verdict == "said" and tag != "equal" and _letters(old) != _letters(new):
             wrong += max(i2 - i1, j2 - j1) if j2 > j1 else (i2 - i1) / 2  # words forgotten are put back; made-up ones are worse
@@ -267,7 +273,7 @@ def merge(said: str, wrote: str, *, free: bool = False) -> tuple[str, float]:
         elif v == "said":
             seq += [(k, None) for k in range(i1, i2)]
         elif v == "wrote":
-            pair = i2 - i1 == j2 - j1
+            pair = tag != "reword" and i2 - i1 == j2 - j1
             seq += [(i1 + k if pair else None, j1 + k) for k in range(j2 - j1)]
     if not seq:
         return said, 1.0
@@ -335,15 +341,38 @@ def _case(a: _Words, i: int, wrote: str, cased: bool, new_gap: bool, before: str
     return said
 
 
-def _small_rewording(a: _Words, b: _Words, i1: int, i2: int, j1: int, j2: int) -> bool:
-    old, new = a.key[i1:i2], b.key[j1:j2]
-    if len(old) > 6 or len(new) > 6 or any(_negative(x) for x in old + new) or re.search(r"\d", "".join(old + new)):
-        return False
-    if any(a.raw[k][0].isupper() and not (k == 0 or re.search(r"[.!?\n]", a.gap[k])) and a.raw[k] != "I" for k in range(i1, i2)):
-        return False
-    glue = PREPOSITIONS | DETERMINERS | AUXILIARIES | CONJUNCTIONS | PRONOUNS | MODALS
-    if not new:
-        return all(x in FUNCTION_WORDS or x in _ASIDE | {"guess", "suppose", "think"} for x in old)
-    if not old:
-        return len(new) <= 2 and all(x in glue for x in new)
-    return len(new) <= len(old) + 2
+def _facts(w: _Words, i: int, j: int) -> tuple[list[str], list[str], int]:
+    """Names, numbers and the count of negations in words i..j."""
+    names = [w.key[k] for k in range(i, j) if w.raw[k][0].isupper() and w.key[k] not in FUNCTION_WORDS
+             and not (k == 0 or re.search(r"[.!?\n]", w.gap[k]))]
+    return sorted(names), sorted(w.key[k] for k in range(i, j) if is_number(w.raw[k])), sum(_negative(x) for x in w.key[i:j])
+
+
+def _reworded(a: _Words, b: _Words, ops: list[tuple[str, int, int, int, int]]) -> list[tuple[str, int, int, int, int]]:
+    """The polish hotkey: changes that lie close together become one "reword" step if every fact is still there.
+
+    They are taken over together or not at all, because half of "me and Lisa was" -> "Lisa and I were" is nonsense.
+    """
+    out: list[tuple[str, int, int, int, int]] = []
+    k = 0
+    while k < len(ops):
+        if ops[k][0] == "equal":
+            out.append(ops[k])
+            k += 1
+            continue
+        end = k
+        while end + 2 < len(ops) and ops[end + 1][2] - ops[end + 1][1] <= 2:
+            end += 2
+        i1, i2, j1, j2 = ops[k][1], ops[end][2], ops[k][3], ops[end][4]
+        crosses = any("\n" in g for g in a.gap[i1 + 1: i2])
+        content = [x for x in a.key[i1:i2] if x not in FUNCTION_WORDS | _HEDGES]
+        if j2 > j1:
+            fine = i2 - i1 <= 14 and j2 - j1 <= i2 - i1 + 3 and i2 > i1
+        else:
+            fine = not content
+        if fine and not crosses and _facts(a, i1, i2) == _facts(b, j1, j2):
+            out.append(("reword", i1, i2, j1, j2))
+        else:
+            out += ops[k: end + 1]
+        k = end + 1
+    return out
