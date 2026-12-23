@@ -13,6 +13,7 @@ tk = pytest.importorskip("tkinter")
 pytest.importorskip("PIL")
 
 from localflow import captions, config, dotart, ui  # noqa: E402
+from localflow.winfocus import window_class  # noqa: E402
 
 AWAY = -9000
 MADE = []
@@ -297,6 +298,8 @@ def test_the_dot_is_really_on_the_screen(dot):
         picture = grab((40, 40, 81, 81), include_layered_windows=True).convert("RGB")
     except OSError as e:
         pytest.skip(f"no screen to look at: {e}")
+    if window_class(foreground()).startswith("Shell_System"):
+        pytest.skip("a security dialog of Windows covers the whole screen")
     orange = [colour for n, colour in picture.getcolors(2000) for _ in range(n)
               if colour[0] > 220 and 120 < colour[1] < 190 and colour[2] < 110]
     assert len(orange) > 80

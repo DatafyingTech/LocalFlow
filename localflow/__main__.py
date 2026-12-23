@@ -1211,15 +1211,17 @@ class App:
         # "none" (nothing was delivered) and unknown values neither extend nor break the run
 
     def dictate_remote(self, audio, mode: str, level: str | None, app: str,
-                       last_insert: str | None = None) -> PipelineResult:
+                       last_insert: str | None = None, one_line: bool = False) -> PipelineResult:
         """Server entry point (called under self._pipe_lock by the server): pipeline + history + log.
 
         `last_insert` is the phone's report of how it delivered the PREVIOUS result; it is logged
-        next to this dictation and stored in its history record as `prev_insert`.
+        next to this dictation and stored in its history record as `prev_insert`. `one_line`: the
+        phone's field takes a single line, so nothing is laid out.
         """
         self.note_last_insert(app, last_insert)
         prev = f" | prev insert: {last_insert}" if last_insert else ""
-        res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app, phone=True)
+        res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app, phone=True,
+                                line_breaks=not one_line)
         if res.empty:
             log.info("phone %s (%s): %s%s", app, mode, res.reason, prev)
             res.raw = ""  # contract: raw is empty alongside text when nothing was said

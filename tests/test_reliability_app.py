@@ -483,6 +483,7 @@ def test_the_phone_path_lays_text_out_for_a_phone(tmp_path):
     assert "\n" not in app.dictate_remote(audio, "ptt", None, "phone").text
     assert "\n" not in app.dictate_remote(audio, "handsfree", "high", "com.google.android.apps.messaging").text
     assert "\n- Milk" in app.dictate_remote(audio, "ptt", "none", "com.google.android.keep").text
+    assert "\n" not in app.dictate_remote(audio, "ptt", "none", "com.google.android.keep", one_line=True).text
     assert "\n- Milk" in app.run_pipeline(audio, app_title="notes.txt - Notepad").text
 
 

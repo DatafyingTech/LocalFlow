@@ -420,6 +420,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             try:
                 kw = {"last_insert": last_insert} if last_insert else {}
+                if q.get("multiline") == "0":
+                    kw["one_line"] = True
                 res = self.api.pipeline(audio, mode, level, app, **kw)
             except Exception as e:
                 log.exception("phone dictation failed")
