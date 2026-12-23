@@ -23,19 +23,30 @@ DEFAULT_LIST_LEADINS = [
 _MAIL = re.compile(r"\b(?:gmail|outlook|thunderbird|proton ?mail|yahoo mail|e-?mail|mail|compose|new message|untitled - message|android\.gm)\b",
                    re.IGNORECASE)
 _CHAT = re.compile(r"\b(?:slack|discord|whats ?app|telegram|signal|messenger|teams|messages|messaging|skype|imessage|sms|instagram|"
-                   r"snapchat|wechat|viber|google chat)\b", re.IGNORECASE)
+                   r"snapchat|wechat|viber|google chat|facebook|orca|katana)\b", re.IGNORECASE)
 _TERMINAL = re.compile(r"\b(?:powershell|pwsh|command prompt|cmd\.exe|windowsterminal|windows terminal|terminal|mingw(?:32|64)|msys|"
                        r"git bash|mintty|putty|conhost|wezterm|alacritty|kitty|termux|ssh)\b", re.IGNORECASE)
 
 
-def destination(app: str) -> str:
-    """"terminal", "chat", "mail" or "" from a window title or an app name."""
+# phone apps with room for a page of text
+_PAGES = re.compile(r"\b(?:docs|notes?|keep|memo|word|onenote|evernote|notion|obsidian|joplin|editors?|writer|journal)\b", re.IGNORECASE)
+_CELLS = re.compile(r"\b(?:sheets|excel|slides|powerpoint)\b", re.IGNORECASE)
+
+
+def destination(app: str, phone: bool = False) -> str:
+    """"terminal", "chat", "mail" or "" from a window title or an app name.
+
+    On a phone most text fields are a chat box, a comment or a search in one line, so an app that is not
+    known to hold longer text counts as a chat.
+    """
     app = app or ""
     if _TERMINAL.search(app):
         return "terminal"
     if _CHAT.search(app):
         return "chat"
-    return "mail" if _MAIL.search(app) else ""
+    if _MAIL.search(app):
+        return "mail"
+    return "chat" if phone and (not _PAGES.search(app) or _CELLS.search(app)) else ""
 
 
 # ---------------------------------------------------------------- letters and e-mails
@@ -489,14 +500,14 @@ def paragraphs(text: str, least_words: int = 35) -> str:
 
 
 # ---------------------------------------------------------------- everything together
-def arrange(text: str, *, app: str = "", line_breaks: bool = True, lists: bool = True,
+def arrange(text: str, *, app: str = "", phone: bool = False, line_breaks: bool = True, lists: bool = True,
             leadins: Iterable[str] | None = None) -> tuple[str, bool]:
     """Lay out one dictation. Returns (text, whether a list was made).
 
     Nothing is laid out where a line break does harm: a terminal runs every pasted line, and a game's
     chat box takes only one.
     """
-    where = destination(app)
+    where = destination(app, phone)
     if not line_breaks or where == "terminal" or not text.strip():
         return text, False
     letter = _letter(text, where)

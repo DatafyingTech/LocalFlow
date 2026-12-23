@@ -60,11 +60,14 @@ asr:
 # ---------------------------------------------------------------- text cleanup
 cleanup:
   # LLM level: none | light | medium | high. The rules below always run (~1 ms) and work
-  # with no LLM installed at all.
+  # with no LLM installed at all. light, medium and high do the same thing now; all three are
+  # still accepted, here, in handsfree_level, in per_app and in the phone API.
   #   none   - rules only, lowest latency. The rules already lay out lists, letters, e-mails and
   #            paragraphs, and resolve clear corrections such as "Tuesday, no, Wednesday".
   #   light, medium, high - the model also cleans the sentences that the rules cannot. Only safe
   #            edits are used: punctuation, fillers, stutters, corrections. It never adds a word.
+  # The menu shows this as "Built-in rules only" and "Rules, plus AI for messy sentences". To have
+  # your wording improved, hold the polish hotkey instead.
   level: medium
   # Level used for a whole hands-free speech; "none" = rules only.
   handsfree_level: high
@@ -120,7 +123,7 @@ cleanup:
   # Say the trigger phrase, get the expansion typed. Handy for addresses, signatures, boilerplate.
   snippets:
     my signature: "Best regards,\n<your name>"
-  # Different cleanup level per app, matched on a foreground window-title substring.
+  # none, or the model (medium), per app, matched on a foreground window-title substring.
   per_app: {}
   # per_app:
   #   Slack: medium

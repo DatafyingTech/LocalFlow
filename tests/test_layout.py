@@ -159,3 +159,24 @@ def test_lists_can_be_switched_off_and_get_their_own_lead_in():
 def test_text_that_has_a_list_is_left_alone():
     done = "I need to get:\n- milk\n- eggs\n- bread"
     assert cleanup.finish(done, DEFAULTS["cleanup"]) == (done, False)
+
+
+@pytest.mark.parametrize("app, where", [
+    ("phone", "chat"), ("com.google.android.apps.messaging", "chat"), ("com.facebook.orca", "chat"), ("com.android.chrome", "chat"),
+    ("com.openai.chatgpt", "chat"), ("com.google.android.gm", "mail"), ("com.microsoft.office.outlook", "mail"),
+    ("com.samsung.android.app.notes", ""), ("com.google.android.keep", ""), ("com.google.android.apps.docs.editors.docs", ""),
+    ("com.google.android.apps.docs.editors.sheets", "chat"), ("com.termux", "terminal"),
+])
+def test_a_phone_app_is_a_chat_unless_it_is_known_to_hold_pages(app, where):
+    assert layout.destination(app, phone=True) == where
+
+
+def test_the_phone_gets_line_breaks_only_when_they_are_clearly_wanted():
+    groceries = "I need to get milk, eggs, and bread."
+    assert clean(groceries, app="com.android.chrome", phone=True).text == groceries
+    assert clean(groceries, app="com.samsung.android.app.notes", phone=True).text.count("\n- ") == 3
+    note = "Hi Anna, thanks for the quick reply. Tuesday works for me. Thanks, Joe."
+    assert clean(note, app="com.whatsapp", phone=True).text == note
+    assert "\n\n" in clean(note, app="com.google.android.gm", phone=True).text
+    assert clean("Step one, open it. Step two, close it.", app="com.termux", phone=True).text == "Step one, open it. Step two, close it."
+    assert clean("One new line two.", app="com.android.chrome", phone=True).text == "One\nTwo."

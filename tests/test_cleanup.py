@@ -405,3 +405,26 @@ def test_commands_stutters_and_symbols(cfg, said, typed):
 def test_press_enter_is_an_order_only_at_the_end_of_a_thought(cfg, said, typed, enter):
     r = clean(said, cfg)
     assert (r.text, r.press_enter) == (typed, enter)
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("I'd like to schedule, uh, schedule a call.", "I'd like to schedule a call."),
+    ("Put it on the, um, on the table.", "Put it on the table."),
+    ("We could go to, uh, um, to the lake.", "We could go to the lake."),
+    ("Then the new boss, uh, the new boss came in.", "Then the new boss came in."),
+    ("Can we move, like, move the meeting?", "Can we move the meeting?"),
+    ("Um, we need, um we need more time.", "We need more time."),
+])
+def test_a_word_said_again_after_a_filler_is_a_stutter(cfg, said, typed):
+    assert clean(said, cfg).text == typed
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("Call 555, uh, 555 1234.", "Call 555 555 1234."),
+    ("It was a long, long day.", "It was a long, long day."),
+    ("We ran and ran, um, until noon.", "We ran and ran until noon."),
+    ("He knows the ER the nurse works in.", "He knows the ER the nurse works in."),
+    ("Again and again, uh, she called.", "Again and again she called."),
+])
+def test_a_repeat_without_a_filler_or_of_a_number_stays(cfg, said, typed):
+    assert clean(said, cfg).text == typed

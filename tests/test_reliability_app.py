@@ -475,3 +475,61 @@ def test_no_line_breaks_for_terminals_and_typed_text(monkeypatch, tmp_path, meth
     app.recorder.recording = False
     app._process(np.ones(16000, np.float32) * 0.1)
     assert ("\n" in sent[0]) is breaks
+
+
+def test_the_phone_path_lays_text_out_for_a_phone(tmp_path):
+    audio = np.ones(16000, np.float32) * 0.1
+    app = _bare_app(_LLMSpy(open_=True), "I need to get milk, eggs, and bread.", tmp_path)
+    assert "\n" not in app.dictate_remote(audio, "ptt", None, "phone").text
+    assert "\n" not in app.dictate_remote(audio, "handsfree", "high", "com.google.android.apps.messaging").text
+    assert "\n- Milk" in app.dictate_remote(audio, "ptt", "none", "com.google.android.keep").text
+    assert "\n- Milk" in app.run_pipeline(audio, app_title="notes.txt - Notepad").text
+
+
+def test_repasting_into_a_terminal_brings_no_laid_out_lines(monkeypatch, tmp_path):
+    app = _bare_app(_LLMSpy(open_=True), "I need to get milk, eggs, and bread.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent, process = [], ["notepad.exe"]
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(process=process[0]))
+    monkeypatch.setattr(lf.inject, "inject", lambda text, **k: sent.append(text) or True)
+    app.handsfree = app.recorder.recording = False
+    app.repaste()
+    assert sent == []  # nothing dictated yet
+    app._process(np.ones(16000, np.float32) * 0.1)
+    process[0] = "WindowsTerminal.exe"
+    app.repaste()
+    process[0] = "notepad.exe"
+    app.repaste()
+    assert sent[1] == "I need to get milk, eggs, and bread." and sent[0] == sent[2] and "\n- Milk" in sent[0]
+
+
+# ---------------------------------------------------------------- the clean-up menu
+def _cleanup_menu(app):
+    app.handsfree = app.paused = False
+    app.state, app._autostart_on = "idle", False
+    app.pill = types.SimpleNamespace(enabled=True)
+    app.calls = types.SimpleNamespace(active=False, unsaved=False, open_folder=None)
+    app._llm_off = lambda: ""
+    return next(i[2] for i in app.menu_spec() if i[0] == "menu" and i[1] == "Clean up what I say")
+
+
+@pytest.mark.parametrize("stored", ["none", "light", "medium", "high"])
+def test_the_menu_offers_two_ways_and_keeps_the_stored_level(stored):
+    app = _bare_app(_LLMSpy(open_=True))
+    app.cfg["cleanup"]["level"] = stored
+    calls = []
+    app.set_level = lambda level: (calls.append(level), app.cfg["cleanup"].update(level=level))
+    rules, ai = [i for i in _cleanup_menu(app) if i[0] == "radio"]
+    assert (rules[2](), ai[2]()) == (stored == "none", stored != "none")
+    ai[3]()
+    assert calls == (["medium"] if stored == "none" else [])
+    rules[3]()
+    assert app.cfg["cleanup"]["level"] == "none" and rules[2]() and not ai[2]()
+    labels = lambda: " ".join(i[1] for i in _cleanup_menu(app) if i[0] == "label")
+    assert "Hands-free speech still uses AI" in labels()  # it has its own level, which the menu does not change
+    app.cfg["cleanup"]["handsfree_level"] = "none"
+    assert "Hands-free" not in labels()
+    assert any("Ctrl+Win+Alt" in i[1] for i in _cleanup_menu(app) if i[0] == "label")

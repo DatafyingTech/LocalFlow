@@ -82,6 +82,7 @@ class PipelineResult:
     timings: dict = field(default_factory=lambda: {"asr_ms": 0.0, "rules_ms": 0.0, "llm_ms": 0.0, "total_ms": 0.0})
     reason: str = ""
     snippet_fired: bool = False
+    plain: str = ""  # `text` before lists, letters and paragraphs were laid out
 
 
 def setup_logging(debug: bool) -> None:
@@ -247,9 +248,19 @@ class App:
     # ------------------------------------------------------------------ menu (tray + pill)
     def menu_spec(self) -> list:
         ccfg = self.cfg["cleanup"]
-        levels = [
-            ("radio", lv.capitalize(), (lambda l=lv: ccfg["level"] == l), (lambda l=lv: self.set_level(l)))
-            for lv in ("none", "light", "medium", "high")
+        # light, medium and high do the same thing, so the menu offers one of them and keeps the stored value
+        def with_ai() -> bool:
+            return str(ccfg.get("level", "none")).lower() != "none"
+
+        polish = "+".join(str(k).capitalize() for k in self.cfg["hotkeys"].get("polish") or [])
+        cleanup_items = [
+            ("radio", "Built-in rules only (fastest)", lambda: not with_ai(), lambda: self.set_level("none")),
+            ("radio", "Rules, plus AI for messy sentences", with_ai,
+             lambda: None if with_ai() else self.set_level("medium")),
+            *([("label", "Hands-free speech still uses AI (config.yaml)")]
+              if not with_ai() and str(ccfg.get("handsfree_level", "high")).lower() != "none" else []),
+            *([("label", "The rules are off in config.yaml")] if ccfg.get("rules") is False else []),
+            *([("sep",), ("label", f"To have AI improve your wording, hold {polish}")] if polish else []),
         ]
         engines = [
             ("radio", "Parakeet TDT 0.6B v2 (CUDA)", lambda: self.cfg["asr"]["engine"] == "parakeet", lambda: self.set_engine("parakeet")),
@@ -284,7 +295,7 @@ class App:
             ("cmd", "Re-paste last (Shift+Alt+Z)", self.repaste),
             pause_item,
             ("sep",),
-            ("menu", "Cleanup level", levels),
+            ("menu", "Clean up what I say", cleanup_items),
             *([("label", f"AI cleanup is off: {self._llm_off()}")] if self._llm_off() else []),
             ("menu", "ASR engine (restart to apply)", engines),
             ("menu", "Microphone", mics),
@@ -641,8 +652,8 @@ class App:
         gpu_txt = "GPU" if (self.engine is not None and self.engine.on_gpu()) else "CPU"
         self.tray.notify(
             f"LocalFlow {__version__}\n"
-            f"ASR: {engine} ({gpu_txt}) | cleanup: {self.cfg['cleanup'].get('level')}"
-            f"{'' if self.llm_ok else ' (rules only)'}\n"
+            f"ASR: {engine} ({gpu_txt}) | clean-up: "
+            f"{'rules, plus AI for messy sentences' if self.llm_ok and self._llm_level_on() else 'rules only'}\n"
             f"Python {platform.python_version()} | fully local, nothing is uploaded\n"
             "Diagnostics: double-click doctor.bat (or Run doctor in this menu)",
             f"About LocalFlow {__version__}",
@@ -904,12 +915,23 @@ class App:
             beep("cancel", self._sounds())
             log.info("cancelled")
 
+    def _insert_method(self) -> str:
+        icfg = self.cfg["inject"]
+        return inject.resolve_method(icfg.get("method", "auto"), icfg.get("type_apps"),
+                                     force_scancode=bool(icfg.get("force_scancode", False)))
+
+    @staticmethod
+    def _takes_line_breaks(method: str) -> bool:
+        """Typed text presses Enter at a line break, and a terminal runs every pasted line."""
+        return method == "paste" and layout.destination(winfocus.foreground().process) != "terminal"
+
     def repaste(self) -> None:
         icfg = self.cfg["inject"]
-        method = inject.resolve_method(
-            icfg.get("method", "auto"), icfg.get("type_apps"), force_scancode=bool(icfg.get("force_scancode", False))
-        )
-        if inject.repaste_last(
+        method = self._insert_method()
+        laid_out, plain = self.__dict__.get("_last_result") or ("", "")
+        text = laid_out if self._takes_line_breaks(method) else plain  # it may go to another window now
+        if text and inject.inject(
+            text,
             method=method,
             restore_ms=int(icfg.get("restore_clipboard_ms", 150)),
             scancode_delay_ms=int(icfg.get("scancode_delay_ms", 12)),
@@ -990,7 +1012,7 @@ class App:
             return " ".join(t for t in texts if t)
 
     def run_pipeline(self, audio, *, mode: str = "ptt", level_override: str | None = None, app_title: str = "",
-                     line_breaks: bool = True) -> PipelineResult:
+                     line_breaks: bool = True, phone: bool = False) -> PipelineResult:
         """Audio -> text, with no side effects (no state change, injection, history or log line).
 
         mode: "ptt" (one phrase, cleaned at cleanup.level / per_app for `app_title`),
@@ -998,7 +1020,8 @@ class App:
               "handsfree" (a whole speech: llm.cleanup_long at cleanup.handsfree_level, in
               sentence-aligned segments).
         `level_override` replaces the mode's level. `line_breaks=False`: the text goes to a place where
-        a line break does harm, so lists and letters stay in one line. Raises ASRError if the engine fails.
+        a line break does harm, so lists and letters stay in one line. `phone`: `app_title` is an app on
+        the phone. Raises ASRError if the engine fails.
         """
         t0 = time.perf_counter()
         ccfg = self.cfg["cleanup"]
@@ -1081,7 +1104,8 @@ class App:
                     self.llm_mon.mark_down(out.reason)
         if text and not cr.snippet_fired:
             t = time.perf_counter()
-            text, _ = cleanup.finish(text, ccfg, app=app_title, line_breaks=line_breaks)
+            res.plain = text
+            text, _ = cleanup.finish(text, ccfg, app=app_title, line_breaks=line_breaks, phone=phone)
             ms_rules += (time.perf_counter() - t) * 1000
 
         res.text, res.llm_used = text, used
@@ -1110,16 +1134,9 @@ class App:
             mode, level_override = "polish", None
         else:
             mode, level_override = "ptt", None
-
-        def insert_method() -> str:
-            return inject.resolve_method(icfg.get("method", "auto"), icfg.get("type_apps"),
-                                         force_scancode=bool(icfg.get("force_scancode", False)))
-
-        # typed text presses Enter at a line break, and a terminal runs every pasted line
-        one_line = insert_method() != "paste" or layout.destination(winfocus.foreground().process) == "terminal"
         try:
             res = self.run_pipeline(audio, mode=mode, level_override=level_override, app_title=title,
-                                    line_breaks=not one_line)
+                                    line_breaks=self._takes_line_breaks(self._insert_method()))
         except ASRError:
             log.exception("ASR failed")
             self._after_state(ok=False)
@@ -1139,7 +1156,8 @@ class App:
         text, raw, level, used = res.text, res.raw, res.level, res.llm_used
         ms_asr, ms_rules, ms_llm = res.timings["asr_ms"], res.timings["rules_ms"], res.timings["llm_ms"]
 
-        method = insert_method()
+        method = self._insert_method()
+        self._last_result = (text, res.plain or text)
         trailing = bool(icfg.get("handsfree_trailing_space", True)) if from_handsfree else bool(icfg.get("trailing_space", False))
         t = time.perf_counter()
         pasted = inject.inject(
@@ -1201,7 +1219,7 @@ class App:
         """
         self.note_last_insert(app, last_insert)
         prev = f" | prev insert: {last_insert}" if last_insert else ""
-        res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app)
+        res = self.run_pipeline(audio, mode=mode, level_override=level, app_title=app, phone=True)
         if res.empty:
             log.info("phone %s (%s): %s%s", app, mode, res.reason, prev)
             res.raw = ""  # contract: raw is empty alongside text when nothing was said

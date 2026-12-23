@@ -84,8 +84,8 @@ little-endian). Other rates are resampled by the server. Maximum length is `audi
 | Name | Values | Default | Meaning |
 |---|---|---|---|
 | `mode` | `ptt`, `handsfree` | `ptt` | `ptt` = one phrase, cleaned at `cleanup.level`. `handsfree` = a whole speech, cleaned at `cleanup.handsfree_level` in sentence-aligned segments (the same path the PC uses for double-tap). |
-| `level` | `none`, `light`, `medium`, `high` | per mode | Override the cleanup level for this call. |
-| `app` | free text, max 80 chars | `phone` | Recorded in `history.jsonl` as the `app` field. Send the target app's package name if known. |
+| `level` | `none`, `light`, `medium`, `high` | per mode | Override the cleanup level for this call. `none` = built-in rules only; the other three all add the language model and do the same thing. |
+| `app` | free text, max 80 chars | `phone` | Recorded in `history.jsonl` as the `app` field. Send the target app's package name if known: it decides the layout. Mail apps get e-mail layout, notes and document apps get lists and letters as on the PC, terminals get no added line breaks, and every other app (also when `app` is missing) is treated as a chat, where only a clearly announced list or letter is laid out. |
 | `last_insert` | `commit`, `settext`, `paste`, `clipboard`, `none` | absent | How the phone delivered the PREVIOUS result: through the input connection, by setting the field's text, by pasting, or only to the clipboard. The PC logs it next to this dictation so insertion failures are visible from the desktop log. Optional; unknown values are logged as given. |
 
 **Response 200:**

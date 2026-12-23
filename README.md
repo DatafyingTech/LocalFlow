@@ -465,18 +465,21 @@ A single key such as `[f9]` works fine as the push-to-talk chord. Bear in mind L
 swallows the key, so whatever you pick still reaches the app you are typing into. Function keys and
 modifier chords are the safe picks; a letter key is not.
 
-**Cleanup levels.** `none` uses the built-in rules only and is the fastest. They remove fillers, turn
+**Clean-up with or without AI.** Choose it in the menu under **Clean up what I say**, or set
+`cleanup.level`. `none` uses the built-in rules only and is the fastest. They remove fillers, turn
 spoken punctuation into marks, apply clear corrections and lay out lists, letters and paragraphs. With
-`light`, `medium` (the default) or `high`, the language model also cleans the sentences the rules cannot:
-rambling, missing punctuation, unusual corrections. Sentences that are already clean are never sent to
+`medium` (the default), the language model also cleans the sentences the rules cannot: rambling, missing
+punctuation, unusual corrections. `light` and `high` are still accepted and now do the same as `medium`. Sentences that are already clean are never sent to
 it. LocalFlow compares its answer with what you said and uses only the safe edits, so a changed number,
-a lost "not" or a word you never said does not get through. For freer rewording, use the polish hotkey.
+a lost "not" or a word you never said does not get through. To have your wording improved, use
+the polish hotkey (hold **Ctrl+Win+Alt**).
 
 **Hands-free has its own setting.** `cleanup.handsfree_level` applies to a whole hands-free speech. It
 is cleaned in parts of at most `llm.segment_words` (400) words, and a part the model fails on keeps your
 own words, so one slow request never costs you the whole speech.
 
-**No surprises where line breaks do harm.** Nothing is laid out in a terminal, in a fullscreen game or
+**No surprises where line breaks do harm.** On the phone every app counts as a chat, except mail and
+notes or document apps. Nothing is laid out in a terminal, in a fullscreen game or
 with keystroke typing, and in chat apps only what you clearly announce as a list or a letter.
 
 ---

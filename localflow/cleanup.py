@@ -23,7 +23,7 @@ from typing import Any, Iterable
 from . import corrections, layout
 from .spoken import spoken_punctuation
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, TITLES, is_abbreviation,
-                    plain, sentence_ends, upper_first)
+                    is_number, plain, sentence_ends, upper_first)
 
 # words that legitimately repeat
 _REPEAT_ALLOW = {"had", "that", "very", "no", "ha", "bye", "so", "is", "do", "you", "we", "were", "it", "in", "on"}
@@ -99,6 +99,18 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
         # ", uh," -> ""  |  "um, hello" -> "hello"  |  "great, um." -> "great."  |  "um42" -> "42"
         pat = re.compile(rf"(,[ \t]*)?(?<![\w'’(-])({alt})(?:(?<=[umUM])(?<![eE][rR])(?=\d)|(?![\w'’-])([,.!?]?))[ \t]*", re.IGNORECASE)
         shouted = text.isupper()
+        # said again after a filler: "schedule, uh, schedule a call", "on the, um, on the table"
+        again = re.compile(rf"(?<![\w'’-])([\w'’-]+(?:[ \t]+[\w'’-]+){{0,3}})((?:,?[ \t]+(?:{alt}),?|,[ \t]+(?:like|you know),)+)"
+                           r"[ \t]+\1(?![\w'’-])", re.IGNORECASE)
+
+        def once(m: re.Match) -> str:
+            if any(is_number(w) or plain(w) in ("no", "yes", "bye") for w in m.group(1).split()):
+                return m.group(0)  # "555, uh, 555 1234"
+            if not shouted and re.search(r"\b[A-Z]{2,}\b", m.group(2)):
+                return m.group(0)  # "the ER the nurse works in"
+            return m.group(1)
+
+        text = again.sub(once, text)
 
         def repl(m: re.Match) -> str:
             lead, word, trail = m.group(1), m.group(2), m.group(3) or ""
@@ -243,12 +255,12 @@ def tidy(text: str, heard: str = "") -> str:
 
 # ---------------------------------------------------------------- entry points
 def clean(text: str, cfg: dict[str, Any] | None = None, *, arrange: bool = True, app: str = "",
-          line_breaks: bool = True) -> CleanResult:
+          line_breaks: bool = True, phone: bool = False) -> CleanResult:
     """Apply the rules pass. `cfg` is the `cleanup` section of config.yaml.
 
     `arrange=False` skips the layout of lists, letters and paragraphs, for a caller that still sends
     the text through the LLM and runs `finish` on the result. `app` is the title of the window the text
-    goes to; `line_breaks=False` says that it cannot take line breaks.
+    goes to; `line_breaks=False` says that it cannot take line breaks, `phone` that it is an app on the phone.
     """
     cfg = cfg or {}
     text = (text or "").strip()
@@ -274,16 +286,17 @@ def clean(text: str, cfg: dict[str, Any] | None = None, *, arrange: bool = True,
     text = tidy(text, heard)
     list_fired = False
     if arrange and not fired:
-        text, list_fired = finish(text, cfg, app=app, line_breaks=line_breaks)
+        text, list_fired = finish(text, cfg, app=app, line_breaks=line_breaks, phone=phone)
     return CleanResult(text, press_enter=press_enter, snippet_fired=fired, backtracks=n_bt, list_fired=list_fired)
 
 
-def finish(text: str, cfg: dict[str, Any] | None = None, *, app: str = "", line_breaks: bool = True) -> tuple[str, bool]:
+def finish(text: str, cfg: dict[str, Any] | None = None, *, app: str = "", line_breaks: bool = True,
+           phone: bool = False) -> tuple[str, bool]:
     """The layout step on its own. Returns (text, whether a list was made)."""
     cfg = cfg or {}
     if cfg.get("rules") is False:
         return text, False
-    return layout.arrange(text, app=app, line_breaks=line_breaks, lists=bool(cfg.get("auto_lists", True)),
+    return layout.arrange(text, app=app, phone=phone, line_breaks=line_breaks, lists=bool(cfg.get("auto_lists", True)),
                           leadins=cfg.get("list_leadins"))
 
 
