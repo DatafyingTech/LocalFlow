@@ -41,6 +41,10 @@ CAPTIONS = Model(
 )
 
 
+COMPACT_SPEECH = Model(asr.PARAKEET_REPO, asr.PARAKEET_REVISION, (*asr.PARAKEET_FILES["int8"], "config.json"),
+                       asr.PARAKEET_DOWNLOAD_GB["int8"])
+
+
 def _repo_dir(cfg: dict[str, Any], repo: str) -> Path:
     hub = os.environ.get("HF_HUB_CACHE") or resolve_path(cfg["asr"].get("models_dir", "models")) / "hub"
     return Path(hub) / ("models--" + repo.replace("/", "--"))
@@ -52,26 +56,15 @@ def find(cfg: dict[str, Any], model: Model) -> Path | None:
     return folder if all((folder / name).is_file() for name in model.files) else None
 
 
-def _compact_speech_model(cfg: dict[str, Any]) -> Model | None:
-    """The int8 speech model, when this install should move to it and does not have it."""
-    if not asr.waiting_for_int8(cfg):
-        return None
-    name = str(cfg["asr"]["parakeet_model"])
-    repo = name if "/" in name else f"istupakov/{name.removeprefix('nemo-')}-onnx"
-    try:  # next to the full model, so that the engine finds both in one snapshot
-        revision = (_repo_dir(cfg, repo) / "refs" / "main").read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return Model(repo, revision, asr.PARAKEET_FILES["int8"], asr.PARAKEET_DOWNLOAD_GB["int8"])
-
-
 def missing(cfg: dict[str, Any]) -> list[Model]:
     if gpu.nvidia_present():
         return []
-    models = [_compact_speech_model(cfg)]
-    if importlib.util.find_spec("sherpa_onnx") is not None:
+    models = []
+    if asr.waiting_for_int8(cfg) and cfg["asr"].get("parakeet_model") == asr.PARAKEET_MODEL:
+        models.append(COMPACT_SPEECH)
+    if importlib.util.find_spec("sherpa_onnx") is not None and find(cfg, CAPTIONS) is None:
         models.append(CAPTIONS)
-    return [m for m in models if m is not None and find(cfg, m) is None]
+    return models
 
 
 def fetch(cfg: dict[str, Any], model: Model) -> bool:

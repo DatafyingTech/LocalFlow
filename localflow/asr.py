@@ -70,6 +70,12 @@ class Engine:
         return bool(provs) and all(p[0].startswith(("CUDA", "cuda")) for p in provs.values() if p)
 
 
+# The default model, at a fixed revision: the repository's main branch gets new files under the same
+# names, and its history has been rewritten before.
+PARAKEET_MODEL = "nemo-parakeet-tdt-0.6b-v2"
+PARAKEET_REPO = "istupakov/parakeet-tdt-0.6b-v2-onnx"
+PARAKEET_REVISION = "adf8a747f5575a5305f17542fba5c695b2adea18"
+
 # The files onnx-asr actually asks the Hugging Face hub for, per quantization. Listing them
 # here (rather than importing onnx_asr, which drags in onnxruntime) keeps the startup check
 # cheap, and - the point of the list - keeps it QUANTIZATION-AWARE. The fp32 and int8 weights
@@ -254,6 +260,28 @@ def _files_cached(cfg: dict[str, Any], names: tuple[str, ...]) -> bool:
     return all(any(models_dir.rglob(name)) for name in names)
 
 
+def parakeet_folder(cfg: dict[str, Any], quant: str | None) -> Path | None:
+    """A complete copy of the default model in this precision, of whatever revision it is."""
+    if cfg["asr"].get("parakeet_model") != PARAKEET_MODEL or quant not in PARAKEET_FILES:
+        return None
+    names = (*PARAKEET_FILES[quant], "config.json")
+    bases = _hub_cache_dirs(resolve_path(cfg["asr"].get("models_dir", "models")))
+    if os.environ.get("HF_HUB_CACHE"):
+        bases.insert(0, Path(os.environ["HF_HUB_CACHE"]))
+    for base in bases:
+        for snapshot in (base / ("models--" + PARAKEET_REPO.replace("/", "--")) / "snapshots").glob("*"):
+            if all((snapshot / name).is_file() for name in names):
+                return snapshot
+    return None
+
+
+def _download_parakeet(quant: str | None) -> str:
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download(PARAKEET_REPO, revision=PARAKEET_REVISION,
+                             allow_patterns=[*PARAKEET_FILES[quant], "config.json"])
+
+
 class _NoTokenNag(logging.Filter):
     localflow_hf_token_nag = True
 
@@ -378,8 +406,12 @@ class ParakeetEngine(Engine):
             so.intra_op_num_threads = threads
             so.add_session_config_entry("session.intra_op.allow_spinning", "0")  # idle threads would burn CPU
         t = time.perf_counter()
+        folder = parakeet_folder(self.cfg, self.quant)
+        if folder is None and self.model_name == PARAKEET_MODEL and self.quant in PARAKEET_FILES:
+            folder = _download_parakeet(self.quant)
         self.model = onnx_asr.load_model(
             self.model_name,
+            folder,  # None: a model that only onnx-asr knows how to find
             quantization=self.quant,
             providers=want,
             sess_options=so,

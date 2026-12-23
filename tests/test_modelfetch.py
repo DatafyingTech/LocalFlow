@@ -26,17 +26,15 @@ def put(folder, names):
 
 
 def full_model(tmp_path):
-    put(tmp_path / "hub" / REPO / "snapshots" / "abc", asr.PARAKEET_FILES[None])
-    put(tmp_path / "hub" / REPO / "refs", [])
-    (tmp_path / "hub" / REPO / "refs" / "main").write_text("abc")
+    put(tmp_path / "hub" / REPO / "snapshots" / "abc", (*asr.PARAKEET_FILES[None], "config.json"))
 
 
 def test_a_cpu_install_gets_the_caption_model_and_the_compact_speech_model(cfg, tmp_path):
     assert modelfetch.missing(cfg) == [modelfetch.CAPTIONS]  # the engine downloads its own first model
     full_model(tmp_path)
-    int8, captions = modelfetch.missing(cfg)
-    assert int8[:3] == ("istupakov/parakeet-tdt-0.6b-v2-onnx", "abc", asr.PARAKEET_FILES["int8"])
-    assert captions is modelfetch.CAPTIONS
+    assert modelfetch.missing(cfg) == [modelfetch.COMPACT_SPEECH, modelfetch.CAPTIONS]
+    put(tmp_path / "hub" / REPO / "snapshots" / modelfetch.COMPACT_SPEECH.revision, modelfetch.COMPACT_SPEECH.files)
+    assert modelfetch.missing(cfg) == [modelfetch.CAPTIONS]
 
 
 def test_nothing_is_downloaded_twice_or_against_a_choice(cfg, tmp_path, nvidia, monkeypatch):

@@ -37,6 +37,9 @@ dot and press **Call**. Dictation is also much faster on computers without an NV
 
 ### Fixed
 
+- **The speech model is downloaded at a fixed revision.** Its repository changed this month, so new
+  installs were getting different files than the ones LocalFlow was tested with, and switching between
+  normal and Low VRAM mode could fail.
 - **`cleanup.level: none` no longer starts, probes or warms up Ollama.**
 - **A cleanup model that never answers is no longer asked every 38 seconds for ever.** The checks get
   rarer, and after a quarter of an hour happen only when you dictate.
