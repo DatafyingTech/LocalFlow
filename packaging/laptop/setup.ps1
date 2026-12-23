@@ -1,0 +1,97 @@
+# Installs LocalFlow for this user, on a computer without an NVIDIA card. Called by "Install LocalFlow.bat".
+param(
+    [string]$Folder = '',   # install or update here
+    [switch]$Yes,           # ask nothing: update what is there, start with Windows
+    [switch]$NoAutostart,
+    [switch]$NoShortcuts,
+    [switch]$NoStart
+)
+$ErrorActionPreference = 'Stop'
+$program = Join-Path $PSScriptRoot 'program'
+$powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+
+function Test-LocalFlow($p) { $p -and (Test-Path -LiteralPath (Join-Path $p 'localflow\__init__.py')) }
+function Get-LocalFlowVersion($p) {
+    if ((Get-Content -Raw -LiteralPath "$p\localflow\__init__.py") -match '__version__\s*=\s*["'']([^"'']+)') { $Matches[1] }
+}
+function Find-LocalFlow {
+    $found = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' or Name='python.exe'" | ForEach-Object {
+        if ("$($_.ExecutablePath) $($_.CommandLine)" -match '([A-Za-z]:\\[^"]*?)\\\.venv\\Scripts\\pythonw?\.exe') { $Matches[1] } })
+    $found += Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -eq 'LocalFlow' } |
+        ForEach-Object { $_.Actions.WorkingDirectory }
+    $found += "$env:USERPROFILE\LocalFlow"
+    $found | Where-Object { Test-LocalFlow $_ } | Select-Object -First 1
+}
+
+Write-Host ''
+Write-Host "  LocalFlow $(Get-LocalFlowVersion $program) for computers without an NVIDIA graphics card" -ForegroundColor White
+Write-Host '  Dictation and call captions that stay on your computer.' -ForegroundColor Gray
+Write-Host ''
+if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {
+    Write-Host '  This computer has an ARM processor (Snapdragon). LocalFlow has not been tested on those.' -ForegroundColor Yellow
+}
+$memory = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
+if ($memory -lt 7.5) { Write-Host ('  This computer has {0:n0} GB of memory. 8 GB or more is recommended.' -f $memory) -ForegroundColor Yellow }
+
+$to = if ($Folder) { $Folder } else { Find-LocalFlow }
+if ($to -and (Test-LocalFlow $to)) {
+    $to = (Resolve-Path -LiteralPath $to).Path
+    if (Test-Path -LiteralPath "$to\.git") {
+        Write-Host "  $to is a git checkout. Update it with git pull." -ForegroundColor Yellow
+        exit 1
+    }
+    Write-Host "  LocalFlow $(Get-LocalFlowVersion $to) is already in $to"
+    Write-Host '  It will be updated. Your settings, history and transcripts stay.'
+} else {
+    if (-not $to) { $to = "$env:USERPROFILE\LocalFlow" }
+    Write-Host "  It will be installed in $to"
+}
+Write-Host '  This takes a few minutes and downloads about 1 GB the first time.'
+Write-Host ''
+if (-not $Yes) {
+    if ((Read-Host '  Continue? (y/n)') -notmatch '^[yY]') { exit 1 }
+    if (-not $NoAutostart) { $NoAutostart = (Read-Host '  Start LocalFlow with Windows? (y/n)') -notmatch '^[yY]' }
+}
+New-Item -ItemType Directory -Path $to -Force | Out-Null
+$to = (Resolve-Path -LiteralPath $to).Path
+
+# close it, so that its files can be replaced
+$task = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -eq 'LocalFlow' -and $_.Actions.WorkingDirectory -eq $to }
+if ($task) { Stop-ScheduledTask -TaskName 'LocalFlow' }
+Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' or Name='python.exe'" |
+    Where-Object { "$($_.ExecutablePath) $($_.CommandLine)".Contains("$to\.venv\") } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep 1
+
+foreach ($part in 'localflow', 'tests', 'tools') {  # program files only, so that no old file is left between the new ones
+    if (Test-Path -LiteralPath "$to\$part") { Remove-Item -LiteralPath "$to\$part" -Recurse -Force }
+}
+Copy-Item -Path (Join-Path $program '*') -Destination $to -Recurse -Force
+
+$start = if ($NoAutostart) { '-NoAutostart' } else { '-Autostart' }
+& $powershell -NoProfile -ExecutionPolicy Bypass -File "$to\install.ps1" -Repo $to -CPU -SkipOllama -InstallPython $start
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ''
+    Write-Host '  It did not finish. The reason is above. You can simply start this file again.' -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
+if (-not $NoShortcuts) {
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($place in 'Desktop', 'Programs') {
+        $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($place)) 'LocalFlow.lnk'))
+        $link.TargetPath = "$to\.venv\Scripts\pythonw.exe"
+        $link.Arguments = '-m localflow'
+        $link.WorkingDirectory = $to
+        $link.Description = 'Dictation and call captions that stay on your computer'
+        $link.Save()
+    }
+}
+Write-Host ''
+Write-Host "  LocalFlow $(Get-LocalFlowVersion $to) is ready." -ForegroundColor Green
+Write-Host '  Look for the small dark dot near the bottom of your screen.'
+Write-Host '  Click into any text box, hold Ctrl+Win, talk, and let go.'
+if (-not $NoStart) {
+    if (-not $NoAutostart) { Start-ScheduledTask -TaskName 'LocalFlow' }
+    else { Start-Process -FilePath "$to\.venv\Scripts\pythonw.exe" -ArgumentList '-m', 'localflow' -WorkingDirectory $to }
+}

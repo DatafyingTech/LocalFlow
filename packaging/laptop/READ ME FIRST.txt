@@ -1,0 +1,39 @@
+LocalFlow for laptops
+=====================
+
+Talk instead of typing, in any program, and get live captions and a transcript of your calls.
+Everything runs on your computer. Nothing you say is uploaded.
+
+Made for computers WITHOUT an NVIDIA graphics card. Windows 10 or 11, 64-bit, 8 GB of memory or
+more, about 5 GB of free disk space. No administrator rights needed.
+
+
+INSTALL
+  1. Right-click the ZIP and choose "Extract All".
+  2. Double-click "Install LocalFlow". It takes a few minutes and downloads about 1 GB, once.
+     If Windows says it does not know this file: More info > Run anyway.
+     If your company blocks it, ask your IT department. Do not try to get around it.
+  3. A small dark dot appears near the bottom of the screen. When the blue arc in it is gone,
+     you are ready. Drag it wherever you like.
+
+
+USE
+  Dictate            Click into any text box, hold Ctrl+Win, talk, let go.
+  Longer texts       Click the dot, talk, click it again.
+  Caption a call     Move the mouse over the dot and click the headphones. Click the square to
+                     stop: the transcript opens. Use a headset for the best result.
+  Everything else    Right-click the dot: microphone, volume of the sounds, start with Windows.
+
+  Lists, letters and e-mails are laid out by themselves. Try:
+  "Shopping list: milk, eggs, bread and paper towels."
+
+
+PLEASE NOTE
+  Tell the people on a call that you record or transcribe it, and get their consent. Many countries,
+  states and companies require it.
+
+
+UNINSTALL
+  Double-click "Uninstall LocalFlow" in the LocalFlow folder (C:\Users\<you>\LocalFlow).
+
+Help, source code and new versions: https://github.com/DatafyingTech/LocalFlow
