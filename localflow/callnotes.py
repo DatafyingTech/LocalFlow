@@ -29,7 +29,7 @@ LIMIT_S = 1800.0  # a model that takes longer than this for one call is stuck
 
 FAILED = "The notes for the last call could not be written. The transcript is saved."
 TOO_SHORT = "The last call is too short for notes."
-NOTHING = "Nothing in the last call was certain enough for notes."
+NOTHING = "There was nothing in the last call that is sure to belong into a ticket, so no notes were written."
 GAVE_UP = 'The notes for the last call are not written, because the computer was needed. Choose "Write notes for the last call" later.'
 
 
