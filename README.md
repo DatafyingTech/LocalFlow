@@ -24,7 +24,7 @@ at the [bottom](#from-your-phone).
 ![LocalFlow in action](docs/images/demo.gif)
 
 *Nothing here is staged. A real person speaking into a real microphone, transcribed by Parakeet on
-the GPU, cleaned up by a local gemma3:4b, and typed into the text field by the real injection code.
+the GPU, cleaned up by a local gemma3:4b (now optional), and typed into the text field by the real injection code.
 The millisecond figures on screen are the actual measured times from that take. Reproduce it with
 `python -m tools.record_demo`.*
 
@@ -78,7 +78,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   dictate at a near-silent murmur in a shared room.
 - **Types into fullscreen games.** Games ignore normal paste; LocalFlow switches to real keystrokes.
   It never presses Enter for you unless you literally say *"press enter"*.
-- **Stays out of your GPU's way.** Caps its own video memory, unloads the language model when idle,
+- **Stays out of your GPU's way.** Caps its own video memory, needs no language model for dictation,
   and has a one-click **Pause (free GPU)** for gaming sessions. **Low VRAM mode** in the same menu
   swaps in a compact speech model that uses about 0.6 GB instead of 3.0 GB — in our tests it
   produced word-for-word identical transcripts and cost about a third of a second per dictation.
@@ -99,7 +99,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
 | **CPU** | Any 64-bit x86 CPU | 6 cores or more |
 | **RAM** | 8 GB | 16 GB |
 | **GPU** | None. It runs on the CPU, slower | NVIDIA with **6 GB VRAM**, driver 525+ |
-| **Disk** | 10 GB free, split across two drives | SSD |
+| **Disk** | 6 GB free | SSD |
 | **Python** | 3.11 | 3.12 |
 | **Internet** | Only to install | Not needed afterwards |
 
@@ -108,7 +108,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
 | What | Full precision (default) | Low VRAM mode |
 |---|---|---|
 | Speech model | **about 3.0 GB**, 74 ms per dictation | **about 0.6 GB**, 429 ms per dictation |
-| Cleanup model (gemma3:4b, optional) | about 3.8 GB | about 3.8 GB |
+| AI model (gemma3:4b, optional, off by default) | about 3.8 GB while in use | about 3.8 GB while in use |
 
 Low VRAM mode is the same speech model built with int8 weights. On four real recordings the
 transcripts were word-for-word identical to full precision; it simply costs about a third of a
@@ -119,35 +119,32 @@ slower)**. The installer turns it on for you if your card has less than 6 GB.
 |---|---|
 | **8 GB or more** | Everything on, nothing to think about. A GTX 1660, RTX 2060, 3060, 4060 or better. |
 | **6 GB** | Works well as shipped. Turn on **Low VRAM mode** if you also want to game while LocalFlow is loaded. |
-| **4 GB** | Turn on **Low VRAM mode** (the installer does it for you). That leaves room for the cleanup model; if it is still tight, use a smaller one (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`) or set `cleanup.level: none`. |
+| **4 GB** | Turn on **Low VRAM mode** (the installer does it for you). Leave the optional AI model off, or use a smaller one (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`). |
 | **No NVIDIA GPU** | Run `install.bat -CPU`. LocalFlow then uses the compact (int8) speech model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop CPU, more on a laptop. |
 
-**AI cleanup without an NVIDIA GPU.** On most processors the cleanup model is too slow to be worth
-waiting for. LocalFlow times it once, as soon as you have not dictated for half a minute, and uses the
-built-in rules until then. If the model cannot start answering within 1.5 seconds, it stays with the
-rules and leaves Ollama alone. The menu and `--doctor` say so when that happens. `llm.enabled: true`
-in `config.yaml` uses the model anyway, `false` never does.
+**AI clean-up without an NVIDIA GPU.** It is off by default everywhere. If you switch it on, LocalFlow times
+the model once, as soon as you have not dictated for half a minute, and uses the built-in rules until then. If
+the model cannot start answering within 1.5 seconds, LocalFlow stays with the rules and leaves Ollama alone;
+the menu and `--doctor` say so. `llm.enabled: true` in `config.yaml` uses the model anyway, `false` never does.
 
 **About `llm.num_ctx`.** It is the context window given to the cleanup model, and it ships at
-**4096**. The largest request LocalFlow can ever send is one full segment at level `high`: 835
-prompt tokens plus at most 1,040 tokens of output, about 1,875 in total — so 4096 leaves more than
-twice the headroom that is ever used. Dropping it from the old 8192 takes gemma3:4b from 4,060 MB
+**4096**. The largest request LocalFlow can ever send is one full segment, about 2,250 tokens
+with the answer, so 4096 leaves plenty of room. Dropping it from the old 8192 takes gemma3:4b from 4,060 MB
 down to 3,832 MB of VRAM (about 230 MB back) with no change in speed. Long hands-free speeches are
 unaffected, because they are cleaned in 400-word segments rather than in one giant request. The
 only reason to raise `num_ctx` is if you raise `llm.segment_words`; LocalFlow logs a warning at
 startup if you set the two so that a segment can no longer fit.
 
-**Where the 10 GB goes.** About 5.3 GB sits next to LocalFlow: 2.4 GB for the speech model and
-2.9 GB for the Python environment. About 3.3 GB more goes to `%USERPROFILE%\.ollama` for the
-cleanup model, which is usually on your C: drive. The installer checks both and tells you which one
-is short.
+**Where the space goes.** About 5.3 GB sits next to LocalFlow: 2.4 GB for the speech model and 2.9 GB for the
+Python environment. The optional AI model would add 3.3 GB in `%USERPROFILE%\.ollama`, usually on your C: drive.
 
 You do **not** need the CUDA toolkit or Visual Studio. The installer pulls everything through pip.
 Do not install PyTorch into this environment; it brings an incompatible cuDNN.
 
-**What is optional.** [Ollama](https://ollama.com) powers the smart cleanup of rambling sentences and
-unusual self-corrections. Without it, LocalFlow still transcribes, and its built-in rules still remove
-filler words, apply clear corrections and lay out lists and letters. AMD and Intel GPUs are not accelerated yet.
+**What is optional.** The built-in rules clean your text: they remove filler words, apply clear corrections and
+lay out lists and letters. An AI model through [Ollama](https://ollama.com) can also clean rambling sentences and
+reword a text on request. In our tests on 151 real dictations it brought normal dictation only slightly closer
+to the wanted text, so it is off by default and nothing of it is installed. AMD and Intel GPUs are not accelerated yet.
 
 **A microphone**, obviously. Anything works, including a laptop's built-in one. Audio is normalized
 before transcription, so a cheap mic and a quiet voice are both fine.
@@ -183,7 +180,8 @@ A Linux port is realistic on X11 and macOS, and awkward on Wayland. Contribution
   python.exe to PATH"** before you click Install. The **Microsoft Store** version of Python 3.12
   works too and has no PATH checkbox to remember. No Python at all? Run `install.bat` anyway — it
   offers to install 3.12 for you with Windows' own package manager.
-- [Ollama](https://ollama.com/download) — optional, but it makes the cleanup much better.
+
+Nothing else is needed. The [optional AI model](#clean-up-with-or-without-ai) can be added at any time.
 
 **2. Download LocalFlow** — [grab the ZIP](https://github.com/DatafyingTech/LocalFlow/archive/refs/heads/main.zip),
 right-click it, choose **Extract All**. That creates a folder named `LocalFlow-main`; open it (there
@@ -204,13 +202,12 @@ reacting to any script that came from the internet, not to LocalFlow. Click **Mo
 **Properties**, ticking **Unblock** at the bottom, clicking OK, and extracting after that.
 
 It checks your system, creates an isolated Python environment, writes your `config.yaml`,
-downloads the speech model (~2.5 GB, one time; ~0.7 GB with `-CPU`), pulls the cleanup model, and runs a self-test.
-That is about **8 GB of downloads** and **10 to 30 minutes** on a normal connection. It tells you
+downloads the speech model (~2.5 GB, one time; ~0.7 GB with `-CPU`), and runs a self-test.
+That is about **5 GB of downloads** and **5 to 20 minutes** on a normal connection. It tells you
 plainly if something is missing and what to do about it.
 
-That 10 GB is not all in one place. About 5.3 GB goes next to LocalFlow (`.venv` plus `models`) and
-about 3.3 GB goes to `%USERPROFILE%\.ollama`, which is usually on C:. The installer checks both drives
-and names the one that is short.
+It also offers an optional AI model (3.3 GB, needs Ollama). The answer defaults to no, and dictation does not
+need it. `install.bat -WithAI` adds it without asking.
 
 **4. Double-click `run.bat`.**
 
@@ -233,7 +230,7 @@ no warning.
 To turn it on or off: right-click the dot (or the tray icon) and use **Start with Windows**. It
 shows a tick when the task exists. From the installer: `install.bat -Autostart` or
 `install.bat -NoAutostart` skips the question entirely. `--doctor` reports whether the task
-exists, what state it is in, and whether Ollama has a startup entry of its own.
+exists and what state it is in.
 
 Starting LocalFlow twice is harmless: the second copy notices the first, says so, and exits
 rather than adding a second dot and a second hotkey listener.
@@ -326,7 +323,7 @@ microphone, not to the app.
 The button beside the square hides the captions and shows them again; the call goes on either way.
 
 **The file says what is inside:** `1.35 PM - Pat Lee - Printer offline at reception - 2026-12-23.txt`. The
-caller's name comes from how people introduce and greet each other. If Ollama is installed, its local model adds
+caller's name comes from how people introduce and greet each other. If Ollama and the optional AI model are installed, it adds
 the subject and finds names said in other ways, also on a computer where it is too slow for dictation: it runs
 after the call and makes way when you dictate. What nobody said is left out. Set `call.name_files: false` for
 names like `2026-12-23 13-35 call.txt`.
@@ -423,8 +420,8 @@ hotkeys:
   ptt: [ctrl, win]        # Conflicts with something? Try [ctrl, alt] or a single key like [f9]
 
 cleanup:
-  level: medium           # none = built-in rules only | light, medium, high = plus the language model
-  handsfree_level: high   # The level used for a whole hands-free speech
+  level: none             # none = built-in rules only | medium = plus the optional AI model
+  handsfree_level: none   # The same choice for a whole hands-free speech
   dictionary:             # Names it keeps getting wrong
     local flow: LocalFlow
   snippets:               # Say the phrase, get the text
@@ -466,18 +463,31 @@ A single key such as `[f9]` works fine as the push-to-talk chord. Bear in mind L
 swallows the key, so whatever you pick still reaches the app you are typing into. Function keys and
 modifier chords are the safe picks; a letter key is not.
 
-**Clean-up with or without AI.** Choose it in the menu under **Clean up what I say**, or set
-`cleanup.level`. `none` uses the built-in rules only and is the fastest. They remove fillers, turn
-spoken punctuation into marks, apply clear corrections and lay out lists, letters and paragraphs. With
-`medium` (the default), the language model also cleans the sentences the rules cannot: rambling, missing
-punctuation, unusual corrections. `light` and `high` are still accepted and now do the same as `medium`. Sentences that are already clean are never sent to
-it. LocalFlow compares its answer with what you said and uses only the safe edits, so a changed number,
-a lost "not" or a word you never said does not get through. To have your wording improved, use
-the polish hotkey (hold **Ctrl+Win+Alt**).
+### Clean-up with or without AI
 
-**Hands-free has its own setting.** `cleanup.handsfree_level` applies to a whole hands-free speech. It
-is cleaned in parts of at most `llm.segment_words` (400) words, and a part the model fails on keeps your
-own words, so one slow request never costs you the whole speech.
+**Built-in rules only** is the default, and the fastest. The rules remove fillers, turn spoken punctuation into
+marks, apply clear corrections and lay out lists, letters and paragraphs. They need no model and no extra memory.
+
+**Rules, plus AI for messy sentences** also sends the sentences the rules cannot clean (rambling, missing
+punctuation, unusual corrections) to a small language model on your own computer. LocalFlow compares its answer
+with what you said and uses only the safe edits, so a changed number, a lost "not" or a word you never said does
+not get through. To use it:
+
+1. Install [Ollama](https://ollama.com/download) and run `ollama pull gemma3:4b` (3.3 GB).
+2. Right-click the dot → **Clean up what I say** → **Rules, plus AI for messy sentences**.
+
+The model takes about 3.8 GB of video memory while in use. It is unloaded after five idle minutes
+(`llm.keep_alive`), and at once when a game or another program needs the memory. In `config.yaml` the choice is
+`cleanup.level` and `cleanup.handsfree_level`: `none` or `medium` (`light` and `high` are still accepted and do
+the same as `medium`). A long speech goes to the model in parts of at most `llm.segment_words` (400) words, and
+a part it fails on keeps your own words.
+
+**To have your wording improved**, hold **Ctrl+Win+Alt** instead of Ctrl+Win. This polish hotkey works with
+either choice as soon as Ollama and the model are there. It loads the model when you use it, which takes a few
+seconds the first time, and says so.
+
+**Updating from an older version?** Your choice stays. Only where the old default was never touched and the AI
+model never answered once, LocalFlow moves to the built-in rules, and tells you at the next start.
 
 **No surprises where line breaks do harm.** On the phone every app counts as a chat, except mail and
 notes or document apps. Nothing is laid out in a terminal, in a fullscreen game or
@@ -499,6 +509,7 @@ Everything it writes by default lives in the LocalFlow folder:
 | `config.yaml` | Your settings. Also your dictionary and snippets, so treat it as yours. |
 | `history.jsonl` | **The plain text of every utterance you dictate**, one JSON line each, capped at `history.max_entries` (5000 by default). Each line also records the **window title** of the app you dictated into, which can name a document or a browser tab. |
 | `localflow.log` | Timings, errors, state changes, and the name of the foreground program. With `debug: true` it also logs window titles and the full pasted text. |
+| `rules_default.json` | A note that your `config.yaml` was looked over once after the built-in rules became the default. No personal data. |
 | `llm_trial.json` | Only without an NVIDIA GPU: how fast the cleanup model answered. No personal data. |
 | `models/` | The downloaded speech models. No personal data. |
 
@@ -521,7 +532,7 @@ history:
 ```
 
 **The only time LocalFlow uses the network is to install**: pip fetches the Python packages,
-Hugging Face serves each speech model once, and Ollama pulls the cleanup model. If a model is still
+and Hugging Face serves each speech model once. Ollama fetches the optional AI model if you ask for it. If a speech model is still
 missing when the app starts, it is downloaded then. After that the app
 sets `HF_HUB_OFFLINE=1` on itself and the only connection it ever makes is to `127.0.0.1:11434`,
 which is Ollama on your own machine. Unplug the network and everything still works.
@@ -566,7 +577,7 @@ There is nothing in Add/Remove Programs. In this order:
 2. **Delete the LocalFlow folder.** That takes `.venv`, `models`, your `config.yaml`, your
    `history.jsonl` and `localflow.log` with it.
 
-**What is still on your PC after the folder is gone:** the Ollama cleanup model, about 3.3 GB in
+**What is still on your PC after the folder is gone:** if you added it, the optional AI model, about 3.3 GB in
 `%USERPROFILE%\.ollama`. Remove it with `ollama rm gemma3:4b` if you do not use Ollama for anything
 else, and uninstall Ollama itself from Windows Settings. Python also stays installed; uninstall it
 from Windows Settings if you only added it for LocalFlow. Delete `%LOCALAPPDATA%\LocalFlow` if it
@@ -712,18 +723,18 @@ Never install PyTorch into this environment — it brings an incompatible cuDNN 
 Something else is probably using your GPU. A game or video editor competing for VRAM makes the
 cleanup model slow, and when it takes too long LocalFlow pastes the simpler rule-based version
 instead so you never lose what you said. Use **Pause (free GPU)** or **Low VRAM mode** while
-gaming, or set `cleanup.level: none` for pure speed. A transcription that takes longer than a
+gaming, or choose **Built-in rules only** in the menu. A transcription that takes longer than a
 second is logged as `slow transcription (N ms) — something else may be using the GPU`, so the log
 tells you which of the two is happening.
 
-The first dictation after a long pause is a special case, and since 0.3.1 it no longer costs you
+With AI switched on, the first dictation after a long pause is a special case, and since 0.3.1 it no longer costs you
 anything. Ollama unloads the cleanup model after `llm.keep_alive`, and loading it back takes
 7–19 seconds. Rather than make you wait, LocalFlow checks whether the model is in memory, uses
 the rule-cleaned text for that one dictation, and warms the model in the background — the log
 says `cleanup skipped: model was not loaded (warming it for next time)` — so everything after it
 is fully cleaned again. Set `llm.skip_when_cold: false` if you would rather wait for the model.
 
-If the text is merely *plainer* than usual, Ollama is probably not running: LocalFlow falls back
+If AI is on and the text is merely *plainer* than usual, Ollama is probably not running: LocalFlow falls back
 to the rules-only cleanup rather than failing. It re-checks every 30 seconds, and if Ollama is
 installed but nothing named `ollama*` is running, it starts Ollama itself (at most three times
 per session, five minutes apart) — so this usually fixes itself within a minute, with no restart,
@@ -844,7 +855,7 @@ Ctrl+Win ──► record 16 kHz audio ──► normalize ──► Parakeet AS
                                                           │
        paste, or type into a game ◄── cleanup rules ◄──────┘
                                             │
-                                     Ollama LLM pass
+                              optional: an AI model
                               (only sentences that need it)
 ```
 
@@ -852,7 +863,8 @@ Ctrl+Win ──► record 16 kHz audio ──► normalize ──► Parakeet AS
 running on ONNX Runtime with CUDA. It's more accurate on English than Whisper large-v3-turbo,
 punctuates on its own, and doesn't hallucinate text during silence.
 
-**Cleanup** is a fast local [gemma3:4b](https://ollama.com/library/gemma3) pass through Ollama, with
+**Cleanup** is a set of built-in rules. If you switch it on, a local
+[gemma3:4b](https://ollama.com/library/gemma3) pass through Ollama follows for messy sentences, with
 a strict edit-only prompt and a word-by-word check of its output. If it's slow, unavailable, or returns
 something suspicious, your words stay as the rule-based cleanup left them — **you never lose an
 utterance**.
@@ -865,8 +877,8 @@ Measured on an RTX 4070 SUPER with the GPU otherwise idle:
 | Rule-based cleanup and layout | ~1 ms |
 | Language model cleanup (10–40 words) | ~265–660 ms |
 | Paste | ~90 ms |
-| **Total, cleanup off** | **~150 ms** |
-| **Total, cleanup on** | **~250–500 ms** |
+| **Total with the built-in rules (default)** | **~150 ms** |
+| **Total when a sentence goes to the AI model** | **~250–500 ms** |
 
 Hands-free is a longer job because it holds the whole speech, but it is not a slow one. On the same
 machine, 35 seconds of continuous speech (88 words) transcribed in 524 ms with nothing dropped, and
@@ -918,10 +930,10 @@ them from third parties, and their terms are yours to follow:
 |---|---|---|
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (speech recognition) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | Free for commercial use. Credit NVIDIA if you redistribute the model or build a product on it. |
 | [FastConformer streaming, English](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) (live captions without an NVIDIA GPU) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | The same. LocalFlow downloads the sherpa-onnx int8 conversion of NVIDIA's model. |
-| [gemma3:4b](https://ollama.com/library/gemma3) (text cleanup, optional) | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | **Not an open-source license.** Google's [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy) applies, and you must pass the same restrictions on to anyone you give it to. |
+| [gemma3:4b](https://ollama.com/library/gemma3) (AI clean-up, optional, not installed by default) | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | **Not an open-source license.** Google's [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy) applies, and you must pass the same restrictions on to anyone you give it to. |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (optional fallback) | MIT | No restrictions. |
 
-If the Gemma terms do not work for you, set `cleanup.level: none` for rules-only cleanup, or point
+If the Gemma terms do not work for you, stay with the built-in rules, or point
 `llm.model` at any other Ollama model you prefer. Nothing in LocalFlow depends on Gemma specifically.
 
 Among the Python dependencies, [pynput](https://github.com/moses-palmer/pynput) is LGPL-3.0. It is

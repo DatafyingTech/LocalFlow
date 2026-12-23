@@ -162,12 +162,13 @@ def test_the_caption_window_position_is_saved(ready):
 @pytest.mark.parametrize("change, keeps", [
     ({}, 1800),
     ({"slow": True}, 0),  # too slow for dictation, but nobody waits for the name of a file
-    ({"enabled": False}, None), ({"level": "none"}, None), ({"gone": True}, None),
+    ({"enabled": False}, None), ({"level": "none", "handsfree_level": "none"}, 30), ({"gone": True}, None),
 ])
 def test_which_model_names_the_transcripts(ready, change, keeps):
     ready.llm.available = lambda: "gone" not in change
     ready._llm_off = lambda: "too slow" if "slow" in change else ""
     ready.cfg["llm"].update(enabled=change.get("enabled", "auto"))
-    ready.cfg["cleanup"]["level"] = change.get("level", "medium")
+    ready.llm.has_model = ready.llm.available
+    ready.cfg["cleanup"].update(level=change.get("level", "medium"), handsfree_level=change.get("handsfree_level", "high"))
     ready.llm.keep_alive = 1800
     assert ready._naming_model() == (None if keeps is None else (ready.llm, keeps))

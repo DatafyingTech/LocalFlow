@@ -167,7 +167,7 @@ _STATUS_HTML = """<!doctype html><meta charset="utf-8"><title>LocalFlow {version
 <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;color:#222}}
 code{{background:#f2f2f2;padding:.1em .3em;border-radius:3px}}.ok{{color:#1a7f37}}.warn{{color:#b45309}}</style>
 <h1>LocalFlow {version}</h1>
-<p>Phone access is <b class="ok">on</b>. Engine: <code>{engine}</code> ({gpu}); cleanup model:
+<p>Phone access is <b class="ok">on</b>. Engine: <code>{engine}</code> ({gpu}); clean-up:
 <code>{llm}</code>{llm_note}. Status: <b class="{ready_cls}">{ready_txt}</b>.</p>
 <h2>Set up the phone</h2>
 <ol>
@@ -287,8 +287,8 @@ class _Handler(BaseHTTPRequestHandler):
                 version=html.escape(str(st.get("version", __version__))),
                 engine=html.escape(str(st.get("engine", "?"))),
                 gpu="GPU" if st.get("gpu") else "CPU",
-                llm=html.escape(str(st.get("llm", "?"))),
-                llm_note="" if st.get("llm_ok") else " (not reachable; rules-only cleanup)",
+                llm=html.escape(str(st.get("llm") or "built-in rules")),
+                llm_note="" if st.get("llm_ok") or not st.get("llm") else " (not reachable; rules-only cleanup)",
                 ready_cls="ok" if ready else "warn",
                 ready_txt="ready" if ready else ("paused (Resume from the tray)" if st.get("paused") else "warming up"),
                 url=html.escape(self.api.public_url or f"http://127.0.0.1:{self.api.port}"),

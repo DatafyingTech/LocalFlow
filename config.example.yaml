@@ -59,18 +59,18 @@ asr:
 
 # ---------------------------------------------------------------- text cleanup
 cleanup:
-  # LLM level: none | light | medium | high. The rules below always run (~1 ms) and work
-  # with no LLM installed at all. light, medium and high do the same thing now; all three are
+  # none (the default) | light | medium | high. The rules below always run (~1 ms) and need no AI
+  # model. light, medium and high do the same thing now; all three are
   # still accepted, here, in handsfree_level, in per_app and in the phone API.
-  #   none   - rules only, lowest latency. The rules already lay out lists, letters, e-mails and
+  #   none   - built-in rules only: fastest, no Ollama, no extra memory. The rules already lay out lists, letters, e-mails and
   #            paragraphs, and resolve clear corrections such as "Tuesday, no, Wednesday".
-  #   light, medium, high - the model also cleans the sentences that the rules cannot. Only safe
+  #   light, medium, high - an AI model (see llm below) also cleans the sentences that the rules cannot. Only safe
   #            edits are used: punctuation, fillers, stutters, corrections. It never adds a word.
   # The menu shows this as "Built-in rules only" and "Rules, plus AI for messy sentences". To have
   # your wording improved, hold the polish hotkey instead.
-  level: medium
-  # Level used for a whole hands-free speech; "none" = rules only.
-  handsfree_level: high
+  level: none
+  # The same choice for a whole hands-free speech. The menu sets both.
+  handsfree_level: none
   rules: true                   # false = completely raw ASR output
   spoken_punctuation: true      # "comma", "period", "new line", "at sign", ...
   remove_fillers: true
@@ -130,7 +130,8 @@ cleanup:
   #   Visual Studio Code: none
 
 # ---------------------------------------------------------------- optional local LLM (Ollama)
-# Entirely optional. With Ollama absent or stopped, LocalFlow logs it once and uses the rules text.
+# Entirely optional, and not contacted unless cleanup.level (or handsfree_level, per_app) asks for it or you
+# hold the polish hotkey. Needs Ollama (ollama.com) and the model: ollama pull gemma3:4b (3.3 GB).
 llm:
   enabled: auto                 # auto  = with an NVIDIA card, yes. Without one, LocalFlow times the
                                 #         model once and leaves Ollama alone if it is too slow to help
@@ -162,7 +163,8 @@ llm:
   segment_words: 400            # a long text is cleaned in sentence-aligned segments of about this
                                 #   many words, then joined. Lower it if the model is short on
                                 #   context; a segment that fails only affects itself.
-  keep_alive: 1800               # seconds the model stays in VRAM after a call (-1 = forever)
+  keep_alive: 300               # seconds the model stays in VRAM after its last use (-1 = forever). It also
+                                #   leaves the card at once when a game or another app needs the memory
   temperature: 0
   autostart_ollama: true        # if a health probe finds Ollama down and nothing named ollama* is
                                 #   running, start it (Ollama's own Startup shortcut does not

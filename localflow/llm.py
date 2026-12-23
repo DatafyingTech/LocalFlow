@@ -371,6 +371,9 @@ def context_needed(segment_words: int) -> int:
 RESIDENT_CACHE_S = 2.0
 # After a stall the model is asked again this often, each time after twice the wait. After that, only
 # when somebody dictates, at most every BREAKER_RECHECK_S: a real cleanup on a busy computer is not free.
+CARD_LOOK_S = 5.0  # between two looks at the free video memory while the model is loaded
+CARD_SHORT_MB = 500  # less than this left, and ...
+CARD_TAKEN_MB = 300  # ... this much of it taken by something else since: the model makes way
 BREAKER_PROBES = 5
 BREAKER_RECHECK_S = 600.0
 COLD_SKIP_LOG = "cleanup skipped: model was not loaded (warming it for next time)"
@@ -446,10 +449,16 @@ class OllamaClient:
         self._breaker_recheck_at = 0.0
         self.hold: Callable[[], bool] = lambda: False  # True: no warm-ups and probes now (a call is running)
         self._unreachable_at = 0.0
-        self.keep_alive = cfg.get("keep_alive", 600)
+        self.keep_alive = cfg.get("keep_alive", 300)
         self.temperature = float(cfg.get("temperature", 0))
         self.session = requests.Session()
         self.skip_when_cold = bool(cfg.get("skip_when_cold", True))
+        # Free video memory in MB, or None when it is not known. With it, the model leaves the card as soon as
+        # something else needs the room, and does not come back before there is room again.
+        self.card_free: Callable[[], int | None] = lambda: None
+        self._watch: threading.Timer | None = None
+        self._free_beside = 0  # what was free while the model was loaded and nothing else had changed yet
+        self._room_needed = 0
         self.last_ok = 0.0  # monotonic time of the last successful call (model known resident)
         self._warm_lock = threading.Lock()
         self._resident: bool | None = None  # cached /api/ps answer
@@ -634,9 +643,61 @@ class OllamaClient:
         with self._resident_lock:
             self._resident, self._resident_at = None, 0.0
 
-    def warm_now(self, level: str = "light") -> bool:
-        """Start a background warmup regardless of the idle timer (returns False if one is running)."""
-        if self.hold() or not self._warm_lock.acquire(blocking=False):
+    # ------------------------------------------------------------------ room on the card
+    def no_room(self) -> bool:
+        """The model had to leave the card, and the room it needs is still taken."""
+        if not self._room_needed:
+            return False
+        free = self.card_free()
+        if free is not None and free < self._room_needed:
+            return True
+        self._room_needed = 0
+        return False
+
+    def _answered(self) -> None:
+        """The model just answered, so it is loaded."""
+        self.last_ok = time.monotonic()
+        with self._resident_lock:
+            self._resident, self._resident_at = True, self.last_ok
+        if self._watch is None:
+            self._free_beside = 0
+            self._look_again()
+
+    def _look_again(self) -> None:
+        self._watch = threading.Timer(CARD_LOOK_S, self._look_at_card)
+        self._watch.daemon = True
+        self._watch.start()
+
+    def _look_at_card(self) -> None:
+        """Every few seconds while the model is loaded: unload it at once when the card gets short."""
+        self._watch = None
+        idle = self.keep_alive_s()
+        if not self.last_ok or (idle is not None and time.monotonic() - self.last_ok > idle):
+            return  # Ollama has unloaded it by itself
+        free = self.card_free()
+        if free is None:
+            return
+        self._free_beside = max(self._free_beside, free)
+        taken = self._free_beside - free
+        if free < CARD_SHORT_MB and taken >= min(CARD_TAKEN_MB, self._free_beside / 2) and taken > 0:
+            log.info("the graphics card has only %d MB left; unloading the cleanup model", free)
+            if self.unload():
+                time.sleep(1.0)  # until the driver counts the memory as free
+                self._room_needed = (self.card_free() or 0) + CARD_SHORT_MB
+            return
+        self._look_again()
+
+    def wait_warm(self, timeout: float) -> bool:
+        """Wait for a warm-up that is running. False if it takes longer."""
+        if not self._warm_lock.acquire(timeout=timeout):
+            return False
+        self._warm_lock.release()
+        return True
+
+    def warm_now(self, level: str = "light", *, asked: bool = False) -> bool:
+        """Start a background warmup regardless of the idle timer (returns False if one is running).
+        `asked`: the user wants the model now, so a full card is no reason to wait."""
+        if self.hold() or not asked and self.no_room() or not self._warm_lock.acquire(blocking=False):
             return False
 
         def _run():
@@ -654,7 +715,7 @@ class OllamaClient:
 
         Called the moment the PTT key goes down so the reload overlaps with the user speaking.
         """
-        if self.hold() or not self.needs_warm() or not self._warm_lock.acquire(blocking=False):
+        if self.hold() or not self.needs_warm() or self.no_room() or not self._warm_lock.acquire(blocking=False):
             return
 
         def _run():
@@ -812,9 +873,7 @@ class OllamaClient:
                     log.warning("LLM call failed: %s", fail)
                 return LLMResult(text, False, ms, fail)
             out = self._strip(content)
-            self.last_ok = time.monotonic()
-            with self._resident_lock:  # it just answered, so it is resident; no need to ask
-                self._resident, self._resident_at = True, self.last_ok
+            self._answered()
         except requests.ConnectTimeout:
             # Nothing answered the socket at all: Ollama is gone, not slow. Said plainly here so
             # the caller flips llm_ok back to False and the monitor starts watching for it.

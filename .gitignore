@@ -11,6 +11,7 @@ __pycache__/
 history.jsonl
 last_error.json
 llm_trial.json
+rules_default.json
 localflow.log
 localflow.log.*
 config.yaml

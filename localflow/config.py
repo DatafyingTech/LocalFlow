@@ -62,9 +62,9 @@ DEFAULTS: dict[str, Any] = {
         "gpu_mem_limit_mb": 3072,
     },
     "cleanup": {
-        # LLM level: none | light | medium | high. Rules below always run (they are ~1 ms).
-        "level": "medium",
-        "handsfree_level": "high",  # cleanup level for a whole hands-free speech (the enhanced pass)
+        # none = the built-in rules only | light, medium, high = plus the AI model. The rules always run (~1 ms).
+        "level": "none",
+        "handsfree_level": "none",  # the same choice for a whole hands-free speech
         "rules": True,  # set False for completely raw ASR output
         "spoken_punctuation": True,
         "remove_fillers": True,
@@ -122,7 +122,7 @@ DEFAULTS: dict[str, Any] = {
         # start Ollama ourselves when a probe finds it down and its own startup entry did not fire
         # (local hosts only; at most 3 attempts per session, 5 minutes apart)
         "autostart_ollama": True,
-        "keep_alive": 1800,  # seconds the model stays in VRAM after a call (-1 = forever); re-warmed on PTT press
+        "keep_alive": 300,  # seconds the model stays in VRAM after a call (-1 = forever); re-warmed on PTT press
         "temperature": 0,
     },
     "inject": {
@@ -223,6 +223,11 @@ def _seed_from_example(p: Path) -> bool:
         return False
 
 
+def merged(data: dict[str, Any]) -> dict[str, Any]:
+    """A config file's contents with the defaults for everything that is not in it."""
+    return _deep_merge(DEFAULTS, data)
+
+
 def load(path: Path | str | None = None) -> dict[str, Any]:
     p = Path(path) if path else CONFIG_PATH
     if not p.exists():
@@ -236,7 +241,7 @@ def load(path: Path | str | None = None) -> dict[str, Any]:
         data = yaml.safe_load(f) or {}
     if not isinstance(data, dict):
         raise ValueError(f"{p} must contain a YAML mapping")
-    return _deep_merge(DEFAULTS, data)
+    return merged(data)
 
 
 def save(cfg: dict[str, Any], path: Path | str | None = None) -> None:

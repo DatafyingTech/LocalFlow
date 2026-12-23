@@ -2,11 +2,10 @@
 LocalFlow installer (Windows 10/11 x64, Python 3.11-3.13).
 
 What it does:
-  1. pre-flight checks (Windows, 64-bit, Python, NVIDIA driver, free disk on BOTH the
-     LocalFlow drive and the user-profile drive Ollama writes to, Ollama)
+  1. pre-flight checks (Windows, 64-bit, Python, NVIDIA driver, free disk)
   2. creates .venv and installs the pinned requirements (CUDA runtime wheels, onnxruntime-gpu,
      onnx-asr, faster-whisper with --no-deps)
-  3. pulls the cleanup LLM with Ollama (gemma3:4b) if Ollama is available
+  3. offers an optional AI model for rewording (Ollama, 3.3 GB); the answer defaults to no
   4. writes config.yaml (from config.example.yaml when present)
   5. downloads the Parakeet ASR model (~2.5 GB, one time) into .\models and runs the smoke test
   6. runs the unit tests
@@ -24,7 +23,8 @@ Options:
                    with no console to answer from, the installer never installs Python by itself)
   -CPU             force the no-GPU configuration: installs requirements-cpu.txt instead
                    (no CUDA wheels, ~2 GB less), slower but works without NVIDIA
-  -SkipOllama      do not install/pull the optional cleanup LLM
+  -WithAI          download the optional AI model (gemma3:4b, 3.3 GB) without asking; needs Ollama
+  -SkipOllama      do not offer the optional AI model
   -SkipSmoke       do not download the model / run the ASR smoke test (the app then
                    downloads the model itself, with a notification, on its first run)
   -Autostart       register the per-user "LocalFlow" logon task without asking
@@ -42,6 +42,7 @@ param(
     [switch]$NoPythonInstall,
     [switch]$InstallPython,
     [switch]$CPU,
+    [switch]$WithAI,
     [switch]$SkipOllama,
     [switch]$SkipSmoke,
     [switch]$Autostart,
@@ -73,10 +74,10 @@ $PY_DOWNLOAD = "https://www.python.org/downloads/windows/"
 $PY_312_RELEASE = "https://www.python.org/downloads/release/python-3129/"
 $OLLAMA_DOWNLOAD = "https://ollama.com/download"
 $NVIDIA_DRIVERS = "https://www.nvidia.com/Download/index.aspx"
-# Disk is checked on two drives: the repo drive holds .venv + the ASR model, and the
-# user-profile drive holds Ollama's model store (%USERPROFILE%\.ollama, usually C:).
+# The repo drive holds .venv + the ASR model. Only the optional AI model goes elsewhere: Ollama keeps
+# it in %USERPROFILE%\.ollama, usually on C:.
 $MIN_DISK_REPO_GB = 5
-$MIN_DISK_PROFILE_GB = 4
+$MIN_DISK_AI_GB = 4
 $MIN_DISK_TEMP_GB = 4      # pip unpacks wheels in TEMP (on C:) before installing them
 $MIN_DRIVER = 525
 # Below this much video memory the full-precision speech model (measured: 3,019 MB) leaves
@@ -246,7 +247,7 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 }
 Ok "64-bit Windows"
 
-# --- free disk space: the repo drive AND the user-profile drive (Ollama's model store)
+# --- free disk space
 function Get-FreeGB([string]$path) {
     $qual = (Split-Path -Qualifier $path).TrimEnd(":")
     if (-not $qual) { return $null }
@@ -255,9 +256,7 @@ function Get-FreeGB([string]$path) {
 }
 
 $repoDrive = $null
-$profileDrive = $null
 try { $repoDrive = Get-FreeGB $root } catch { Warn "Could not check free space on the LocalFlow drive: $($_.Exception.Message)" }
-try { $profileDrive = Get-FreeGB $env:USERPROFILE } catch { Warn "Could not check free space on your user-profile drive: $($_.Exception.Message)" }
 
 if ($repoDrive) {
     if ($repoDrive.FreeGB -lt $MIN_DISK_REPO_GB) {
@@ -266,21 +265,6 @@ if ($repoDrive) {
     }
     Ok "$($repoDrive.FreeGB) GB free on drive $($repoDrive.Drive): - LocalFlow folder (need ~$MIN_DISK_REPO_GB GB)"
 }
-if ($profileDrive) {
-    $sameDrive = ($repoDrive -and $repoDrive.Drive -eq $profileDrive.Drive)
-    $needProfile = if ($sameDrive) { $MIN_DISK_REPO_GB + $MIN_DISK_PROFILE_GB } else { $MIN_DISK_PROFILE_GB }
-    if ($SkipOllama) {
-        Info "Skipping the Ollama disk check (-SkipOllama)."
-    } elseif ($profileDrive.FreeGB -lt $needProfile) {
-        Die "Only $($profileDrive.FreeGB) GB free on drive $($profileDrive.Drive): - that drive needs about $needProfile GB." `
-            "Ollama stores the cleanup model (gemma3:4b, ~3.3 GB) in $env:USERPROFILE\.ollama, which lives on $($profileDrive.Drive):. Free up space there, or re-run with -SkipOllama to install without the cleanup model."
-    } elseif (-not $sameDrive) {
-        Ok "$($profileDrive.FreeGB) GB free on drive $($profileDrive.Drive): - Ollama models in $env:USERPROFILE\.ollama (need ~$needProfile GB)"
-    } else {
-        Ok "same drive also holds $env:USERPROFILE\.ollama (need ~$needProfile GB in total)"
-    }
-}
-
 # pip unpacks every wheel in the temp folder before installing it. We redirect TEMP onto the
 # LocalFlow drive for the pip steps (see below), so this is only a warning - but if that
 # redirection fails, this is the drive that fills up.
@@ -541,17 +525,6 @@ if ($CPU) {
     Info "Continuing in CPU mode."
 }
 
-# --- Ollama (optional: text cleanup LLM)
-$ollamaCmd = Get-Command ollama -ErrorAction SilentlyContinue
-$ollamaRunning = $false
-try {
-    $r = Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 3 -UseBasicParsing
-    if ($r.StatusCode -eq 200) { $ollamaRunning = $true }
-} catch { }
-if ($ollamaCmd -and $ollamaRunning) { Ok "Ollama installed and running (optional LLM cleanup available)" }
-elseif ($ollamaCmd) { Warn "Ollama is installed but not running. Start it (search 'Ollama' in the Start menu) or run: ollama serve" }
-else { Warn "Ollama is not installed - LocalFlow will run with rules-only cleanup (still perfectly usable)." }
-
 # ---------------------------------------------------------------- 2. virtual environment
 $venvPy = Join-Path $root ".venv\Scripts\python.exe"
 
@@ -648,28 +621,36 @@ $env:TEMP = $oldTemp
 Remove-Item -Recurse -Force $pipTmp -ErrorAction SilentlyContinue
 Ok "packages installed"
 
-# ---------------------------------------------------------------- 4. optional LLM
-$ollamaReady = $false
-if ($SkipOllama) {
-    Info "Skipping Ollama (-SkipOllama)"
-} elseif (-not $ollamaCmd) {
-    Step "Optional cleanup LLM (Ollama) - not installed, skipping"
-    Info "LocalFlow works without it: the deterministic rules pass still removes fillers, applies"
-    Info "spoken punctuation, self-corrections, your dictionary and snippets."
-    Info "To add the smarter cleanup later:"
-    Info "  1. install Ollama from $OLLAMA_DOWNLOAD"
-    Info "  2. run:  ollama pull gemma3:4b"
-    Info "  3. set  cleanup.level: medium  in config.yaml (or pick it in the tray menu) and restart"
-} else {
-    Step "Pulling the cleanup LLM with Ollama (gemma3:4b, ~3 GB)"
-    $ok = $false
-    for ($i = 1; $i -le 3 -and -not $ok; $i++) {
-        & ollama pull gemma3:4b
-        if ($LASTEXITCODE -eq 0) { $ok = $true }
-        else { Warn "ollama pull failed (attempt $i of 3), retrying in 5 s..."; Start-Sleep 5 }
+# ---------------------------------------------------------------- 4. optional AI model
+# Dictation does not need it: the built-in rules clean the text. So it is offered once, with "no" as
+# the default, and an unattended run or an update never downloads it by itself.
+$aiReady = $false
+$addAI = [bool]$WithAI
+$ollamaCmd = Get-Command ollama -ErrorAction SilentlyContinue
+if (-not $WithAI -and -not $SkipOllama -and -not $Update -and -not $cpuMode -and (Test-CanPrompt)) {
+    Step "Optional: an AI model"
+    Info "Not needed for dictation: in our tests it changed little. It can reword a text when you ask for it"
+    Info "(hold Ctrl+Win+Alt), and takes a 3.3 GB download and 3.8 GB of video memory while in use."
+    $addAI = (Read-Host "    Add it now? [y/N]") -match '^\s*[yY]'
+}
+if ($addAI) {
+    $aiDrive = $null
+    try { $aiDrive = Get-FreeGB $env:USERPROFILE } catch { }
+    if (-not $ollamaCmd) {
+        Warn "The AI model runs in Ollama, which is not installed. Get it from $OLLAMA_DOWNLOAD, then run:  ollama pull gemma3:4b"
+    } elseif ($aiDrive -and $aiDrive.FreeGB -lt $MIN_DISK_AI_GB) {
+        Warn "Only $($aiDrive.FreeGB) GB free on drive $($aiDrive.Drive):, where Ollama keeps its models; the AI model needs about $MIN_DISK_AI_GB GB. Skipped."
+        Info "Later, with more room, run:  ollama pull gemma3:4b"
+    } else {
+        Step "Downloading the AI model (gemma3:4b, 3.3 GB)"
+        for ($i = 1; $i -le 3 -and -not $aiReady; $i++) {
+            & ollama pull gemma3:4b
+            if ($LASTEXITCODE -eq 0) { $aiReady = $true }
+            else { Warn "ollama pull failed (attempt $i of 3), retrying in 5 s..."; Start-Sleep 5 }
+        }
+        if ($aiReady) { Ok "gemma3:4b ready" }
+        else { Warn "Could not download gemma3:4b. LocalFlow works without it; to try again, run: ollama pull gemma3:4b" }
     }
-    if ($ok) { $ollamaReady = $true; Ok "gemma3:4b ready" }
-    else { Warn "Could not pull gemma3:4b. LocalFlow will run rules-only until you run: ollama pull gemma3:4b" }
 }
 
 # ---------------------------------------------------------------- 5. configuration
@@ -693,12 +674,6 @@ if ($useInt8) {
     & $venvPy -c "from localflow import config; c=config.load(); a=c['asr']; a['parakeet_quantization']=a['parakeet_quantization'] or 'int8'; config.save(c); print('    asr.parakeet_quantization: ' + a['parakeet_quantization'])"
 }
 $modelSize = if ($useInt8 -or ($cpuMode -and -not $FullPrecision)) { "0.7 GB" } else { "2.5 GB" }
-if (-not $ollamaReady -and -not $SkipOllama) {
-    # Leave cleanup.level at its default. LocalFlow already detects Ollama at runtime and
-    # falls back to rules-only when it is missing, so pinning the level here would quietly
-    # downgrade the user forever once they do install Ollama.
-    Info "Cleanup will run rules-only until Ollama is available; no config change needed."
-}
 
 # ---------------------------------------------------------------- 6. model + smoke test
 if ($SkipSmoke) {
@@ -722,7 +697,7 @@ if ($SkipSmoke) {
 }
 
 # ---------------------------------------------------------------- 6b. autostart
-# Signing out of Windows kills every app the user owns - LocalFlow and Ollama included - and
+# Signing out of Windows kills every app the user owns - LocalFlow included - and
 # signing back in restores neither. A per-user logon task is the only thing that brings
 # LocalFlow back on its own, so it is offered (default yes) on every interactive install.
 Step "Start LocalFlow automatically when you sign in"
@@ -835,10 +810,9 @@ Write-Host ""
 Write-Host "   Esc cancels. Right-click the dot (or the tray icon) for the menu." -ForegroundColor Gray
 if ($cpuMode) {
     Write-Host "   CPU mode: recognition takes noticeably longer than on a GPU, but it works." -ForegroundColor Yellow
-    Write-Host "   AI cleanup is timed once and stays off if this computer is too slow for it." -ForegroundColor Yellow
 }
-if (-not $ollamaReady -and -not $SkipOllama) {
-    Write-Host "   Rules-only cleanup (no Ollama). See README.md to add the LLM pass later." -ForegroundColor Yellow
+if ($aiReady) {
+    Write-Host "   The AI model is there: hold Ctrl+Win+Alt instead of Ctrl+Win to have your wording improved." -ForegroundColor Gray
 }
 if ($autoOn) {
     Write-Host "   LocalFlow will start by itself the next time you sign in to Windows." -ForegroundColor Gray
