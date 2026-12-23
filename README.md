@@ -607,13 +607,13 @@ synthetic input. Use it for chat, and if a game's rules forbid any synthetic inp
 
 The Android app is a floating dot, like the desktop one, that dictates through your PC.
 
-![The Flow Dot in each of its states](docs/images/flow-dot-states.png)
+![The dot on Android in each of its states](docs/images/android-dot.png)
 
 - **Long-press and hold** the dot to dictate one phrase. Release to send.
-- **Tap** it to start hands-free. It expands into a pill with a live waveform between an ✕ to
-  discard and a ✓ to send. Tap ✓ or the dot to finish.
-- The colours mean the same as on the desktop: grey idle, red listening, orange hands-free,
-  blue while your PC thinks, green when the text has landed, a red ring on an error.
+- **Tap** it to start hands-free. It stretches into a bar with your live voice between an ✕ to
+  discard and a ✓ to send.
+- **Nothing you say is lost** when the PC is asleep, busy or out of reach: the red mark stays, and a
+  tap sends the recording again.
 - The text is typed at the cursor of whatever field is focused, in any app. If an app blocks
   that, it goes to the clipboard and you paste it.
 
