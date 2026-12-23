@@ -208,3 +208,104 @@ def test_a_dictation_that_waits_for_the_engine_is_seen(app):
     t.join(5)
     app._queue.put(SimpleNamespace())
     assert shared.dictation_waiting()
+
+
+# ---------------------------------------------------------------- the streaming model
+class Recognizer:
+    """Hears one letter per 0.1 s."""
+
+    broken = False
+
+    def create_stream(self):
+        s = SimpleNamespace(heard=0, waiting=0)
+        s.accept_waveform = lambda rate, x: setattr(s, "waiting", s.waiting + x.size)
+        return s
+
+    def is_ready(self, s): return s.waiting >= RATE // 10
+
+    def decode_stream(self, s):
+        if self.broken:
+            raise RuntimeError("secret words")
+        s.waiting -= RATE // 10
+        s.heard += 1
+
+    def get_result(self, s): return "x" * s.heard
+
+
+@pytest.fixture
+def streaming(monkeypatch):
+    app = SimpleNamespace(cfg={}, _transcribe=lambda audio: "from the dictation engine")
+    engine = callasr.StreamingEngine(app)
+    monkeypatch.setattr(engine, "_load", Recognizer)
+    return engine
+
+
+def test_streaming_hears_only_what_is_new_and_keeps_segments_apart(streaming):
+    streaming.prepare()
+    assert streaming.own_thread
+    audio = np.zeros(RATE, np.float32)
+    assert streaming.partial("a", audio[:3200]) == "xx"
+    assert streaming.partial("b", audio[:1600]) == "x"
+    assert streaming.partial("a", audio[:4000]) == "xx"
+    assert streaming.partial("a", audio[:4800]) == "xxx"
+    for i in range(20):
+        streaming.partial(f"s{i}", audio[:1600])
+    assert len(streaming._streams) == streaming.KEEP
+    streaming.prepare()  # the next call starts from nothing, even where segment names repeat
+    assert streaming.partial("s19", audio[:1600]) == "x"
+
+
+def test_without_the_model_live_text_comes_from_the_dictation_engine(streaming, monkeypatch, caplog):
+    caplog.set_level("INFO")
+
+    def missing():
+        raise FileNotFoundError("not downloaded")
+
+    load, streaming._load = streaming._load, missing
+    streaming.prepare()
+    streaming.prepare()
+    assert not streaming.own_thread and streaming.partial("a", np.zeros(RATE)) == "from the dictation engine"
+    assert caplog.text.count("not downloaded") == 1
+    streaming._load = load  # downloaded since
+    streaming.prepare()
+    assert streaming.own_thread
+
+
+def test_a_failing_streaming_model_hands_over_without_logging_text(streaming, caplog):
+    caplog.set_level("DEBUG")
+    streaming.prepare()
+    streaming._recognizer.broken = True
+    assert streaming.partial("a", np.zeros(RATE, np.float32)) == "" and not streaming.own_thread
+    assert streaming.partial("a", np.zeros(RATE, np.float32)) == "from the dictation engine"
+    assert "RuntimeError" in caplog.text and "secret" not in caplog.text
+
+
+def test_the_live_thread_of_the_next_call_waits_for_the_last_one(streaming):
+    busy, release, order = threading.Event(), threading.Event(), []
+
+    def partial(seg_id, audio):
+        order.append(seg_id)
+        if seg_id == "first":
+            busy.set()
+            release.wait(10)
+            order.append("first done")
+        return "text"
+
+    streaming.partial = partial
+    streaming.ready = lambda: False
+    decoder = callasr.Decoder(streaming)
+    first, second = FakeCall(), FakeCall()
+    first.open = [("first", "me", 0.0, np.zeros(RATE))]
+    second.open = [("second", "me", 0.0, np.zeros(RATE))]
+    decoder.begin(first)
+    assert busy.wait(10)
+    decoder.end(first)
+    decoder.begin(second)
+    time.sleep(0.1)
+    assert order == ["first"]
+    release.set()
+    deadline = time.time() + 10
+    while not second.shown and time.time() < deadline:
+        time.sleep(0.01)
+    decoder.end(second)
+    assert order[:3] == ["first", "first done", "second"]

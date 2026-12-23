@@ -28,7 +28,7 @@ from . import audio as audiomod
 from . import autostart, cleanup, config, explorer_menu, gpu, inject, llm, modelfetch, winfocus
 from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
 from .call import CallManager
-from .callasr import SharedEngine
+from .callasr import SharedEngine, StreamingEngine
 from .captions import CaptionWindow
 from .history import History
 from .locks import FairLock
@@ -148,7 +148,7 @@ class App:
         )
         self.tray = Tray(menu_spec=self.menu_spec)
         self.calls = CallManager(
-            cfg, SharedEngine(self),
+            cfg, SharedEngine(self) if gpu.nvidia_present() else StreamingEngine(self),
             captions=CaptionWindow(cfg["call"], on_stop=self.stop_call, on_open=self.open_last_call,
                                    on_moved=self._captions_moved),
             notify=self.tray.notify,

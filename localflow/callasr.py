@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from . import modelfetch
 from .callaudio import RATE, Segment
 
 log = logging.getLogger("localflow.callasr")
@@ -68,6 +69,65 @@ class SharedEngine:
             return self._app._transcribe(audio)
 
 
+class StreamingEngine(SharedEngine):
+    """Live text from a small streaming model that runs next to the dictation engine, so captions
+    do not wait for a finished phrase. Until its package and model are there, or if it fails, live
+    text comes from the dictation engine."""
+
+    KEEP = 8  # segments of which the state is kept
+
+    def __init__(self, app: Any):
+        super().__init__(app)
+        self._recognizer: Any = None
+        self._streams: dict[str, tuple[Any, int]] = {}  # segment id -> (stream, samples it has heard)
+        self._logged = ""
+
+    def prepare(self) -> None:
+        self._streams.clear()
+        if self._recognizer is None:
+            try:
+                self._recognizer = self._load()
+            except Exception as e:
+                self._fall_back(f"{type(e).__name__}: {e}")
+                return
+        self.own_thread = True
+
+    def _load(self) -> Any:
+        import sherpa_onnx
+
+        folder = modelfetch.find(self._app.cfg, modelfetch.CAPTIONS)
+        if folder is None:
+            raise FileNotFoundError("the caption model is not downloaded yet")
+        encoder, decoder, joiner, tokens = (str(folder / name) for name in modelfetch.CAPTIONS.files)
+        return sherpa_onnx.OnlineRecognizer.from_transducer(
+            tokens=tokens, encoder=encoder, decoder=decoder, joiner=joiner, num_threads=1, provider="cpu",
+            enable_endpoint_detection=False)
+
+    def _fall_back(self, why: str) -> None:
+        self.own_thread = False
+        if why != self._logged:
+            self._logged = why
+            log.info("live captions come from the dictation engine (%s)", why)
+
+    def partial(self, seg_id: str, audio: np.ndarray) -> str:
+        if not self.own_thread:
+            return super().partial(seg_id, audio)
+        rec = self._recognizer
+        try:
+            stream, heard = self._streams.pop(seg_id, None) or (rec.create_stream(), 0)
+            stream.accept_waveform(RATE, audio[heard:])
+            while rec.is_ready(stream):
+                rec.decode_stream(stream)
+            text = rec.get_result(stream)
+        except Exception as e:
+            self._fall_back(type(e).__name__)
+            return ""
+        self._streams[seg_id] = (stream, audio.size)
+        while len(self._streams) > self.KEEP:
+            del self._streams[next(iter(self._streams))]
+        return text
+
+
 class Decoder:
     """Decodes the finished segments of every call in order, and live text in between."""
 
@@ -79,6 +139,7 @@ class Decoder:
         self._queue: collections.deque[tuple[Any, Segment]] = collections.deque()
         self._live: Any = None  # the call being recorded
         self._thread: threading.Thread | None = None
+        self._live_thread: threading.Thread | None = None
         self._retry_at = 0.0
         self._next_live_at = 0.0
         self._last_live = ""  # segment decoded last, so that the two sides take turns
@@ -91,7 +152,9 @@ class Decoder:
                 self._thread = threading.Thread(target=self._loop, name="call-decode", daemon=True)
                 self._thread.start()
             self._cond.notify_all()
-        threading.Thread(target=self._live_loop, args=(call,), name="call-live", daemon=True).start()
+            before = self._live_thread
+            self._live_thread = threading.Thread(target=self._live_loop, args=(call, before), name="call-live", daemon=True)
+            self._live_thread.start()
 
     def end(self, call: Any) -> None:
         with self._cond:
@@ -183,8 +246,10 @@ class Decoder:
         return True
 
     # -------------------------------------------------------------- live thread
-    def _live_loop(self, call: Any) -> None:
+    def _live_loop(self, call: Any, before: threading.Thread | None) -> None:
         """Live text from an engine that does not share the decode thread."""
+        if before is not None:
+            before.join()  # that of the last call: the engine serves one thread at a time
         self.engine.prepare()
         shown: dict[str, str] = {}
         while self._live is call and self.engine.own_thread:
