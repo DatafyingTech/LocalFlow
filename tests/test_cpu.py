@@ -1,4 +1,6 @@
 """Threads for speech recognition by the kind of processor, and the request for full speed."""
+import os
+import subprocess
 import sys
 
 import pytest
@@ -58,3 +60,11 @@ def test_full_speed_only_while_somebody_works(monkeypatch):
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_windows_accepts_the_request():
     assert cpu._throttling(1) and cpu._throttling(0)
+
+
+def test_numpy_starts_no_threads_of_its_own():
+    env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_NUM_THREADS"}
+    said = subprocess.run([sys.executable, "-c", "import localflow, os, sys; "
+                           "print(os.environ['OPENBLAS_NUM_THREADS'], 'numpy' in sys.modules)"],
+                          env=env, capture_output=True, text=True, timeout=60)
+    assert said.stdout.split() == ["1", "False"]
