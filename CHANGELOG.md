@@ -6,7 +6,7 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-22
+## [0.5.0] - 2026-12-23
 
 **Call mode: live captions of both sides of a call, and a transcript when it ends.** Hover over the
 dot and press **Call**. Dictation is also much faster on computers without an NVIDIA GPU.
