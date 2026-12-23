@@ -127,10 +127,9 @@ def test_split_on_pauses_cuts_at_the_quiet_part():
 def test_a_long_parakeet_clip_is_transcribed_in_pieces():
     lengths = []
     app = _bare_app(_LLMSpy(True))
-    app.engine = types.SimpleNamespace(name="parakeet", transcribe=lambda a: (lengths.append(a.size), "words")[1])
-    out = app._transcribe(np.ones(16000 * 75, np.float32) * 0.1)
-    assert len(lengths) >= 3 and max(lengths) <= 16000 * 30 and sum(lengths) == 16000 * 75
-    assert out == " ".join(["words"] * len(lengths))
+    app.engine = types.SimpleNamespace(name="parakeet", transcribe=lambda a: (lengths.append(a.size), "")[1])
+    assert app._transcribe(np.ones(16000 * 75, np.float32) * 0.1) == ""
+    assert len(lengths) >= 4 and max(lengths) <= 16000 * 20 and sum(lengths) >= 16000 * 75
 
 
 def test_whisper_gets_the_whole_clip():

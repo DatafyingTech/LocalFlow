@@ -59,7 +59,8 @@ def default_input_name() -> str:
 def rms(audio: np.ndarray) -> float:
     if audio.size == 0:
         return 0.0
-    return float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
+    flat = np.ascontiguousarray(audio, dtype=np.float32).ravel()
+    return float(np.sqrt(np.dot(flat, flat) / flat.size))
 
 
 def normalize(audio: np.ndarray, target_dbfs: float = -3.0, min_peak: float = 1e-4) -> np.ndarray:
@@ -70,7 +71,7 @@ def normalize(audio: np.ndarray, target_dbfs: float = -3.0, min_peak: float = 1e
     """
     if audio.size == 0:
         return audio
-    peak = float(np.max(np.abs(audio)))
+    peak = max(float(audio.max()), -float(audio.min()))
     if peak < min_peak:
         return audio
     target = 10 ** (target_dbfs / 20)
@@ -231,6 +232,11 @@ class Recorder:
         if not chunks:
             return np.zeros(0, dtype=np.float32)
         return np.concatenate(chunks).astype(np.float32, copy=False)
+
+    def blocks(self, first: int) -> list[np.ndarray]:
+        """The 20 ms blocks of the recording being made, from that one on."""
+        with self._lock:
+            return self._chunks[first:] if self._recording and not self._chunked else []
 
     def cancel(self) -> None:
         with self._lock:

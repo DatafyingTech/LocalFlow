@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from . import gpu
+from .ahead import Stopped
 from .config import resolve_path
 
 log = logging.getLogger("localflow.asr")
@@ -35,19 +38,54 @@ def cpu_threads(cpu_only: bool) -> int:
     return 0 if gpu.speech_on_nvidia() else min(CPU_APP_THREADS, os.cpu_count() or 1)
 
 
+# On the card, clips are padded to this length. ONNX Runtime then sees one shape only: any other one
+# costs it about 45 ms, and more memory for every new length until the limit is reached.
+CUDA_WINDOW_S = 20.0
+
+
 class CudaNotActiveError(RuntimeError):
     pass
 
 
+class Stop:
+    """Ends one transcription from another thread, within a few milliseconds."""
+
+    def __init__(self) -> None:
+        self._set = False
+        self._options: Any = None
+
+    def set(self) -> None:
+        self._set = True
+        if self._options is not None:
+            self._options.terminate = True
+
+    def is_set(self) -> bool:
+        return self._set
+
+    def attach(self, options: Any) -> None:
+        """`options.terminate` is set to True when the time comes."""
+        self._options = options
+        if self._set:
+            raise Stopped
+
+
 class Engine:
+    """What the app needs from a speech model: load, warmup, transcribe, unload, and these limits."""
+
     name = "base"
+    in_pieces = False  # may be given a recording piece by piece, cut at pauses
+    can_stop = False  # transcribe() takes a Stop
+    window_s = 0.0  # longest piece, 0 = any
 
     def load(self) -> None:
         raise NotImplementedError
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, stop: Stop | None = None) -> str:
         """audio: float32 mono 16 kHz in [-1, 1]. Returns text ('' for silence)."""
         raise NotImplementedError
+
+    def wake(self) -> None:
+        """Do a little work, so that a card that was resting is fast when it is needed."""
 
     def warmup(self) -> float:
         """Run one dummy inference; returns ms."""
@@ -367,6 +405,7 @@ def _find_sessions(obj: Any, depth: int = 0, seen: set[int] | None = None) -> di
 
 class ParakeetEngine(Engine):
     name = "parakeet"
+    in_pieces = can_stop = True
 
     def __init__(self, cfg: dict[str, Any], cpu_only: bool = False):
         self.cfg = cfg
@@ -376,6 +415,7 @@ class ParakeetEngine(Engine):
         self.allow_cpu = cpu_only or bool(cfg["asr"].get("allow_cpu_fallback", False))
         self.model = None
         self._providers: dict[str, list[str]] = {}
+        self._running = threading.local()
 
     def load(self) -> None:
         gpu.register_cuda_dlls(cpu_mode=self.allow_cpu)
@@ -431,15 +471,64 @@ class ParakeetEngine(Engine):
             if not self.allow_cpu:
                 raise CudaNotActiveError(msg)
             log.info("%s - %s", gpu.CPU_MODE_NOTE, msg)
+        asr = getattr(self.model, "asr", None)
+        if hasattr(asr, "_encoder"):
+            self.window_s = CUDA_WINDOW_S if self.on_gpu() else 0.0
+        for name in ("_encoder", "_decoder_joint"):
+            if hasattr(asr, name):
+                setattr(asr, name, _WithOptions(getattr(asr, name), self._running))
 
     def providers(self) -> dict[str, list[str]]:
         return dict(self._providers)
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, stop: Stop | None = None) -> str:
         assert self.model is not None, "call load() first"
-        audio = np.ascontiguousarray(audio, dtype=np.float32)
-        text = self.model.recognize(audio, sample_rate=16000)
-        return (text or "").strip()
+        import onnxruntime as ort
+
+        options = self._running.options = ort.RunOptions()
+        try:
+            if stop is not None:
+                stop.attach(options)
+            found = next(iter(self.model.asr.recognize_batch(*self._padded(audio))))
+        except Exception as e:
+            if stop is not None and stop.is_set():
+                raise Stopped from None
+            raise
+        finally:
+            self._running.options = None
+        return join_tokens(found.tokens) if found.tokens is not None else (found.text or "").strip()
+
+    def _padded(self, audio: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        size = max(1, audio.size)
+        if self.window_s:
+            window = int(self.window_s * 16000)
+            size = -(-size // window) * window
+        batch = np.zeros((1, size), np.float32)
+        batch[0, : audio.size] = audio
+        return batch, np.array([audio.size], np.int64)
+
+    def wake(self) -> None:
+        if self.window_s and self.model is not None:
+            asr = self.model.asr
+            asr._encode(*asr._preprocessor(*self._padded(np.zeros(1600, np.float32))))
+
+
+def join_tokens(tokens: list[str]) -> str:
+    """Text from the model's pieces of words. onnx-asr's own way loses the space in "by $2"."""
+    return re.sub(r"\s+(?=[.,?!:;%])", "", "".join(tokens)).strip()
+
+
+class _WithOptions:
+    """An ONNX Runtime session that runs with the options of the transcription it is part of."""
+
+    def __init__(self, session: Any, running: threading.local):
+        self._session, self._running = session, running
+
+    def run(self, outputs: Any, inputs: Any) -> Any:
+        return self._session.run(outputs, inputs, getattr(self._running, "options", None))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
 
 
 class WhisperEngine(Engine):
@@ -482,7 +571,7 @@ class WhisperEngine(Engine):
     def providers(self) -> dict[str, list[str]]:
         return dict(self._providers)
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, stop: Stop | None = None) -> str:
         assert self.model is not None
         audio = np.ascontiguousarray(audio, dtype=np.float32)
         segs, _info = self.model.transcribe(
