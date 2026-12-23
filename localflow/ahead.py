@@ -5,14 +5,13 @@ at each pause, so the model always hears whole sentences. A sentence becomes fin
 having heard what follows, still ends it at the same pause; the audio is then cut there. A window
 that grows long without such a place is cut inside a sentence, at a pause up to which two passes heard
 the same words if there is one: the next window starts a few seconds earlier, and the words that both
-heard join the two. A processor is spared the second pass (`once`): every window is cut that way.
+heard join the two, if it is known how many those are, and they agree. Otherwise it is a clean cut. A processor is spared the second pass (`once`): every window is cut that way.
 
 `Ahead` runs a Stitcher beside a recording, so that at most the last sentences are left to do when
 the key is released, and nothing if the user had paused first.
 """
 from __future__ import annotations
 
-import difflib
 import logging
 import re
 import threading
@@ -26,8 +25,14 @@ log = logging.getLogger("localflow.ahead")
 FRAME_S = 0.02
 PAUSE_S = 0.2  # quiet for this long counts as a pause
 OVERLAP_S = 4.0  # said again to the model after a cut inside a sentence
-JOIN_WORDS = 4  # so many equal words in a row join two windows
+JOIN_WORDS = 3  # so many words at least must agree where two windows are joined
 MAX_WINDOW_S = 20.0
+
+
+class Timed(str):
+    """A text that knows when each of its words began, in seconds."""
+
+    times: list[float] | None = None
 
 
 class Stopped(Exception):
@@ -73,28 +78,34 @@ def _plain(word: str) -> str:
     return re.sub(r"\W", "", word).lower()
 
 
+def _starts_with(words: list[str], first: list[str]) -> bool:
+    return len(first) <= len(words) and all(_plain(a) == _plain(b) for a, b in zip(words, first))
+
+
 def _ends_sentence(word: str) -> bool:
     return word.rstrip("\"')").endswith((".", "?", "!"))
 
 
-def join(before: list[str], after: list[str]) -> list[str] | None:
-    """One text from two that overlap: the end of `before` was heard again at the start of `after`.
-    None when it is not certain where they meet."""
-    a = [_plain(w) for w in before[-40:]]
-    b = [_plain(w) for w in after[:40]]
-    m = difflib.SequenceMatcher(None, a, b, autojunk=False).find_longest_match()
-    if m.size < JOIN_WORDS:
+def join(before: list[str], after: list[str], overlap: int) -> list[str] | None:
+    """One text from two that overlap: the last `overlap` words of `before` were heard again as the first
+    ones of `after`, give or take one, when the later window began inside a word. That number comes from
+    the audio. The words only confirm it: taken from the words alone, something said twice looks the same
+    as something heard twice, and one of them would be lost. None when they do not agree there, or would
+    agree nearly as well at another place close by."""
+    inside = range(1, overlap - 1)  # the first and the last word were at the edge of a window
+    if len(inside) < JOIN_WORDS or len(before) < overlap:
         return None
-    run = a[m.a: m.a + m.size]
-    for words in (a, b):
-        if sum(words[i: i + m.size] == run for i in range(len(words))) > 1:
-            return None  # said more than once
-    for words, at in ((a, m.a), (b, m.b)):  # "one two one two one two": it fits in several ways
-        shifted = words[at + 1: at + m.size]
-        if any(run[: m.size - k] == run[k:] for k in range(1, len(shifted) // 2 + 1)):
-            return None
-    half = m.size // 2  # each window is surest in its middle
-    return before[: len(before) - len(a) + m.a + half] + after[m.b + half:]
+    a, b = [_plain(w) for w in before[-overlap:]], [_plain(w) for w in after[: overlap + 4]]
+    wrong = {shift: sum(not 0 <= i + shift < len(b) or a[i] != b[i + shift] for i in inside) for shift in range(-4, 5)}
+    shift = min((-1, 0, 1), key=lambda k: (wrong[k], abs(k)))
+    allowed = len(inside) // 6
+    if wrong[shift] > allowed or any(n <= allowed + 1 for k, n in wrong.items() if k != shift):
+        return None
+    same = [i for i in inside if i + shift >= 1 and a[i - 1: i + 1] == b[i + shift - 1: i + shift + 1]]
+    if not same:
+        return None
+    seam = min(same, key=lambda i: abs(i - overlap / 2))  # each window is surest in its middle
+    return before[: len(before) - overlap + seam] + after[seam + shift:]
 
 
 class Stitcher:
@@ -113,6 +124,8 @@ class Stitcher:
         self.done: list[str] = []  # final words
         self._before: list[str] = []  # after a cut inside a sentence: the words up to `_cut`, from the last window
         self._cut = 0  # sample, counted from `start`
+        self._overlap = 0  # how many of those words the next window hears again
+        self._times: list[float] | None = None  # when each word of the last window began, in seconds, if the engine tells
         self._pauses: list[tuple[int, list[str]]] = []  # what was heard up to earlier pauses: (samples from `start`, words)
 
     def hear(self, audio: np.ndarray, at_pause: bool = False) -> list[str]:
@@ -121,32 +134,39 @@ class Stitcher:
         words = self._words(audio)
         size = audio.size - (self.start - start)
         if at_pause and self.once:
-            if words:
-                self._go_on(audio[audio.size - size:], words, size)
+            if words and size > self.sr * (OVERLAP_S + 2) and not self._go_on(audio[audio.size - size:], words, size):
+                self._final(words, size)
+                return []
         elif at_pause:
-            sure = [(upto, len(heard), heard) for upto, heard in reversed(self._pauses)  # heard twice, with the same words
-                    if len(heard) < len(words) and [*map(_plain, heard)] == [*map(_plain, words[: len(heard)])]]
+            sure = [(upto, len(heard), heard) for upto, heard in reversed(self._pauses) if _starts_with(words, heard)]
             for upto, n, heard in sure if size > self.keep_s * self.sr else ():
-                if _ends_sentence(heard[-1]) and _ends_sentence(words[n - 1]):
+                if n < len(words) and _ends_sentence(heard[-1]) and _ends_sentence(words[n - 1]):
                     self._final(words[:n], upto)
                     return words[n:]
             if words:
                 self._pauses.append((size, words))
-            if sure and size > self.long_s * self.sr:
+            if sure and size > self.long_s * self.sr and sure[0][1] < len(words):
                 upto, n, _ = sure[0]
-                self._go_on(audio[audio.size - size:], words[:n], upto)
+                self._go_on(audio[audio.size - size:], words[:n], upto, later=len(words) - n)
         return words
 
     def _words(self, audio: np.ndarray) -> list[str]:
-        words = self.decode(audio).split()
+        words = self._heard(audio)
         if not self._before:
             return words
-        both = join(self._before, words)
+        both = join(self._before, words, self._overlap)
         if both is not None:
             return both
         self._final(self._before, self._cut)  # a clean cut then
         rest = audio[self._cut:]
-        return self.decode(rest).split() if rest.size else []
+        return self._heard(rest) if rest.size else []
+
+    def _heard(self, audio: np.ndarray) -> list[str]:
+        text = self.decode(audio)
+        words = text.split()
+        times = getattr(text, "times", None)
+        self._times = times if times is not None and len(times) == len(words) else None
+        return words
 
     def _final(self, words: list[str], size: int) -> None:
         self.done += words
@@ -165,15 +185,26 @@ class Stitcher:
         if not words or not self._go_on(audio, words, at):
             self._final(words, at)
 
-    def _go_on(self, audio: np.ndarray, words: list[str], at: int) -> bool:
+    def _go_on(self, audio: np.ndarray, words: list[str], at: int, later: int = 0) -> bool:
         """`words` were heard up to `at`, inside a sentence: the next window starts a little earlier.
-        False if that is hardly any progress."""
+        False when that is hardly any progress, or when nobody knows how many words lie in between.
+        `later`: so many more words were heard after `at`."""
         again = at / self.sr - OVERLAP_S
         if again < 2.0:
             return False
-        back = quietest(audio, self.sr, max(1.0, again - 2.0), again)
+        for upto, heard in reversed(self._pauses):  # an earlier pass that ended there tells it
+            if again - 2.0 <= upto / self.sr <= again + 1.0 and upto >= 2.0 * self.sr and _starts_with(words, heard):
+                back, overlap = upto, len(words) - len(heard)
+                break
+        else:
+            if self._times is None:
+                return False
+            back = quietest(audio, self.sr, max(1.0, again - 2.0), again)
+            overlap = sum(t >= back / self.sr - 0.05 for t in self._times) - later
+        if overlap < 1 or overlap > len(words):
+            return False
         self._before, self._pauses = words, []
-        self._cut = at - back
+        self._cut, self._overlap = at - back, overlap
         self.start += back
         return True
 
@@ -195,8 +226,8 @@ class Ahead:
     """Transcribes a recording while it is made.
 
     `blocks(n)` gives the recorder's 20 ms blocks from the nth on. `decode(audio, stop)` transcribes;
-    `free()` says whether the engine may be used now. It works when `min_s` of speech are new. `cost_s(seconds)` is how long a window of that
-    length takes here, `rest` how many times as long as it worked the engine then rests. `wake()` keeps
+    `free()` says whether the engine may be used now. It works when `min_s` of speech are new.
+    `cost_s(seconds)` is how long a window of that length takes here, `rest` how many times as long as it worked the engine then rests. `wake()` keeps
     a graphics card fast. `repair()` is tried once when the engine fails, while the user still speaks.
     """
 
@@ -206,8 +237,8 @@ class Ahead:
 
     def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
                  stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], None] | None = None,
-                 repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S, keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False,
-                 rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
+                 repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S,
+                 keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False, rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
         self._blocks, self._decode, self._new_stop, self._free = blocks, decode, stop, free
         self._wake, self._repair = wake, repair
         self.sr, self.max_s, self.min_s, self.rest, self.cost_s = sr, max_s, min_s, rest, cost_s

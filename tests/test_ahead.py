@@ -10,7 +10,7 @@ import pytest
 np = pytest.importorskip("numpy")
 
 from localflow import ahead  # noqa: E402
-from localflow.ahead import Ahead, Stitcher, Stopped, join  # noqa: E402
+from localflow.ahead import Ahead, Stitcher, Stopped, Timed, join  # noqa: E402
 
 SR = 16000
 STEP = 1 / 4096
@@ -41,14 +41,17 @@ class Speech:
         level = np.round((np.asarray(audio, np.float64) - 0.1) / STEP).astype(int)
         level[np.asarray(audio) < 0.05] = -1
         edges = np.flatnonzero(np.diff(np.concatenate(([-1], level, [-1]))))
-        out = []
+        out, times = [], []
         for a, b in zip(edges[:-1], edges[1:]):
             if level[a] >= 0:
                 out.append(self.words[level[a]] if b - a > WORD * 0.7 else "mumble")
+                times.append(a / SR)
         if out:
             out[0] = out[0][0].upper() + out[0][1:]
             out[-1] = out[-1].rstrip(".,") + "."
-        return " ".join(out)
+        text = Timed(" ".join(out))
+        text.times = times
+        return text
 
     @property
     def text(self) -> str:
@@ -83,6 +86,10 @@ def live(speech: Speech, until: float | None = None, cost: float = 0.03, **pace)
             now[0] += cost
         now[0] += 0.03
     return a, speech.audio[:size]
+
+
+def plain(text):
+    return [w.lower().strip(".,") for w in text.split()]
 
 
 class Flag:
@@ -135,10 +142,17 @@ def test_words_said_again_and_again_are_all_kept(phrase):
 
 def test_join():
     a, b = "the quick brown fox jumps over the lazy".split(), "Brown fox jumps over the lazy dog.".split()
-    assert " ".join(join(a, b)) == "the quick brown fox jumps over the lazy dog."
-    assert join("a b c d".split(), "x y z".split()) is None
-    assert join("one two one two one two".split(), "one two one two one two one two".split()) is None
-    assert join([], ["a"]) is None and join(["a"], []) is None
+    assert " ".join(join(a, b, 6)) == "the quick brown fox jumps over the lazy dog."
+    assert join(a, b, 7) == join(a, b, 6) and join(a, b, 8) is None  # one off is possible, two is not
+    assert " ".join(join(a, ["mumble", *b], 6)) == "the quick brown fox jumps over the lazy dog."
+    assert join("a b c d e f".split(), "u v w x y z".split(), 6) is None
+    same = "one two one two one two one two".split()
+    assert join(same, same, 8) is None  # it would fit two words further on as well
+    assert join([], ["a"], 1) is None and join(["a"], [], 1) is None
+    misheard = join("p q r s t u v w x".split(), "q r s t you v w x y".split(), 8)
+    assert misheard is not None and len(misheard) == 10
+    said = "on monday from nine to five on tuesday from nine to five".split()
+    assert join(said, said[7:] + ["on"], 5) == said + ["on"]
 
 
 @pytest.mark.parametrize("seed", range(4))
@@ -155,6 +169,17 @@ def test_a_full_stop_at_a_pause_counts_only_if_the_model_keeps_it():
     s = Speech("I think | we should go. | Then we eat | and sleep. |")
     a, audio = live(s, keep_s=0.0)
     assert a.finish(audio) == s.text and a._text.done[:5] == "I think we should go.".split()
+
+
+def test_an_engine_without_word_times_gets_clean_cuts():
+    for seed in range(4):
+        s = Speech(long_script(seed))
+        for pace in (CPU, dict(keep_s=12.0, min_s=0.6)):
+            a, audio = live(Speech(long_script(seed)), **pace)
+            speech = Speech(long_script(seed))
+            a, audio = live(speech, **pace)
+            speech_text = a.finish(audio)
+            assert plain(speech_text) == plain(s.text)
 
 
 # ---------------------------------------------------------------- how much is left at the end
