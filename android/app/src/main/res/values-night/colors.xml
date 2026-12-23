@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#0D121A</color>
+    <color name="page_scrim">#EB0D121A</color>
+    <color name="card">#171E2A</color>
+    <color name="text">#E9EEF5</color>
+    <color name="text_soft">#9BA7B8</color>
+    <color name="hairline">#263041</color>
+    <color name="field">#111721</color>
+    <color name="field_line">#3A4659</color>
+    <color name="accent">#8AB8FF</color>
+    <color name="on_accent">#0B1730</color>
+    <color name="tonal">#243247</color>
+    <color name="on_tonal">#BBD4FF</color>
+    <color name="press">#268AB8FF</color>
+    <color name="good">#4ADE80</color>
+    <color name="bad">#FF8A83</color>
+    <color name="todo">#667388</color>
+    <color name="switch_track">#4A576B</color>
+</resources>

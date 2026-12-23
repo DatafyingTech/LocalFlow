@@ -1,12 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Same palette as localflow/ui.py so the phone dot matches the desktop Flow Dot. -->
-    <color name="dot_bg">#1F2937</color>
-    <color name="dot_idle">#6B7280</color>
-    <color name="dot_listening">#EF4444</color>
-    <color name="dot_handsfree">#F97316</color>
-    <color name="dot_processing">#3B82F6</color>
-    <color name="dot_done">#22C55E</color>
-    <color name="dot_error">#EF4444</color>
-    <color name="icon_bg">#111827</color>
+    <color name="page">#F2F4F8</color>
+    <color name="page_scrim">#EBF2F4F8</color>
+    <color name="card">#FFFFFF</color>
+    <color name="text">#141B26</color>
+    <color name="text_soft">#586373</color>
+    <color name="hairline">#E4E8EF</color>
+    <color name="field">#F6F8FB</color>
+    <color name="field_line">#C9D1DD</color>
+    <color name="accent">#1F62D0</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="tonal">#E6EDFA</color>
+    <color name="on_tonal">#1B4FA8</color>
+    <color name="press">#1F1F62D0</color>
+    <color name="good">#15803D</color>
+    <color name="bad">#C4352D</color>
+    <color name="todo">#9AA5B5</color>
+    <color name="switch_track">#B9C2CF</color>
+
+    <!-- The dot's own surface (DotArt.kt), the same in both themes -->
+    <color name="face_top">#2D3746</color>
+    <color name="face_bottom">#171E2A</color>
+    <color name="voice">#FF5A52</color>
 </resources>
