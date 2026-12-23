@@ -51,7 +51,10 @@ class Captions:
     def begin(self): self.rows.clear()
     def show(self, seg_id, kind, t0, text, live): self.rows[seg_id] = (kind, t0, text, live)
     def remove(self, seg_id): self.rows.pop(seg_id, None)
-    def status(self, text, seconds, levels): self.states.append(text)
+    def status(self, text, seconds, levels):
+        self.states.append(text)
+        self.order.append("status")
+
     def finishing(self): self.order.append("finishing")
     def unsaved(self): self.order.append("unsaved")
     def saved(self, has_file, message): self.messages.append((has_file, message))
@@ -377,6 +380,15 @@ def test_a_transcript_that_cannot_be_saved_can_be_copied(rig, blocked, monkeypat
     assert all(copied[0].count(t) == 1 for t in TEXTS.values())
     rig.manager.shutdown(timeout=0.2)
     assert rig.captions.messages == [(False, "It could not be saved.")] and not rig.manager.unsaved
+
+
+def test_the_title_stays_after_stop_while_the_transcript_cannot_be_saved(rig, blocked):
+    blocked.parent.parent.write_text("x")
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
+    rig.wait(lambda m: m.unsaved)
+    time.sleep(0.3)
+    order = rig.captions.order
+    assert "status" in order and "status" not in order[order.index("finishing"):]
 
 
 def test_a_transcript_is_saved_as_soon_as_it_can_be(rig, blocked):
