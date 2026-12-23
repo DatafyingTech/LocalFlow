@@ -75,6 +75,9 @@ class FakePill(FakeTray):
     def set_suppressed(self, on):
         pass
 
+    def set_call(self, active):
+        self.in_call = active
+
 
 class FakeRecorder:
     sr = 16000
@@ -109,6 +112,7 @@ def app(tmp_path, monkeypatch):
     cfg["asr"]["engine"] = "whisper"
     cfg["server"]["enabled"] = False
     cfg["history"]["path"] = str(tmp_path / "history.jsonl")
+    cfg["call"]["folder"] = str(tmp_path / "calls")
     a = lf.App(cfg, tmp_path / "config.yaml")  # must not raise
     a.llm_mon.start = lambda: False
     return a

@@ -27,6 +27,9 @@ from . import __version__
 from . import audio as audiomod
 from . import autostart, cleanup, config, explorer_menu, inject, llm, winfocus
 from .asr import CudaNotActiveError, create_engine, download_size, model_is_cached, parakeet_quantization
+from .call import CallManager
+from .callasr import SharedEngine
+from .captions import CaptionWindow
 from .history import History
 from .locks import FairLock
 from .hotkeys import Hotkeys
@@ -95,6 +98,8 @@ def setup_logging(debug: bool) -> None:
 
 
 class App:
+    calls: CallManager | None = None
+
     def __init__(self, cfg: dict, cfg_path: Path):
         self.cfg = cfg
         self.cfg_path = cfg_path
@@ -138,9 +143,17 @@ class App:
             on_click=self.toggle_handsfree,
             on_moved=self._pill_moved,
             menu_spec=self.menu_spec,
+            call_spec=self.call_spec,
             enabled=bool(cfg["ui"].get("overlay", True)),
         )
         self.tray = Tray(menu_spec=self.menu_spec)
+        self.calls = CallManager(
+            cfg, SharedEngine(self),
+            captions=CaptionWindow(cfg["call"], on_stop=self.stop_call, on_open=self.open_last_call,
+                                   on_moved=self._captions_moved),
+            notify=self.tray.notify,
+            on_active=lambda active: self.pill.set_call(active),
+        )
         self.hotkeys = Hotkeys(
             cfg["hotkeys"],
             on_ptt_start=self.start_recording,
@@ -216,10 +229,18 @@ class App:
 
         hf_label = "Stop hands-free" if self.handsfree else "Start hands-free dictation"
         pause_item = ("cmd", "Resume (reload models)", self.resume) if self.paused else ("cmd", "Pause (free GPU)", self.pause)
+        if self.calls.active:
+            calls = [("cmd", "Stop call transcript", self.stop_call), ("cmd", "Show captions", self.calls.show_captions)]
+        else:
+            calls = [("cmd", "Start call transcript", self.start_call)]
         return [
             ("label", f"LocalFlow {__version__} — {self.state}"),
             ("sep",),
             ("cmd", hf_label, self.toggle_handsfree),
+            *calls,
+            ("cmd", "Open last call transcript", self.open_last_call),
+            ("cmd", "Open transcripts folder", self.calls.open_folder),
+            ("sep",),
             ("cmd", "Re-paste last (Shift+Alt+Z)", self.repaste),
             pause_item,
             ("sep",),
@@ -247,6 +268,43 @@ class App:
             ("cmd", "Restart LocalFlow", self.restart),
             ("cmd", "Quit LocalFlow", self.quit),
         ]
+
+    # ------------------------------------------------------------------ calls
+    def call_spec(self) -> list:
+        """Buttons of the panel next to the dot."""
+        if self.calls.active:
+            return [("Stop", self.stop_call), ("Captions", self.calls.show_captions)]
+        items = [("Call", self.start_call)]
+        if self.calls.last_transcript is not None:
+            items.append(("Last transcript", self.open_last_call))
+        return items
+
+    def start_call(self) -> None:
+        """Record at once. Speech is decoded as soon as the engine is there."""
+        if self.load_error:
+            self.tray.notify(f"{self.load_error}\n{self.LOAD_REMEDY}", "LocalFlow: speech engine")
+            return
+        self.calls.start()
+        if self.paused:
+            threading.Thread(target=self.resume, name="call-resume", daemon=True).start()
+
+    def stop_call(self) -> None:
+        self.calls.stop()
+
+    def open_last_call(self) -> None:
+        self.calls.open_last()
+
+    def _captions_moved(self, x: int, y: int, w: int, h: int) -> None:
+        self.cfg["call"].update(caption_x=x, caption_y=y, caption_w=w, caption_h=h)
+        self.save_cfg()
+
+    def _call_needs_engine(self) -> bool:
+        """Tell the user when a call is using the speech engine, so it cannot be unloaded now."""
+        if self.calls is None or not self.calls.busy:
+            return False
+        self.tray.notify("Stop the call transcript first." if self.calls.active else
+                         "The last call transcript is still being written. Try again in a moment.", "LocalFlow")
+        return True
 
     # ------------------------------------------------------------------ state / settings
     def set_state(self, state: str, text: str | None = None) -> None:
@@ -372,6 +430,8 @@ class App:
         if self.busy():
             self.tray.notify("LocalFlow is busy. Finish this dictation, then try again.", "LocalFlow")
             return
+        if self._call_needs_engine():
+            return
         want_int8 = not self.low_vram_on()
         self.cfg["asr"]["parakeet_quantization"] = "int8" if want_int8 else None
         self.save_cfg()
@@ -451,6 +511,10 @@ class App:
 
     def pause(self, auto: bool = False) -> None:
         """Unload Parakeet and evict gemma from VRAM. PTT only beeps until Resume."""
+        if auto and self.calls is not None and self.calls.busy:
+            return  # the call itself may be the fullscreen window
+        if not auto and self._call_needs_engine():
+            return
         with self._pause_lock:
             if self.paused or not self.ready:
                 return
@@ -667,6 +731,7 @@ class App:
         self.set_state("idle")
         self.tray.set_state("idle", f"LocalFlow {__version__} — hold {'+'.join(sorted(self.hotkeys.ptt))} to talk")
         log.info("LocalFlow %s ready.", __version__)
+        self.calls.recover()
 
     # ------------------------------------------------------------------ recording
     def start_recording(self, polish: bool = False) -> None:
@@ -1317,6 +1382,8 @@ class App:
         """
         log.info("restart requested from the menu")
         self._finish_in_flight()
+        if self.calls is not None:
+            self.calls.shutdown()  # before the hard exit below can cut it off
         pid = os.getpid()
         repo = str(config.PROJECT_DIR)
         pyw = str(Path(sys.executable).with_name("pythonw.exe"))
@@ -1351,6 +1418,8 @@ class App:
             self.fullscreen.stop()
             self.hotkeys.stop()
             self.recorder.close()
+            if self.calls is not None:
+                self.calls.shutdown()
             self.pill.stop()
             srv, self.server = self.server, None
             if srv is not None:
