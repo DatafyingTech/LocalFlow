@@ -119,6 +119,7 @@ def app(tmp_path, monkeypatch):
     cfg["server"]["enabled"] = False
     cfg["history"]["path"] = str(tmp_path / "history.jsonl")
     cfg["call"]["folder"] = str(tmp_path / "calls")
+    cfg["ui"]["show_tour"] = False
     a = lf.App(cfg, tmp_path / "config.yaml")  # must not raise
     a.llm_mon.start = lambda: False
     return a

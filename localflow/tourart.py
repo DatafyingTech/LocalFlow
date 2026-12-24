@@ -19,7 +19,8 @@ WIDTH, PAD = 356, 20  # of the text, and around it
 MARGIN = 26  # room for the shadow and the tail
 CORNER = 13
 TAIL, TAIL_HALF, LEAN = 13, 11, 14  # its length, half its base, and how far its tip may lean
-GAP = 4  # between the tip and what it points at
+GAP = 8  # between the tip and what it points at, with room for the ring around that
+RING, RING_ROOM = 3.5, 14  # how far the ring is from what it surrounds, and the room for its light
 EDGE = 8  # least distance from the edge of the screen
 LINE = 21
 FIELD_LINES, FIELD_PAD = 4, 8
@@ -30,6 +31,7 @@ INK, SOFT = "#eef2f7", "#a9b4c4"
 FIELD, FIELD_RIM, FIELD_LIT = "#121823", "#465266", "#5aa7ff"
 BLUE, BLUE_LIT, GREY, GREY_LIT = "#2563eb", "#3b7bf6", "#3a4658", "#4b596e"
 LINK, GOOD, BAD = "#8cc2ff", "#4ade80", "#fbb35c"
+LIGHT = _rgb("#6cb4ff")
 KEY, KEY_EDGE, KEY_RIM = "#414e62", "#0f1520", "#66758c"
 
 Rect = tuple[int, int, int, int]  # left, top, right, bottom
@@ -284,7 +286,7 @@ def _surface(width: int, height: int, scale: float, side: str, base: float, lean
     cover = np.clip(0.5 - d * scale, 0, 1)
     up = np.clip(1 - y / h, 0, 1)[..., None]
     rgb = BOTTOM + (TOP - BOTTOM) * up
-    rgb = rgb + (WHITE - rgb) * np.clip(0.5 + (d + 1) * scale, 0, 1)[..., None] * (0.19 + 0.07 * up)
+    rgb = rgb + (WHITE - rgb) * np.clip(0.5 + (d + 1) * scale, 0, 1)[..., None] * (0.27 + 0.03 * up)
     soft = _box(x - w / 2, y - h / 2 - 6, w / 2, h / 2, CORNER)
     shadow = np.maximum(0.38 * _smooth(19, -9, soft) ** 1.6, 0.16 * _smooth(5, -2, d))
     shadow = np.maximum(shadow, 0.45 * np.clip(0.5 - (d - 0.8) * scale, 0, 1))  # a dark hairline, for white pages
@@ -374,6 +376,20 @@ def draw(layout: Layout, spot: Spot, *, lit: str = "", focus: str = "", in_field
                 colour = INK if lit == "link" else colour
             pencil.text((x + margin, y + margin), text, font=_font(size * layout.scale, kind in ("bold", "link")), fill=colour, anchor="lm")
     return picture
+
+
+def ring(width: int, height: int, corner: float, scale: float, pulse: float = 0.0) -> Image.Image:
+    """A line of light around something of that size, RING_ROOM bigger on every side. `pulse`, 0 to 1: how far
+    it has swollen."""
+    room = round(RING_ROOM * scale)
+    y, x = np.mgrid[-room:height + room, -room:width + room].astype(np.float32)
+    w, h = width / scale, height / scale
+    d = np.abs(_box((x + 0.5) / scale - w / 2, (y + 0.5) / scale - h / 2, w / 2, h / 2, corner) - RING - 2.5 * pulse)
+    line = np.clip(0.5 - (d - 0.8) * scale, 0, 1)
+    glow = (0.3 + 0.35 * pulse) * np.exp(-d / (1.8 + 0.8 * pulse)) * _smooth(8, 4, d)
+    colour = LIGHT + (WHITE - LIGHT) * 0.35 * pulse
+    alpha = np.maximum(0.85 * line, glow)[..., None]
+    return Image.fromarray((np.dstack((np.broadcast_to(colour, (*d.shape, 3)), alpha)) * 255 + 0.5).astype(np.uint8), "RGBA")
 
 
 def corner(layout: Layout, spot: Spot) -> tuple[int, int]:

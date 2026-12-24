@@ -2,8 +2,8 @@
 
 It starts by itself once, on a new install (`ui.show_tour`, which only config.example.yaml switches on), and
 from the menu at any time. It explains and points. It never records, calls or downloads by itself, and changes
-no setting but its own. The bubble never takes the keyboard. Only the practice field does, because a dictation
-goes to the window that has it.
+no setting but its own. It takes the keyboard for the practice field only, because a dictation goes to the
+window that has it, and when somebody opened it from the menu.
 
 Everything here runs on the thread of the dot, except what is marked "any thread".
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import math
 import threading
 import time
 from ctypes import wintypes
@@ -30,11 +31,13 @@ SAMPLE = "“Shopping list: milk, eggs and bread.”"
 STEPS = ("welcome", "dictate", "longer", "calls", "notes", "pause", "ready")
 POINTS_AT = {"calls": "headphones", "notes": "notes"}  # and all others at the dot
 MOVE_S, FRAME_MS = 0.28, 17
+PULSES, PULSE_S = 2, 1.5  # of the ring around what the bubble points at
 CALM_S, PATIENCE_S = 1.5, 600  # how long the start waits at least, and for a quiet moment at most
 SHORT_CALL_S = 600  # after a longer call the tour does not come back by itself
 AFTER_CALL_MS = 2500
 ESC_S = 0.6  # Esc within this time of a recording belongs to the recording
 MENU_CLASS, MN_GETHMENU = "#32768", 0x01E1
+WS_EX_TRANSPARENT = 0x20  # lets the mouse through
 KEY_NAMES = {"win": "Win", "ctrl": "Ctrl", "esc": "Esc", "caps_lock": "Caps Lock"}
 ACTIVE = ("listening", "handsfree", "processing")
 
@@ -43,6 +46,9 @@ if hasattr(ctypes, "WinDLL"):
     for _f, _args, _result in (
         (_u32.GetForegroundWindow, [], wintypes.HWND),
         (_u32.SetForegroundWindow, [wintypes.HWND], wintypes.BOOL),
+        (_u32.GetWindowLongW, [wintypes.HWND, ctypes.c_int], wintypes.LONG),
+        (_u32.SetWindowLongW, [wintypes.HWND, ctypes.c_int, wintypes.LONG], wintypes.LONG),
+        (_u32.SetWindowPos, [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT], wintypes.BOOL),
         (_u32.IsWindowVisible, [wintypes.HWND], wintypes.BOOL),
         (_u32.FindWindowW, [wintypes.LPCWSTR, wintypes.LPCWSTR], wintypes.HWND),
         (_u32.SendMessageW, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], ctypes.c_ssize_t),
@@ -85,15 +91,16 @@ def page(app: Any, name: str, *, in_menu: bool = False) -> Page:
         return Page("Talk instead of typing", f"Hold {ptt}, talk, and let go. Try it and say:", say=SAMPLE, practice=True)
     if name == "longer":
         return Page("For longer texts", "Click the dot, talk, and click it again." + (f" Tapping {ptt} twice does the same." if twice else ""),
-                    practice=True, rows=tuple(row for row in ((cancel, "throws a recording away"), (repaste, "pastes your last text again")) if row[0]))
+                    practice=True, rows=tuple(row for row in ((cancel, "cancels a recording"), (repaste, "pastes your last text again")) if row[0]))
     if name == "calls":
         opens = "opens" if cfg["call"].get("open_when_done", True) else "is saved"
-        return Page("Captions for your calls", f"Click the headphones to see what both sides say. When you stop, the transcript {opens}.",
-                    warning="Tell the others about it first, and get their consent.")
+        return Page("Captions for your calls", "Move the mouse over the dot and click the headphones. You see what both sides say, and the "
+                    f"transcript {opens} when you stop.",
+                    warning="Tell everyone on the call first, and get their consent.")
     if name == "notes":
-        first = "" if app.notes_model.ready else f" and asks before it downloads its AI model ({app.notes_setup.total / 1e9:.1f} GB)"
-        return Page("Notes after a call", "The notepad drafts your work notes, and an e-mail to the caller. Check them before you use them.",
-                    note=f"It appears after your first call{first}.")
+        first = "" if app.notes_model.ready else f" The first click asks before it downloads the AI model ({app.notes_setup.total / 1e9:.1f} GB)."
+        return Page("Notes after a call", "After a call, a notepad is there too, beside the headphones. It drafts your work notes, and an e-mail to the caller.",
+                    note=f"Check the drafts before you use them.{first}")
     if name == "pause":
         label = _entry(app, app.pause, app.resume)[1]
         if app.paused:
@@ -103,10 +110,10 @@ def page(app: Any, name: str, *, in_menu: bool = False) -> Page:
         return Page("Is the computer slow right now?", f"Right-click the dot and choose **{label}**. Resume brings it back in a few seconds.",
                     note=f"For games and presentations, **{_entry(app, app.toggle_auto_pause)[1]}** does it by itself.", link="Open the menu")
     longer = f"{ptt} twice" if twice else keys(cfg, "handsfree")
-    rows = [(ptt, "hold it and talk"), (longer, "start and stop a longer text"), (cancel, "throw a recording away"), (repaste, "paste the last text again")]
+    rows = [(ptt, "hold it and talk"), (longer, "start and stop a longer text"), (cancel, "cancel a recording"), (repaste, "paste the last text again")]
     if app.llm_mon.ok:
         rows.insert(2, (keys(cfg, "polish"), "hold it and talk: AI improves the wording"))
-    return Page("You are ready", "Right-click the dot for all the rest: microphone, sounds, start with Windows.",
+    return Page("You are ready", "Right-click the dot for everything else: microphone, sound volume, start with Windows, pause.",
                 rows=tuple(row for row in rows if row[0]), note=f"**{_entry(app, app.tour.show)[1]}** is in that menu too.")
 
 
@@ -135,7 +142,8 @@ class Tour:
         self._layout = self._spot = self._shown = None  # _shown: (picture, its corner, the tip) on the screen
         self._away: set[str] = set()
         self._call_began = 0.0
-        self._job = None
+        self._job = self._ring_job = None
+        self._ringed: tuple | None = None  # what the ring is around
         self._status = ("", "", "")
         self._menu = None  # (entry, menu) on the screen while the menu is open at its step
         self._then = None  # what to do once the practice text has arrived
@@ -162,14 +170,15 @@ class Tour:
             if app.state in ("idle", "done") and not app.calls.busy and not winfocus.foreground().fullscreen:
                 # closed in the middle, it comes once more, and not again after that
                 self._remember("again" if app.cfg["ui"].get("show_tour") is True else False)
-                self.show()
+                app.pill.do(self._start)
                 return
 
     def show(self) -> None:
+        """From the menu."""
         if self._app.calls.busy:
             self._app.tray.notify("The tour can be shown after the call.")
         else:
-            self._app.pill.do(self._start)
+            self._app.pill.do(lambda root, near: self._start(root, near, by_hand=True))
 
     def state(self, state: str) -> None:
         """What the app is doing now."""
@@ -206,20 +215,23 @@ class Tour:
     def _pill(self):
         return self._app.pill
 
-    def _start(self, root: Any, _near: int) -> None:
+    def _start(self, root: Any, _near: int, by_hand: bool = False) -> None:
         if self.open:
             return
         if self._win is None:
             self._build(root)
         self._scale = self._pill._scale
         self._away.clear()
-        self._shown = self._menu = self._then = None
+        self._shown = self._menu = self._then = self._ringed = None
         self._in_field, self._focus, self._lit = False, "", ""
         self.open = True
         self._pill.guide = self
         self._pill.appear()
         log.info("tour started")
         self._go(STEPS[0])
+        if by_hand:
+            self._take_keyboard(self._win)
+            self._set_focus("next")
         if self._app.fullscreen.fullscreen:
             self._app.tray.notify("The tour starts when you leave the full-screen program.")
             self._keep_away("fullscreen", True)
@@ -232,6 +244,7 @@ class Tour:
         self.open = False
         self._round += 1
         self._field_away()
+        self._ring_away()
         self._pill.hold(None)
         self._pill.guide = None
         self._pill.appear()
@@ -246,6 +259,9 @@ class Tour:
         self._win = tk.Toplevel(root)
         self._win.title(TITLE)
         self._window = ui.FlowBar._layered(self._win, 8, 8)
+        ring = tk.Toplevel(root)
+        self._ring = ui.FlowBar._layered(ring, 8, 8)
+        _u32.SetWindowLongW(self._ring.hwnd, ui.GWL_EXSTYLE, _u32.GetWindowLongW(self._ring.hwnd, ui.GWL_EXSTYLE) | WS_EX_TRANSPARENT)
         self._field_win = tk.Toplevel(root, bg=tourart.FIELD)
         self._field_win.withdraw()
         self._field_win.title(TITLE)  # what the history calls the program a text went to
@@ -393,7 +409,7 @@ class Tour:
                 self._say("Nothing was heard.", "bad", "Choose a microphone")
         elif before in ("listening", "handsfree"):
             tap = before == "listening" and lasted * 1000 <= self._app.tap_max_ms
-            self._say_later(600, lambda: self._say("Hold the keys while you talk." if tap else "Thrown away, nothing was typed.", "" if tap else "good"))
+            self._say_later(600, lambda: self._say("Hold the keys while you talk." if tap else "Cancelled. Nothing was typed.", "" if tap else "good"))
         else:
             self._say(*self._trouble())
         if state not in ACTIVE and self._then is not None:
@@ -412,11 +428,14 @@ class Tour:
     def _take_field(self) -> None:
         """Put the real field on its drawing, and give it the keyboard."""
         self._show_field()
+        self._take_keyboard(self._field_win)
+        self._field.focus_set()
+
+    def _take_keyboard(self, win: Any) -> None:
         now = _u32.GetForegroundWindow()
         if winfocus.window_pid(now) != ctypes.windll.kernel32.GetCurrentProcessId():
             self._before = now
-        self._field_win.focus_force()
-        self._field.focus_set()
+        win.focus_force()
 
     def _show_field(self) -> None:
         inner = round(tourart.FIELD_PAD * self._scale)
@@ -451,8 +470,11 @@ class Tour:
             return
         if self._away:
             self._round += 1
+            self._give_back_focus()  # before anything is typed
+            self._stop_moving()
             self._field_away()
             self._window.hide()
+            self._ring_away()
             self._shown = None
             self._pill.hold(None)
         else:
@@ -485,6 +507,7 @@ class Tour:
             self._stop_moving()
             self._spot = self._place()
             self._paint()
+            self._put_ring(pulses=0)
             if self._layout.practice:
                 self._show_field()
 
@@ -622,6 +645,7 @@ class Tour:
         begins, self._begins = self._begins, False
         self._paint()
         self._window.show()
+        self._put_ring()
         if self._layout.practice:
             if begins and not self._away:
                 self._take_field()
@@ -647,6 +671,8 @@ class Tour:
 
         before, after = spread(old, old_at), spread(new, start)
         self._window.resize(*size)
+        if self._ringed != self._target()[0]:
+            self._ring_away()
         began = time.monotonic()
 
         def frame() -> None:
@@ -660,6 +686,38 @@ class Tour:
 
         frame()
         self._window.show()
+
+    def _put_ring(self, pulses: int = PULSES) -> None:
+        """A ring around what the bubble points at. It swells a few times to be seen, and then stands still."""
+        target, s = self._target()[0], self._scale
+        if self._menu is not None:  # inside the entry, clear of its neighbours
+            inset = round((tourart.RING + 1) * s)
+            target = target[0] + inset, target[1] + inset, target[2] - inset, target[3] - inset
+        if target == self._ringed:
+            return
+        self._ring_away()
+        self._ringed = target
+        width, height, room = target[2] - target[0], target[3] - target[1], round(tourart.RING_ROOM * s)
+        corner, began = 4.0 if self._menu is not None else dotart.SIZE / 2, time.monotonic()
+        self._ring.resize(width + 2 * room, height + 2 * room)
+
+        def frame() -> None:
+            done = (time.monotonic() - began) / PULSE_S
+            still = done >= pulses or not animations_wanted()
+            swell = 0.0 if still else 0.5 - 0.5 * math.cos(2 * math.pi * done)
+            self._ring.paint(tourart.ring(width, height, corner, s, swell), target[0] - room, target[1] - room)
+            self._ring_job = None if still else self._root.after(2 * FRAME_MS, frame)
+
+        frame()
+        self._ring.show()
+        _u32.SetWindowPos(self._ring.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # above the menu too; NOSIZE|NOMOVE|NOACTIVATE
+
+    def _ring_away(self) -> None:
+        if self._ring_job is not None:
+            self._root.after_cancel(self._ring_job)
+            self._ring_job = None
+        self._ringed = None
+        self._ring.hide()
 
     def _stop_moving(self) -> None:
         if self._job is not None:
