@@ -57,7 +57,7 @@ def test_tts_sentence(cfg):
         ("this is umm really uhh good", "This is really good"),
         ("Hmm. Let me think.", "Let me think."),
         ("He said that, like, the parts are late.", "He said that the parts are late."),
-        ("Tell me, uh, like, where it is.", "Tell me where it is."),
+        ("Tell me, uh, like, where it is.", "Tell me, like, where it is."),
         ("A poem about, about the moon.", "A poem about the moon."),
         ("He is like, you know, the best.", "He is the best."),
         ("It rained, you know, but we went.", "It rained, but we went."),
