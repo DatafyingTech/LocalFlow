@@ -458,6 +458,7 @@ class CallManager:
         self.decoder = Decoder(engine, float(cfg["call"]["partial_interval_s"]))
         self.last_transcript: Path | None = None
         self.last_notes: Path | None = None  # those of `last_transcript`
+        self.has_email = False  # and whether there is an e-mail among them
         self._captions, self._notify, self._on_active = captions, notify, on_active
         self._devices, self._open_file = devices, open_file
         self._needed = needed
@@ -520,6 +521,7 @@ class CallManager:
         if self.last_transcript is None:
             self.last_transcript = calltranscript.latest(where)
             self.last_notes = callnotes.find(self.last_transcript) if self.last_transcript else None
+            self.has_email = self.last_notes is not None and bool(callnotes.part(self.last_notes, callnotes.EMAIL))
         for path in saved:
             self._name(path, opens=False)
         if saved:
@@ -592,6 +594,18 @@ class CallManager:
         self._notes.add(transcript, "asked")
         self._on_notes()
 
+    def copy_notes(self, email: bool = False) -> None:
+        """Put the work notes, or the e-mail, of the last call on the clipboard."""
+        text = callnotes.part(self.last_notes, callnotes.EMAIL if email else callnotes.WORK) if self.last_notes else ""
+        if not text:
+            self._notify("The notes for the last call have no such part any more.")
+            return
+        try:
+            pyperclip.copy(text)
+            self._notify(f"The {'resolution e-mail is' if email else 'work notes are'} on the clipboard. Please check before you use them.")
+        except pyperclip.PyperclipException:
+            self._notify("The clipboard is in use by another app. Try again.")
+
     def open_last_notes(self) -> None:
         notes = self.last_notes
         if notes is not None and notes.exists():
@@ -612,6 +626,7 @@ class CallManager:
         with self._lock:
             self._opened.discard(notes)  # an earlier file of this name was deleted
             if notes is not None and self.last_transcript == transcript:
+                self.has_email = bool(callnotes.part(notes, callnotes.EMAIL))
                 self.last_notes = notes
         self._on_notes()
         if notes is None:

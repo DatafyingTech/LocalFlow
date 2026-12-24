@@ -450,7 +450,8 @@ class App:
         if not state:
             return []
         if state == "there":
-            return [("cmd", "Open last call notes", self.call_notes)]
+            return [("cmd", "Open last call notes", self.call_notes), ("cmd", "Copy work notes", self.calls.copy_notes),
+                    *([("cmd", "Copy resolution e-mail", lambda: self.calls.copy_notes(email=True))] if self.calls.has_email else [])]
         if state == "writing":
             return [("label", "Writing the notes for the last call")]
         if self.notes_setup.running:

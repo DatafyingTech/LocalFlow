@@ -30,7 +30,7 @@ OPEN_AFTER_S = 8.0  # the longest that somebody waits for a transcript to open b
 
 # "1.35 PM - Pat Lee - Printer offline - 2026-12-23.txt", and the names used before and while saving
 NAMED = re.compile(r"\d{1,2}\.\d\d [AP]M - .*\d{4}-\d\d-\d\d( \(\d+\))?|\d{4}-\d\d-\d\d \d\d-\d\d call( \(\d+\))?")
-_LINE = re.compile(r"^\[\d\d:\d\d:\d\d\] (?P<side>[^:]+): (?P<text>.+)$")
+_LINE = re.compile(r"^\[(?P<at>\d\d:\d\d:\d\d)\] (?P<side>[^:]+): (?P<text>.+)$")
 
 _NAME = r"(?P<name>(?:(?:Mr|Mrs|Ms|Dr)\.? |Doctor )?[A-Z][\w'’-]+(?: (?:[A-Z]\.? )?[A-Z][\w'’-]+)?)"
 _HELLO = r"(?:[Hh]i|[Hh]ey|[Hh]ello|[Yy]o|[Gg]ood (?:morning|afternoon|evening))"
@@ -57,6 +57,11 @@ _NO_NAME = set("""
 def read(transcript: str) -> list[tuple[str, str]]:
     """(side, text) for every spoken line of a transcript."""
     return [(m["side"], m["text"]) for m in map(_LINE.match, transcript.splitlines()) if m]
+
+
+def times(transcript: str) -> list[str]:
+    """When each of the lines that `read` returns was said."""
+    return [m["at"] for m in map(_LINE.match, transcript.splitlines()) if m]
 
 
 def _first_names(pattern: re.Pattern[str], text: str) -> list[str]:

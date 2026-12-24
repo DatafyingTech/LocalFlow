@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("numpy")
 
 from localflow import callname, callnotes, config, notesmodel  # noqa: E402
-from localflow.notesmodel import Draft  # noqa: E402
+from localflow.notes_draft import Draft, Note  # noqa: E402
 
 CALL = """Call transcript
 2026-12-23, 13:05 to 13:09 (4 min)
@@ -19,8 +19,13 @@ CALL = """Call transcript
 [13:05:20] Me: Thanks. I have restarted the print spooler now, can you try a test page?
 [13:05:40] Caller: Yes, that came out fine. Thank you so much.
 """
-GOOD = Draft(["Caller reported that the front desk printer was offline.", "Restarted the print spooler.", "Verified a test page."],
-             "Sandra", "Your printer was offline. I restarted the print spooler, and a test page came out fine.")
+def noted(*notes):
+    return [Note(note, 0, "") for note in notes]
+
+
+GOOD = Draft([Note("Caller reported that the front desk printer was offline.", 1, "Our printer at the front desk is offline"),
+              Note("Restarted the print spooler.", 4, "I have restarted the print spooler now"), Note("Verified a test page.", 5, "Yes, that came out fine.")],
+             "Sandra", "Your printer was offline. I restarted the print spooler, and a test page came out fine.", [Note("Asked for a password.", 2, "What is the password for that PC?")])
 
 
 class Model:
@@ -67,7 +72,9 @@ def test_notes_and_an_email_ready_to_paste(writer, tmp_path):
     transcript, notes, problem, why = writer.wait()
     assert (transcript, problem, why) == (writer.path, "", "why")
     assert notes.name == "1.05 PM - Sandra - Printer offline - 2026-12-23 - notes.txt" and callnotes.find(writer.path) == notes
-    assert notes.read_text(encoding="utf-8") == """WORK NOTES
+    assert notes.read_text(encoding="utf-8") == """Draft, please check before you use it.
+
+WORK NOTES
 - Caller reported that the front desk printer was offline.
 - Restarted the print spooler.
 - Verified a test page.
@@ -80,7 +87,24 @@ Your printer was offline. I restarted the print spooler, and a test page came ou
 Thank you,
 René O'Example
 The "Example" Team
+
+NOT SURE, PLEASE CHECK
+- Asked for a password.
+
+FROM THE CALL
+- Caller reported that the front desk printer was offline.
+  13:05:01 Caller: "Our printer at the front desk is offline"
+- Restarted the print spooler.
+  13:05:20 Me: "I have restarted the print spooler now"
+- Verified a test page.
+  13:05:40 Caller: "Yes, that came out fine."
+- Asked for a password.
+  13:05:09 Me: "What is the password for that PC?"
 """
+    assert callnotes.part(notes, callnotes.WORK).splitlines()[0] == "- Caller reported that the front desk printer was offline."
+    assert callnotes.part(notes, callnotes.WORK).endswith("- Verified a test page.")
+    email = callnotes.part(notes, callnotes.EMAIL)
+    assert email.startswith("Hi Sandra,") and email.endswith('The "Example" Team')
 
 
 @pytest.mark.parametrize("technician, team, end", [
@@ -88,14 +112,18 @@ The "Example" Team
 def test_empty_lines_of_the_signature_are_left_out(writer, technician, team, end):
     writer.cfg["call"].update(technician=technician, team=team)
     writer.add(writer.path)
-    assert writer.wait()[1].read_text(encoding="utf-8").endswith("\n\n" + end)
+    assert "\n\n" + end + "\nNOT SURE" in writer.wait()[1].read_text(encoding="utf-8")
 
 
 def test_no_email_when_nothing_was_resolved(writer):
-    writer.model.draft = Draft(["Caller reported that the printer was offline.", "Next: replace the printer."], "Sandra", "")
+    writer.model.draft = Draft(noted("Caller reported that the printer was offline.", "Next: replace the printer."), "Sandra", "", [])
     writer.add(writer.path)
-    text = writer.wait()[1].read_text(encoding="utf-8")
-    assert "EMAIL" not in text and text.endswith("- Next: replace the printer.\n")
+    notes = writer.wait()[1]
+    text = notes.read_text(encoding="utf-8")
+    assert "EMAIL" not in text and "NOT SURE" not in text and "FROM THE CALL" not in text and text.endswith("- Next: replace the printer.\n")
+    assert callnotes.part(notes, callnotes.EMAIL) == ""
+    notes.write_text(text.replace("offline", "out of toner").replace("\n", "\r\n"), encoding="utf-8", newline="")
+    assert "out of toner" in callnotes.part(notes, callnotes.WORK)  # as somebody corrected it
 
 
 def test_nothing_is_overwritten(writer):
@@ -106,15 +134,15 @@ def test_nothing_is_overwritten(writer):
 
 
 def test_secrets_reach_neither_the_model_nor_the_file(writer):
-    writer.model.draft = Draft(["Signed in with the password sunflower22.", "- Restarted  the print spooler."], "Sandra",
-                               "I signed in with Sunflower 22. Your printer works again.")
+    writer.model.draft = Draft([Note("Signed in with the password sunflower22.", 3, "Sunflower22."), Note("- Restarted  the print spooler.", 4, "restarted")], "Sandra",
+                               "I signed in with Sunflower 22. Your printer works again.", [Note("Password: Sunflower 22", 3, "Sunflower22")])
     writer.add(writer.path)
     text = writer.wait()[1].read_text(encoding="utf-8").lower()
     assert "sunflower" not in str(writer.model.asked).lower() + text
     assert "- restarted the print spooler.\n" in text and "your printer works again." in text
 
 
-@pytest.mark.parametrize("draft", [Draft([], "", "Everything is fine."), Draft(["", "  - "], "", "")])
+@pytest.mark.parametrize("draft", [Draft([], "", "Everything is fine.", []), Draft(noted("", "  - "), "", "", noted("Maybe."))])
 def test_nothing_certain_means_no_file(writer, draft):
     writer.model.draft = draft
     writer.add(writer.path)
@@ -143,7 +171,7 @@ def test_a_failure_is_told_and_no_call_text_is_logged(writer, caplog, error):
 
 
 def test_a_model_that_answers_nonsense(writer):
-    writer.model.draft = Draft(None, None, None)
+    writer.model.draft = Draft(None, None, None, None)
     writer.add(writer.path)
     assert writer.wait()[1:3] == (None, callnotes.FAILED)
 
@@ -229,14 +257,14 @@ def test_one_call_after_the_other_and_none_twice(writer, tmp_path):
 def test_whom_the_email_greets(said, guess, technician, greet):
     lines = [("Me" if line[0] == "M" else "Caller", line[2:]) for line in said.split("|")]
     assert callnotes.greeting(lines, "Me", guess, technician) == greet
-    assert ("Hello," in callnotes.render(GOOD, greet, "", "")) == (greet == "")
+    assert ("Hello," in callnotes.render(GOOD, greet, "", "", [])) == (greet == "")
 
 
 @pytest.mark.parametrize("note, about", [
     ("Caller reported that the printer was offline.", "printer was offline"), ("Caller reported: Outlook does not start.", "Outlook does not start"),
     ("Reset the password.", "")])
 def test_what_the_call_was_about(note, about):
-    assert callnotes.subject([note, "Closed the ticket."]) == about
+    assert callnotes.subject(note) == about
 
 
 def test_the_notes_of_another_transcript_are_not_found(tmp_path):

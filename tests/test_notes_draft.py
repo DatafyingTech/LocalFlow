@@ -31,9 +31,10 @@ def draft(more="", lines=CALL):
 
 
 def test_what_was_said_is_kept_and_the_email_says_no_more():
-    (notes, greet, email), asked = draft()
-    text = " ".join(notes)
+    (notes, greet, email, _), asked = draft()
+    text = " ".join(note.text for note in notes)
     assert greet == "Sandra" and len(asked) == 1
+    assert all(note.words and note.words.split()[0] in CALL[note.line - 1][1] for note in notes)
     assert all(part in text for part in ("error 49", "print spooler", "test page")) and "spooler" in email
 
 
@@ -42,21 +43,21 @@ def test_what_was_said_is_kept_and_the_email_says_no_more():
     "did: Updated the printer driver.", "did: Restarted the server SRV-22.", "problem: The printer showed error 50.",
     "result: The scanner works again.", "cause: The toner was empty."])
 def test_what_nobody_said_is_dropped(more):
-    (notes, _, email), _ = draft(more)
-    (without, _, email_without), _ = draft()
-    assert notes == without and email == email_without
+    (notes, _, email, unsure), _ = draft(more)
+    (without, _, email_without, unsure_without), _ = draft()
+    assert (notes, email, unsure) == (without, email_without, unsure_without)
 
 
 @pytest.mark.parametrize("answer", ["", "I am sorry, I cannot help with that.", "{}", "did " * 400])
 def test_an_answer_without_facts_never_becomes_an_email(answer):
     with contextlib.suppress(ValueError):
-        assert notes_draft.draft(CALL, "Me", "Caller", lambda messages, most: answer)[2] == ""
+        assert notes_draft.draft(CALL, "Me", "Caller", lambda messages, most: answer).email == ""
 
 
 def test_a_private_call_gets_no_notes():
     lines = [("Caller", "Hey, are we still on for dinner on Saturday?"), ("Me", "Sure, seven at your place? I'll bring dessert."),
              ("Caller", "Perfect, see you then. Say hello to your sister.")]
-    assert notes_draft.draft(lines, "Me", "Caller", lambda *a: pytest.fail("asked"))[0] == []
+    assert notes_draft.draft(lines, "Me", "Caller", lambda *a: pytest.fail("asked")).notes == []
 
 
 def test_the_app_passes_labels_and_interruptions_through(monkeypatch):

@@ -25,6 +25,8 @@ class Calls:
     active = busy = False
     last_transcript = None
     last_notes = None
+    has_email = True
+    def copy_notes(self, email=False): self.log.append(("copy", email))
     notes_state = ""
     unsaved = ""
 
@@ -233,6 +235,17 @@ def test_dot_and_menu_say_the_same_about_the_notes(noted, state, icon, entry):
     noted.call_spec()[2][1]()
     assert noted.log == {"there": ["open notes"], "writing": [], "missing": [("write", "a file")]}[state]
     assert ("being written" in noted.tray.notes[-1][1]) == (state == "writing") if noted.tray.notes else state != "writing"
+
+
+def test_the_menu_copies_what_goes_into_the_ticket(noted):
+    noted.calls.notes_state = "there"
+    labels(noted)["Copy work notes"]()
+    labels(noted)["Copy resolution e-mail"]()
+    assert noted.log == [("copy", False), ("copy", True)]
+    noted.calls.has_email = False
+    assert "Copy resolution e-mail" not in labels(noted) and "Copy work notes" in labels(noted)
+    noted.calls.notes_state = "missing"
+    assert "Copy work notes" not in labels(noted)
 
 
 def notes_menu(app):  # noqa: F811

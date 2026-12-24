@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from . import callname, callsecrets, notesmodel
 from .calltranscript import write_checked
-from .notesmodel import Draft
+from .notes_draft import Draft, Note
 
 log = logging.getLogger("localflow.callnotes")
 
@@ -26,6 +26,9 @@ TRIES = 8  # every interruption by a dictation or a call costs one
 QUIET_MAX_S = 60.0
 MEMORY_WAIT_S = 60.0  # until it looks again whether enough memory is free
 LIMIT_S = 1800.0  # a model that takes longer than this for one call is stuck
+
+DRAFT = "Draft, please check before you use it."
+WORK, EMAIL, UNSURE, CALL = "WORK NOTES", "RESOLUTION EMAIL", "NOT SURE, PLEASE CHECK", "FROM THE CALL"  # the parts of the file
 
 FAILED = "The notes for the last call could not be written. The transcript is saved."
 TOO_SHORT = "The last call is too short for notes."
@@ -46,26 +49,58 @@ def greeting(lines: list[tuple[str, str]], me: str, guess: str, technician: str)
     return who if title else words[0]
 
 
-def subject(notes: list[str]) -> str:
+def subject(first_note: str) -> str:
     """What the call was about, for the name of its transcript: the first thing that was reported."""
-    told = re.match(r"(?:the )?caller (?:reported|said)(?: that|:)? (.+)", notes[0], re.IGNORECASE)
+    told = re.match(r"(?:the )?caller (?:reported|said)(?: that|:)? (.+)", first_note, re.IGNORECASE)
     return re.sub(r"^(?:the|a|an|his|her|their|my) ", "", told[1].strip(" \"“”."), flags=re.IGNORECASE) if told else ""
 
 
-def render(draft: Draft, greet: str, technician: str, team: str) -> str:
-    lines = ["WORK NOTES", *(f"- {note}" for note in draft.notes)]
+def render(draft: Draft, greet: str, technician: str, team: str, proofs: list[str]) -> str:
+    """The file: first what is to be copied, then what helps to check it."""
+    lines = [DRAFT, "", WORK, *(f"- {note.text}" for note in draft.notes)]
     if draft.email:
         signature = [line for line in (technician, team) if line]
-        lines += ["", "RESOLUTION EMAIL", f"Hi {greet}," if greet else "Hello,", "", draft.email, "", "Thank you,", *signature]
+        lines += ["", EMAIL, f"Hi {greet}," if greet else "Hello,", "", draft.email, "", "Thank you,", *signature]
+    if draft.unsure:
+        lines += ["", UNSURE, *(f"- {note.text}" for note in draft.unsure)]
+    if proofs:
+        lines += ["", CALL, *proofs]
     return "\n".join(lines) + "\n"
+
+
+def proofs(draft: Draft, lines: list[tuple[str, str]], times: list[str]) -> list[str]:
+    """For every note, when and with which words it was said."""
+    out = []
+    for note in [*draft.notes, *draft.unsure]:
+        if note.words and 1 <= note.line <= len(lines):
+            out += [f"- {note.text}", f'  {times[note.line - 1]} {lines[note.line - 1][0]}: "{note.words}"']
+    return out
+
+
+def part(notes: Path, name: str) -> str:
+    """One part of a notes file, as it is now: somebody may have corrected it. "" when it has none."""
+    heads = "|".join(map(re.escape, (WORK, EMAIL, UNSURE, CALL)))
+    try:
+        text = notes.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ""
+    m = re.search(rf"^{re.escape(name)}[ \t]*\n(.*?)(?=^(?:{heads})[ \t]*$|\Z)", text, re.MULTILINE | re.DOTALL)
+    return m[1].strip() if m else ""
 
 
 def checked(draft: Draft, secrets: callsecrets.Secrets) -> Draft:
     """The draft as plain lines, without what must not leave the call."""
-    notes = [re.sub(r"^[\s•*–—-]+", "", " ".join(note.split())) for note in draft.notes]
-    notes = [note for note in (callsecrets.clean(note, secrets) for note in notes) if note]
-    return Draft(list(dict.fromkeys(notes)), callsecrets.clean(draft.greet, secrets) and draft.greet,
-                 callsecrets.clean(" ".join(draft.email.split()), secrets) if notes else "")
+    def plain(rows: list[Note]) -> list[Note]:
+        found: dict[str, Note] = {}
+        for note in rows:
+            text = callsecrets.clean(re.sub(r"^[\s•*–—-]+", "", " ".join(note.text.split())), secrets)
+            if text:
+                found.setdefault(text, note._replace(text=text, words=secrets.without(" ".join(note.words.split()))))
+        return list(found.values())
+
+    notes = plain(draft.notes)
+    return Draft(notes, callsecrets.clean(draft.greet, secrets) and draft.greet,
+                 callsecrets.clean(" ".join(draft.email.split()), secrets) if notes else "", plain(draft.unsure))
 
 
 def find(transcript: Path) -> Path | None:
@@ -120,10 +155,14 @@ class Writer:
         key, notes, problem = transcript, None, ""
         try:
             with self._one:
-                draft, problem, greet = self._ask(transcript, patient=why != "asked")
+                call = transcript.read_text(encoding="utf-8")
+                lines, secrets = callsecrets.hide(callname.read(call))
+                draft, problem = self._ask(lines, secrets, patient=why != "asked")
                 if draft is not None:
-                    transcript = self._rename(transcript, subject(draft.notes))
-                    text = render(draft, greet, *self._signature())
+                    transcript = self._rename(transcript, subject(draft.notes[0].text))
+                    technician, team = (" ".join(str(self._cfg["call"].get(k) or "").split()) for k in ("technician", "team"))
+                    greet = greeting(lines, str(self._cfg["call"]["my_name"]), draft.greet, technician)
+                    text = render(draft, greet, technician, team, proofs(draft, lines, callname.times(call)))
                     notes = write_checked(transcript.parent, transcript.stem + SUFFIX, text)
         except notesmodel.Problem as e:
             log.warning("the call notes could not be written: %s", e)
@@ -136,20 +175,14 @@ class Writer:
         if not self._closing.is_set():
             self._done(transcript, notes, problem, why)
 
-    def _signature(self) -> list[str]:
-        """The name and the team."""
-        return [" ".join(str(self._cfg["call"].get(k) or "").split()) for k in ("technician", "team")]
-
-    def _ask(self, transcript: Path, patient: bool) -> tuple[Draft | None, str, str]:
-        """The checked draft, or what to tell the user, and whom the e-mail greets."""
-        lines = callname.read(transcript.read_text(encoding="utf-8"))
+    def _ask(self, lines: list[tuple[str, str]], secrets: callsecrets.Secrets, patient: bool) -> tuple[Draft | None, str]:
+        """The checked draft, or what to tell the user."""
         if sum(len(text.split()) for _, text in lines) < MIN_WORDS:
-            return None, TOO_SHORT, ""
+            return None, TOO_SHORT
         me, caller = str(self._cfg["call"]["my_name"]), str(self._cfg["call"]["caller_name"])
-        lines, secrets = callsecrets.hide(lines)
         for n in range(TRIES):
             if not self._wait_until_quiet(min(self._quiet_s * 2 ** n, QUIET_MAX_S)):
-                return None, "", ""
+                return None, ""
             began = time.monotonic()
             self._until = began + LIMIT_S
             try:
@@ -165,8 +198,8 @@ class Writer:
                 self._closing.wait(MEMORY_WAIT_S)
             else:
                 log.info("call notes written in %.0f s", time.monotonic() - began)
-                return (draft, "", greeting(lines, me, draft.greet, self._signature()[0])) if draft.notes else (None, NOTHING, "")
-        return None, GAVE_UP, ""
+                return (draft, "") if draft.notes else (None, NOTHING)
+        return None, GAVE_UP
 
     def _wait_until_quiet(self, seconds: float) -> bool:
         """Until nobody has needed the computer for so long. False when the app closes."""

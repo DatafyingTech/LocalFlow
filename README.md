@@ -360,11 +360,13 @@ each finished phrase is then corrected by the main speech model.
 
 ### Notes for your ticket
 
-After a support call, LocalFlow can write the work notes and a short e-mail to the caller. Hover over the dot and
+After a support call, LocalFlow can write a draft of the work notes and of a short e-mail to the caller. Hover over the dot and
 click the notepad beside the transcript, or choose **Write notes for the last call** in the menu. The notes are
 saved beside the transcript, with the same name plus ` - notes`, and open when they are ready:
 
 ```
+Draft, please check before you use it.
+
 WORK NOTES
 - Caller reported that the printer at the front desk was offline.
 - Remoted in and restarted the print spooler.
@@ -373,13 +375,23 @@ WORK NOTES
 RESOLUTION EMAIL
 Hi Sandra,
 
-Your printer was offline because its queue had stopped. I restarted it, and a test page printed. If it
-happens again, please reply to this message.
+You reported that the printer at the front desk was offline. I restarted the print spooler. The test page
+printed. If it comes back, please contact us again.
 
 Thank you,
 Alex Example
 Example Support Team
+
+NOT SURE, PLEASE CHECK
+- Checked the network cable.
+
+FROM THE CALL
+- Remoted in and restarted the print spooler.
+  13:05:20 Me: "Okay, I'm on your computer. I'm restarting the print spooler now"
 ```
+
+**Copy work notes** and **Copy resolution e-mail** in the menu put just that part on the clipboard, with your corrections
+if you saved some. The rest of the file helps you check it: what was not clear enough, and when every note was said.
 
 - **It needs an AI model, and asks before it downloads one.** The first click opens a window that says how big it
   is and what it needs. **Set it up** does the rest, without administrator rights: about 1.6 GB from the publishers'
@@ -389,13 +401,13 @@ Example Support Team
   and nothing is downloaded.
 - **Everything stays on your computer.** The model runs there, and only while it writes. Then it is closed and its
   memory is free again.
-- **Read the notes before you use them.** The model is told to leave out what it is not sure of, and its lines are
-  checked against the transcript, but it can still get something wrong. Suggestions are marked
-  **Advised**, and what is still open **Next**. The e-mail is only written when something was solved.
+- **They are drafts, so check them before you use them.** Every line is checked against the transcript, and what
+  cannot be confirmed is left out or stands under **NOT SURE**. Still, a small model can miss something or get it wrong.
+  Suggestions are marked **Advised**, and what is still open **Next**. The e-mail is only written when something was solved.
 - **Passwords, codes and card numbers** said on the call are taken out before the model reads it, and looked for
   again in what it wrote. They are still in the transcript.
-- **You do not wait for it.** A call of 10 minutes takes one to two minutes on two processor cores, and about 1.7 GB
-  of memory while it writes. It stops at once when you dictate or start the next call, and goes on later.
+- **You do not wait for it.** It takes about 1 to 2 minutes per call on a laptop, and about 1.7 GB of free memory while
+  it writes. With less it waits. It stops at once when you dictate or start the next call, and goes on later.
 - **Once it is set up, notes come after every call.** To have them only when you click, untick **Call notes >
   Write notes after each call** in the menu (`call.notes: false`). `call.notes_open_when_done: false` saves them
   without opening them.

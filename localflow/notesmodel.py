@@ -34,13 +34,6 @@ from .llm import host_is_local
 log = logging.getLogger("localflow.notesmodel")
 
 
-class Draft(NamedTuple):
-    """What the model makes of a call."""
-    notes: list[str]  # one line each, without the hyphen
-    greet: str  # who the e-mail is for, "" when that is not sure
-    email: str  # the sentences between the greeting and the signature, "" when nothing was resolved
-
-
 class Download(NamedTuple):
     url: str
     bytes: int
@@ -57,8 +50,8 @@ WEIGHTS = Download("https://huggingface.co/openbmb/MiniCPM5-2B-GGUF/resolve/8ad0
                    1561318368, "ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd")
 GOOD_IN_OLLAMA = ("gemma3:4b",)
 MEMORY_GB = 2.0  # this much must be free
-MEMORY_TEXT = "about 1.7 GB, only while it writes"
-TIME_TEXT = "one to two minutes for a call of 10 minutes, in the background; it makes way when you dictate"
+MEMORY_TEXT = "about 1.7 GB of free memory, only while it writes; with less it waits"
+TIME_TEXT = "about 1 to 2 minutes per call on a laptop, in the background; it makes way when you dictate"
 CONTEXT = 3072
 THREADS = 2
 
@@ -355,10 +348,10 @@ class NotesModel:
             found = next((name for name in GOOD_IN_OLLAMA if name in have), "")
         self._in_ollama = found
 
-    def write(self, lines: list[tuple[str, str]], me: str, caller: str, busy: Callable[[], bool]) -> Draft:
+    def write(self, lines: list[tuple[str, str]], me: str, caller: str, busy: Callable[[], bool]) -> notes_draft.Draft:
         """Raises Problem, callname.Interrupted, OSError or ValueError."""
         with self._asking(busy) as ask:
-            return Draft(*notes_draft.draft(lines, me, caller, ask))
+            return notes_draft.draft(lines, me, caller, ask)
 
     @contextlib.contextmanager
     def _asking(self, busy: Callable[[], bool]) -> Iterator[Ask]:

@@ -22,9 +22,9 @@ USE
   Longer texts       Click the dot, talk, click it again.
   Caption a call     Move the mouse over the dot and click the headphones. Click the square to
                      stop: the transcript opens. Use a headset for the best result.
-  Notes for a ticket After a call, click the notepad beside the dot. It writes work notes and an
+  Notes for a ticket After a call, click the notepad beside the dot. It drafts work notes and an
                      e-mail to the caller. The first time it asks whether it may set up the AI
-                     model for that, which runs on your computer only. Read them before you use them.
+                     model for that, which runs on your computer only. Check them before you use them.
   Everything else    Right-click the dot: microphone, volume of the sounds, start with Windows.
 
   Lists, letters and e-mails are laid out by themselves. Try:

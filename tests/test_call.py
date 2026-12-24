@@ -11,7 +11,7 @@ np = pytest.importorskip("numpy")
 from localflow import call as call_mod  # noqa: E402
 from localflow import callname, callnotes, calltranscript, config  # noqa: E402
 from localflow.callaudio import RATE, energy_detector  # noqa: E402
-from localflow.notesmodel import Draft  # noqa: E402
+from localflow.notes_draft import Draft, Note  # noqa: E402
 
 # the fake engine knows who said what by how loud it is
 TEXTS = {0.05: "Hi, this is Ann.", 0.1: "Hello Ann.", 0.15: "Can you hear me?", 0.2: "Yes, clearly."}
@@ -101,7 +101,7 @@ class NotesModel:
     """`gate`: the model is still writing. It gives way as soon as somebody needs the computer."""
 
     def __init__(self):
-        self.ready, self.asked, self.draft = True, 0, Draft(["Answered a question."], "", "")
+        self.ready, self.asked, self.draft = True, 0, Draft([Note("Answered a question.", 1, "")], "", "", [])
         self.gate = threading.Event()
         self.gate.set()
 
@@ -275,7 +275,7 @@ def test_notes_that_are_off_or_not_set_up_are_only_written_when_asked_for(rig, c
 
 
 def test_a_transcript_that_is_not_open_gets_its_subject_from_the_notes(rig):
-    rig.model.ready, rig.model.draft = True, Draft(["Caller reported that the printer was offline."], "", "")
+    rig.model.ready, rig.model.draft = True, Draft([Note("Caller reported that the printer was offline.", 0, "")], "", "", [])
     rig.cfg["call"].update(name_files=True, open_when_done=False)
     rig.play(track(12, *ME, seed=1), track(12, *CALLER))
     until(lambda: rig.opened)
@@ -285,6 +285,21 @@ def test_a_transcript_that_is_not_open_gets_its_subject_from_the_notes(rig):
     rig.play(track(12, *ME, seed=1), track(12, *CALLER))
     until(lambda: len(rig.opened) == 3)
     assert "offline" not in rig.opened[1] and rig.opened[2] == rig.opened[1].replace(".txt", " - notes.txt")  # it is open
+
+
+def test_the_parts_of_the_notes_can_be_copied(rig, monkeypatch):
+    copied = []
+    monkeypatch.setattr(call_mod.pyperclip, "copy", copied.append)
+    rig.model.ready, rig.model.draft = True, Draft([Note("Answered a question.", 1, "")], "Ann", "Your question was answered.", [])
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    until(lambda: rig.manager.last_notes)
+    assert rig.manager.has_email
+    rig.manager.copy_notes()
+    rig.manager.copy_notes(email=True)
+    assert copied == ["- Answered a question.", "Hi Ann,\n\nYour question was answered.\n\nThank you,"]
+    rig.manager.last_notes.unlink()
+    rig.manager.copy_notes()
+    assert len(copied) == 2 and "no such part" in rig.notes[-1]
 
 
 def test_notes_do_not_open_during_dictation_and_never_twice(rig):
@@ -331,7 +346,7 @@ def test_notes_that_failed_are_told_once_and_can_be_asked_for_again(rig):
     assert rig.notes == [callnotes.FAILED]
     rig.manager.write_notes()
     until(lambda: len(rig.notes) == 2)
-    rig.model.draft = Draft(["Answered a question."], "", "")
+    rig.model.draft = Draft([Note("Answered a question.", 1, "")], "", "", [])
     rig.manager.write_notes()
     until(lambda: rig.opened)
 
