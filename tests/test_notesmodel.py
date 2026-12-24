@@ -308,6 +308,7 @@ def test_the_program_ends_when_the_app_is_killed():
 def test_which_model_is_used(setup, nvidia, monkeypatch, own, nvidia_card, in_ollama, uses):
     nvidia(nvidia_card)
     monkeypatch.setattr(notesmodel, "installed", lambda: own)
+    monkeypatch.setattr(notesmodel, "GOOD_IN_OLLAMA", ("gemma3:4b",))
     monkeypatch.setattr(notesmodel, "_ollama_models", lambda host: ["llama3:8b", "gemma3:4b"] if in_ollama else ["llama3:8b"])
     model = notesmodel.NotesModel(config.DEFAULTS)
     model.refresh()
@@ -316,6 +317,7 @@ def test_which_model_is_used(setup, nvidia, monkeypatch, own, nvidia_card, in_ol
 
 @pytest.mark.parametrize("llm", [{"enabled": False}, {"host": "http://192.168.1.20:11434"}])
 def test_calls_never_go_to_another_computer_or_to_an_ai_that_is_switched_off(monkeypatch, llm):
+    monkeypatch.setattr(notesmodel, "GOOD_IN_OLLAMA", ("gemma3:4b",))
     monkeypatch.setattr(notesmodel, "_ollama_models", lambda host: ["gemma3:4b"])
     model = notesmodel.NotesModel(config._deep_merge(config.DEFAULTS, {"llm": llm}))
     model.refresh()

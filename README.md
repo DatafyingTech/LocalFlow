@@ -397,8 +397,7 @@ if you saved some. The rest of the file helps you check it: what was not clear e
   is and what it needs. **Set it up** does the rest, without administrator rights: about 1.6 GB from the publishers'
   pages, checked against a known SHA-256, kept in `%LOCALAPPDATA%\LocalFlow\notes-model`. The model is
   [MiniCPM5-2B](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF), run by
-  [llama.cpp](https://github.com/ggml-org/llama.cpp). If Ollama is running with `gemma3:4b`, that is used instead
-  and nothing is downloaded.
+  [llama.cpp](https://github.com/ggml-org/llama.cpp). It does not need Ollama.
 - **Everything stays on your computer.** The model runs there, and only while it writes. Then it is closed and its
   memory is free again.
 - **They are drafts, so check them before you use them.** Every line is checked against the transcript, and what
