@@ -10,6 +10,12 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ### Added
 
+- **A new speech model for PCs with an NVIDIA card**, Cohere Transcribe 2.0 Nano. On 151 real dictations it got
+  2.5 % of the words wrong, the old one 4.9 %; on read-aloud text they are level. It needs about 0.6 GB of video memory instead of 3 GB. It is
+  downloaded once (0.5 GB). If it cannot run, the old model, Parakeet, does the work as before. A model that you
+  chose yourself stays.
+- **A setup for laptops without an NVIDIA card**, made for work computers: one ZIP, no administrator rights.
+- **Common IT words are written right**, in dictation and in call transcripts, when the words around them are clearly about IT.
 - **A short tour after a new install.** Speech bubbles point at the dot, the headphones, the notepad and the menu,
   and there is a field to try dictation in. It starts by itself once, never after an update, and never over a
   full-screen program or a call. To see it at any time: right-click the dot, **Show the tour**.
@@ -35,6 +41,13 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ### Changed
 
+- **Faster after a break.** The card is woken up while you begin to talk. After a few seconds of rest, a short phrase
+  used to take about 0.3 seconds, and takes less than a tenth now.
+- **Longer speech is mostly transcribed while you are still talking**, so little is left to do when you let go of the
+  key, with and without a card.
+- **When the card is busy or full, the processor steps in** instead of making you wait.
+- **The built-in rules clean up the text by default.** The AI model for that is an optional extra now. Whoever had it keeps it.
+- Fillers such as "um" and "you know" are removed only where the sentence is complete without them.
 - **Pause (free GPU)** is now called **Pause LocalFlow (frees memory)**, because it helps without a graphics card too.
 - The dot moves with quiet voices too.
 - The dot stays sharp on a scaled display, and comes back to its place on a second monitor.
@@ -42,6 +55,9 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ### Fixed
 
+- Words could get lost in a long speech when the same wording came back later.
+- A breath, a bump or a key held by accident could type "Okay." or "Thank you.". A few words are typed only when
+  there was a voice.
 - The phone could not reach the PC after Windows started when Tailscale was slower than LocalFlow. It keeps
   trying now until Tailscale is there.
 - **Show captions** did nothing while the captions were already showing. It is a switch now.

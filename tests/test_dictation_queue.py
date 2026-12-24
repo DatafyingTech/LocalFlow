@@ -104,3 +104,10 @@ def test_cancel_drops_only_the_recording_it_was_meant_for(quick):
     quick.cancel()
     press(quick)
     assert settled(quick) == ["Word 1.", "Word 2.", "Word 4."]
+
+
+def test_a_word_made_up_for_a_noise_is_not_typed(quick, monkeypatch):
+    monkeypatch.setattr(lf.voice, "made_up", lambda text, audio: text == "Word 2.")
+    for _ in range(3):
+        press(quick)
+    assert settled(quick) == ["Word 1.", "Word 3."] and quick.state in ("idle", "done")

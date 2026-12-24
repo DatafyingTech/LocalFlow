@@ -37,6 +37,14 @@ def _no_ollama(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_voice_detector(monkeypatch):
+    """Tests dictate made-up sounds; what is a voice is the business of test_voice.py."""
+    voice = sys.modules.get("localflow.voice")
+    if voice is not None:
+        monkeypatch.setattr(voice, "_detector", False)
+
+
+@pytest.fixture(autouse=True)
 def _own_clipboard(monkeypatch):
     """No test reads what is on the real clipboard."""
     inject = sys.modules.get("localflow.inject")

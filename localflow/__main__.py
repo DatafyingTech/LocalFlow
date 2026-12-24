@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, oldconfig, sounds, winfocus
+from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, oldconfig, sounds, voice, winfocus
 from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
 from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, engine_name, model_is_cached,
@@ -1020,6 +1020,7 @@ class App:
             self.engine = self._new_engine()
             self.engine.load()
             ms_load = (time.perf_counter() - t) * 1000
+            voice.prepare()
             ms_warm = self.engine.warmup()
             self._learn_quick()
             log.info("ASR %s ready: load %.0f ms, warmup %.0f ms, GPU=%s", self.engine.name, ms_load, ms_warm, self.engine.on_gpu())
@@ -1443,6 +1444,11 @@ class App:
         if not raw or not re.search(r"\w", raw):
             # silence / breath noise: the ASR returns nothing (or just punctuation) -> drop quietly
             res.empty, res.reason = True, f"silence ({why})"
+            res.timings["total_ms"] = (time.perf_counter() - t0) * 1000
+            return res
+        if len(raw.split()) <= voice.FEW_WORDS and voice.made_up(raw, self.recorder.prepare(audio)):
+            log.info("%.1fs audio: a noise and no voice, so nothing is typed", res.audio_s)
+            res.empty, res.reason = True, f"silence ({why}, no voice)"
             res.timings["total_ms"] = (time.perf_counter() - t0) * 1000
             return res
 
