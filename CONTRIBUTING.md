@@ -27,7 +27,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1   # or double-
 
 `install.ps1` is idempotent, so re-run it any time.
 
-- `-SkipOllama` skips the ~3.3 GB cleanup-model pull. Safe: the rules pass covers everything the
+- `-SkipOllama` skips the question about the optional 3.3 GB AI model. Safe: the rules pass covers everything the
   tests check.
 - `-CPU` installs `requirements-cpu.txt` instead: the same pins minus the CUDA wheels, with the
   plain `onnxruntime`. About 2 GB less to download, and useful for checking the no-GPU path.

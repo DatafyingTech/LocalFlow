@@ -254,6 +254,12 @@ def _c_explorer_menu() -> tuple[str, str]:
     return INFO, 'off (tray menu: "Right-click a file to transcribe")'
 
 
+def _ai_in_use(cfg: dict[str, Any]) -> bool:
+    ccfg = cfg.get("cleanup") or {}
+    levels = [ccfg.get("level"), ccfg.get("handsfree_level"), *(ccfg.get("per_app") or {}).values()]
+    return any(str(lv or "none").lower() != "none" for lv in levels)
+
+
 def _c_ai_cleanup(cfg: dict[str, Any]) -> tuple[str, str]:
     """Does LocalFlow use the cleanup model on this computer, and if not, why?"""
     from .llm import OllamaClient
@@ -263,8 +269,10 @@ def _c_ai_cleanup(cfg: dict[str, Any]) -> tuple[str, str]:
     if trial.off():
         return INFO, (f"off: {trial.off()}. Dictation uses the built-in rules and does not contact Ollama. "
                       "Set llm.enabled: true in config.yaml to use the model anyway")
+    if not _ai_in_use(cfg):
+        return OK, "built-in rules only (the default). Ollama is not needed and not contacted, except for the polish hotkey"
     if str(cfg["cleanup"].get("level")).lower() == "none":
-        return INFO, "off for normal dictation: cleanup.level is none"
+        return INFO, "on for hands-free speech or single apps only: cleanup.level is none"
     if trial.pending():
         return INFO, "not decided yet: LocalFlow times the model once, when Ollama is running, and uses it if it is fast enough"
     return OK, "on"
@@ -541,14 +549,15 @@ def _c_runtime_files(project: Path) -> tuple[str, str]:
     return INFO, "; ".join(bits)
 
 
-def _c_disk(project: Path) -> tuple[str, str]:
-    """Both drives that matter: the LocalFlow folder, and %USERPROFILE% where Ollama keeps models."""
+def _c_disk(project: Path, ai: bool = True) -> tuple[str, str]:
+    """The drives that matter: the LocalFlow folder, and with AI also %USERPROFILE%, where Ollama keeps models."""
     import shutil
 
     parts, status = [], OK
     home = Path.home()
     seen: set[str] = set()
-    for path, what, need in ((project, "LocalFlow folder", 3.0), (home, "Ollama models (%USERPROFILE%\\.ollama)", 2.0)):
+    for path, what, need in ((project, "LocalFlow folder", 3.0), *(
+            [(home, "Ollama models (%USERPROFILE%\\.ollama)", 2.0)] if ai else [])):
         drive = (path.drive or path.anchor)
         if drive.lower() in seen:
             continue
@@ -603,7 +612,7 @@ def report() -> str:
     _check("Python", _c_python)
     _check("Virtualenv", _c_venv)
     _check("OS", _c_os)
-    _check("Disk", lambda: _c_disk(project))
+    _check("Disk", lambda: _c_disk(project, _ai_in_use(cfg)))
 
     global CPU_MODE
     CPU_MODE = bool(asr_cfg.get("allow_cpu_fallback"))
@@ -624,17 +633,21 @@ def report() -> str:
     _lines.append("")
     _lines.append("-- cleanup LLM (optional) -------------------------------------------")
     _check("AI cleanup", lambda: _c_ai_cleanup(cfg))
-    _check("Ollama", lambda: _c_ollama(host))
-    _check("Model", lambda: _c_ollama_model(host, model))
+    ai = _ai_in_use(cfg)
+    if ai:
+        _check("Ollama", lambda: _c_ollama(host))
+        _check("Model", lambda: _c_ollama_model(host, model))
     _emit(INFO, "cleanup.level", str((cfg.get("cleanup") or {}).get("level", "?")))
-    _emit(INFO, "llm.num_ctx", f"{llm_cfg.get('num_ctx', '?')} (largest request the app can send: about 1,875 tokens)")
-    _emit(INFO, "Ollama re-probe", "every 30 s while unreachable, unless AI cleanup is off; it recovers without a restart")
+    if ai:
+        _emit(INFO, "llm.num_ctx", f"{llm_cfg.get('num_ctx', '?')} (largest request the app can send: about 2,250 tokens)")
+        _emit(INFO, "Ollama re-probe", "every 30 s while unreachable, unless AI cleanup is off; it recovers without a restart")
     _check("Start Ollama for me", lambda: _c_llm_autostart(cfg))
 
     _lines.append("")
     _lines.append("-- autostart --------------------------------------------------------")
     _check("LocalFlow task", _c_autostart)
-    _check("Ollama at sign-in", _c_ollama_autostart)
+    if ai:
+        _check("Ollama at sign-in", _c_ollama_autostart)
     _check("Right-click menu", _c_explorer_menu)
 
     _lines.append("")

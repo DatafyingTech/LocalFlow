@@ -521,11 +521,12 @@ def test_the_menu_offers_two_ways_and_keeps_the_stored_level(stored):
     app = _bare_app(_LLMSpy(open_=True))
     app.cfg["cleanup"]["level"] = stored
     calls = []
-    app.set_level = lambda level: (calls.append(level), app.cfg["cleanup"].update(level=level))
+    app.set_ai = lambda on: (calls.append(on), app.cfg["cleanup"].update(level="medium" if on else "none"))
+    app.cfg["cleanup"]["handsfree_level"] = "high"
     rules, ai = [i for i in _cleanup_menu(app) if i[0] == "radio"]
     assert (rules[2](), ai[2]()) == (stored == "none", stored != "none")
     ai[3]()
-    assert calls == (["medium"] if stored == "none" else [])
+    assert calls == ([True] if stored == "none" else [])
     rules[3]()
     assert app.cfg["cleanup"]["level"] == "none" and rules[2]() and not ai[2]()
     labels = lambda: " ".join(i[1] for i in _cleanup_menu(app) if i[0] == "label")
@@ -533,3 +534,23 @@ def test_the_menu_offers_two_ways_and_keeps_the_stored_level(stored):
     app.cfg["cleanup"]["handsfree_level"] = "none"
     assert "Hands-free" not in labels()
     assert any("Ctrl+Win+Alt" in i[1] for i in _cleanup_menu(app) if i[0] == "label")
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_the_polish_hotkey_always_types_something(monkeypatch, tmp_path, there):
+    spy = _LLMSpy(open_=False)
+    from localflow.llm import LLMResult
+    spy.polish = lambda text: LLMResult("Send it to Sarah, and CC me.", True, 5.0, "ok")
+    app = _bare_app(spy, "Send it to Sarah and cc me.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent = []
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(process="notepad.exe"))
+    monkeypatch.setattr(lf.inject, "inject", lambda text, **k: sent.append(text) or True)
+    app.cfg["cleanup"].update(level="none", handsfree_level="none")
+    app.handsfree = app.recorder.recording = False
+    app._polish_model = lambda tell: there
+    app._process(np.ones(16000, np.float32) * 0.1, True)
+    assert sent == ["Send it to Sarah, and CC me." if there else "Send it to Sarah and cc me."]
