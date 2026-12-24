@@ -26,6 +26,7 @@ FRAME_S = 0.02
 PAUSE_S = 0.2  # quiet for this long counts as a pause
 OVERLAP_S = 4.0  # said again to the model after a cut inside a sentence, at least; and up to half as much more
 OVERLAP_WORDS = 7  # ... and so many words, however slowly they were said
+LEAD_S = 0.3  # silence kept before the first word after a clean cut
 FIRST_S = 1.5  # a cut must get at least this much further
 JOIN_WORDS = 3  # so many words at least must agree where two windows are joined
 MAX_WINDOW_S = 20.0
@@ -64,6 +65,15 @@ def silence_level(lv: np.ndarray) -> float:
     calm = float(np.convolve(lv, np.ones(n) / n, "valid").min())
     loud = float(np.percentile(lv, 90))
     return max(1.5 * calm, 0.01 * loud) if calm < 0.1 * loud else 0.0
+
+
+def longest_quiet(lv: np.ndarray, below: float) -> tuple[int, int]:
+    """Start and end of the longest run of frames up to that level."""
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], (lv <= below).astype(np.int8), [0]))))
+    if not edges.size:
+        return 0, 0
+    i = int(np.argmax(edges[1::2] - edges[::2]))
+    return int(edges[2 * i]), int(edges[2 * i + 1])
 
 
 def quietest(audio: np.ndarray, sr: int, first_s: float, last_s: float) -> int:
@@ -114,27 +124,31 @@ class Stitcher:
 
     def __init__(self, decode: Callable[[np.ndarray], str], sr: int = 16000, max_s: float = MAX_WINDOW_S,
                  keep_s: float = 0.0, long_s: float = MAX_WINDOW_S, once: bool = False,
-                 overlap_s: float = OVERLAP_S):
+                 overlap_s: float = OVERLAP_S, trust_s: float = 0.0):
         self.decode, self.sr, self.max_s, self.overlap_s = decode, sr, max_s, overlap_s
+        self.trust_s = trust_s  # a sentence that ends at a pause as long as this has ended; 0 = never sure
+        self._ended: tuple[list[str], int] | None = None  # words, and the sample where their sentence ended
         self.keep_s = keep_s  # shorter windows are left whole
         self.long_s = long_s  # longer ones are cut inside a sentence too
         self.once = once  # do not transcribe anything twice to be sure of it, except the overlap
         self.start = 0  # sample
         self.done: list[str] = []  # final words
-        self._before: list[str] = []  # after a cut inside a sentence: the words up to `_cut`, from the last window
-        self._cut = 0  # sample, counted from `start`
+        self._before: list[str] = []  # after a cut inside a sentence: the words of the last window
+        self._earlier = np.zeros(0, np.float32)  # the audio of that window before `start`
+        self._clean: tuple[list[str], int] = [], 0  # words and sample for a cut without joining
         self._overlap = 0  # how many of those words the next window hears again
         self._times: list[float] | None = None  # when each word of the last window began, in seconds, if the engine tells
         self._pauses: list[tuple[int, list[str]]] = []  # what was heard up to earlier pauses: (samples from `start`, words)
 
     def hear(self, audio: np.ndarray, at_pause: bool = False) -> list[str]:
         """The words after `done`. Moves `start` forward if the model confirms the end of a sentence."""
-        start = self.start
-        words = self._words(audio)
-        size = audio.size - (self.start - start)
+        words, audio = self._words(audio)
+        size = audio.size
+        if at_pause and self.trust_s and words and _ends_sentence(words[-1]):
+            self._ended = words, self.start + size
         if at_pause and self.once:
             if words and size > self.sr * (self.overlap_s + FIRST_S) \
-                    and self._go_on(audio[audio.size - size:], words, size) is False:
+                    and self._go_on(audio, words, size) is False:
                 self._final(words, size)
                 return []
         elif at_pause:
@@ -147,7 +161,7 @@ class Stitcher:
                 self._pauses.append((size, words))
             if sure and size > self.long_s * self.sr and sure[0][1] < len(words):
                 upto, n, _ = sure[0]
-                self._go_on(audio[audio.size - size:], words[:n], upto, later=len(words) - n)
+                self._go_on(audio, words[:n], upto, later=len(words) - n)
         return words
 
     def _same(self, words: list[str], heard: list[str], upto: int, later: int = 0) -> bool:
@@ -157,16 +171,49 @@ class Stitcher:
             return False
         return self._times is None or len(words) + later - len(heard) == sum(t >= upto / self.sr - PAUSE_S / 2 for t in self._times)
 
-    def _words(self, audio: np.ndarray) -> list[str]:
+    def _trusted(self, audio: np.ndarray) -> np.ndarray:
+        """If the last pass ended with a sentence, and the pause there has become a long one by now, that is a
+        clean cut. Returns the audio after it."""
+        if self._ended is None:
+            return audio
+        words, at = self._ended
+        at -= self.start
+        lv = levels(audio, self.sr)
+        quiet = lv <= pause_level(lv)
+        first = last = min(int(at / self.sr / FRAME_S), lv.size - 1)
+        while first > 0 and quiet[first - 1]:
+            first -= 1
+        while last < lv.size and quiet[last]:
+            last += 1
+        if last == lv.size or (last - first) * FRAME_S < self.trust_s:
+            self._ended = None if last < lv.size else self._ended
+            return audio
+        self._final(words, max(at, int((last * FRAME_S - LEAD_S) * self.sr)))
+        return audio[max(at, int((last * FRAME_S - LEAD_S) * self.sr)):]
+
+    @property
+    def needs(self) -> int:
+        """The audio from this sample on may be asked for again."""
+        return self.start - (self._earlier.size if self._before else 0)
+
+    def _words(self, audio: np.ndarray, sure: bool = True) -> tuple[list[str], np.ndarray]:
+        """The words from `start` on, and the audio from there: `start` may move, back as well."""
+        audio = self._trusted(audio)
         words = self._heard(audio)
         if not self._before:
-            return words
+            return words, audio
         both = join(self._before, words, self._overlap)
         if both is not None:
-            return both
-        self._final(self._before, self._cut)  # a clean cut then
-        rest = audio[self._cut:]
-        return self._heard(rest) if rest.size else []
+            return both, audio
+        whole = np.concatenate([self._earlier, audio])
+        if sure and whole.size <= self.max_s * self.sr:  # one of the two is wrong: hear both windows as one
+            self.start -= self._earlier.size
+            self._before = []
+            return self._heard(whole), whole
+        words, at = self._clean  # too long for that: a clean cut then
+        self._final(words, at)
+        rest = audio[at:]
+        return self._heard(rest) if rest.size else [], rest
 
     def _heard(self, audio: np.ndarray) -> list[str]:
         text = self.decode(audio)
@@ -178,17 +225,13 @@ class Stitcher:
     def _final(self, words: list[str], size: int) -> None:
         self.done += words
         self.start += size
-        self._before, self._pauses = [], []
+        self._before, self._pauses, self._ended = [], [], None
 
     def cut(self, audio: np.ndarray) -> None:
         """Move `start` forward in any case. `audio` is as long as a window may get."""
         end = audio.size / self.sr
-        at = quietest(audio, self.sr, end * 0.7, end)
-        start = self.start
-        words = self._words(audio[:at])
-        if self.start != start:  # it has just moved
-            at -= self.start - start
-            audio = audio[self.start - start:]
+        words, audio = self._words(audio[: quietest(audio, self.sr, end * 0.7, end)], sure=False)
+        at = audio.size
         if not words or not self._go_on(audio, words, at):
             self._final(words, at)
 
@@ -215,7 +258,17 @@ class Stitcher:
         if overlap < 1 or overlap > len(words):
             return False
         self._before, self._pauses = words, []
-        self._cut, self._overlap = at - back, overlap
+        self._earlier, self._overlap = audio[:back].copy(), overlap
+        self._clean = words, at - back
+        if self._times is not None:  # the longest pause among the words of the overlap, if there is a longer one than at its end
+            lv = levels(audio[back:at], self.sr)
+            calm = pause_level(levels(audio[:at], self.sr))
+            first, last = longest_quiet(lv, calm)
+            if last < lv.size and last - first > 0:
+                middle = back + int((first + last) / 2 * FRAME_S * self.sr)
+                after = sum(t >= middle / self.sr for t in self._times) - later
+                if 0 <= after < len(words):
+                    self._clean = words[: len(words) - after], middle - back
         self.start += back
         return True
 
@@ -226,7 +279,7 @@ class Stitcher:
             start = self.start
             self.cut(audio[:n])
             audio = audio[self.start - start:]
-        return self.text(self._words(audio) if audio.size else self._before)
+        return self.text(self._words(audio)[0] if audio.size else self._before)
 
     def text(self, words: list[str]) -> str:
         return " ".join([*self.done, *words])
@@ -250,13 +303,13 @@ class Ahead:
                  stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], float] | None = None,
                  repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S,
                  keep_s: float = 12.0, long_s: float = 15.0, min_s: float | Callable[[], float] = 0.6, once: bool = False,
-                 overlap_s: float = OVERLAP_S,
+                 overlap_s: float = OVERLAP_S, trust_s: float = 0.0,
                  stoppable: bool = True, rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
         self._blocks, self._decode, self._new_stop, self._free = blocks, decode, stop, free
         self._wake, self._repair, self._stoppable = wake, repair, stoppable
         self.sr, self.max_s, self.rest, self.cost_s = sr, max_s, rest, cost_s
         self._min_s = min_s if callable(min_s) else lambda: min_s
-        self._text = Stitcher(self._run, sr, max_s, keep_s, long_s, once, overlap_s)
+        self._text = Stitcher(self._run, sr, max_s, keep_s, long_s, once, overlap_s, trust_s)
         self._got: list[np.ndarray] = []  # blocks from `_first` on
         self._lv: list[float] = []  # their loudness
         self._first = 0  # sample
@@ -317,7 +370,7 @@ class Ahead:
         self._seen += len(new)
         self._got += new
         self._lv += [float(np.sqrt(np.dot(b, b) / max(1, b.size))) for b in new]
-        while self._got and self._first + self._got[0].size <= self._text.start:
+        while self._got and self._first + self._got[0].size <= self._text.needs:
             self._first += self._got.pop(0).size
             self._lv.pop(0)
         if now < self._next or not self._got:
@@ -347,7 +400,9 @@ class Ahead:
         return True
 
     def _due(self) -> str:
-        lv = np.array(self._lv)
+        first = max(0, self._text.start - self._first) // int(FRAME_S * self.sr)  # a block with the start in it
+        lv = np.array(self._lv[first:])
+        first = self._first + first * int(FRAME_S * self.sr)
         length = lv.size * FRAME_S
         if length >= self.max_s - 0.5:
             return "cut"
@@ -356,7 +411,7 @@ class Ahead:
             return ""
         last = int(loud[-1]) + 1  # the last block with speech in it
         heard = self._heard[0] if self._heard else self._text.start
-        new = (self._first + last * FRAME_S * self.sr - heard) / self.sr
+        new = (first + last * FRAME_S * self.sr - heard) / self.sr
         if new <= 0:
             return ""
         least = self._min_s()
