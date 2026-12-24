@@ -389,7 +389,7 @@ class FlowBar:
         step = now - self._frame_at if animations_wanted() else 1.0
         start, began = self._expand_from
         done = min(1.0, (now - began) / (self.OPEN_S if self._open else self.CLOSE_S)) if step < 1.0 else 1.0
-        self._expand = start + (self._open - start) * dotart.ease(done)
+        self._expand = start + (self._open - start) * dotart.ease(done) if done < 1 else float(self._open)
         self._call_lit = towards(self._call_lit, float(self._in_call), step / self.CALL_FADE_S)
         self._glow = [towards(g, float(i in (self._hover_item, self.pointed)), step / self.GLOW_S) for i, g in enumerate(self._glow)]
         target = loudness(self._level) if self._state in ("listening", "handsfree") else 0.0

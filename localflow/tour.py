@@ -136,6 +136,7 @@ class Tour:
         self._app = app
         self.open = False
         self._state, self._since = "", 0.0
+        self._took = 0.0  # seconds of the last recording
         self._active_until = 0.0  # when the last recording was over
         self._win = self._window = None
         self._name = ""
@@ -373,8 +374,7 @@ class Tour:
     def _say(self, text: str = "", mood: str = "", link: str = "") -> None:
         if self._status != (text, mood, link):
             self._status = (text, mood, link)
-            if not self._away:
-                self._render()
+            self._render()
 
     def _say_later(self, ms: int, look: Any) -> None:
         now = self._round, self._state
@@ -383,7 +383,7 @@ class Tour:
     def _follow_state(self, before: str, state: str, lasted: float) -> None:
         if not self._layout.practice:
             self._keep_away("recording", state in ACTIVE)
-            if self._name == "pause" and not self._away:  # it may be paused now, or going again
+            if self._name == "pause":  # it may be paused now, or going again
                 self._menu = None
                 self._render(moving=True)
             return
@@ -470,6 +470,7 @@ class Tour:
             return
         if self._away:
             self._round += 1
+            self._begins = False
             self._give_back_focus()  # before anything is typed
             self._stop_moving()
             self._field_away()
@@ -617,6 +618,8 @@ class Tour:
         return tourart.place(self._layout.width, self._layout.height, target, keep, screen, self._scale, sides)
 
     def _render(self, moving: bool = False) -> None:
+        if self._away:
+            return  # when it comes back
         self._stop_moving()
         words = full_page(self._app, self._name, in_menu=self._menu is not None)
         if words.practice:
@@ -647,7 +650,7 @@ class Tour:
         self._window.show()
         self._put_ring()
         if self._layout.practice:
-            if begins and not self._away:
+            if begins:
                 self._take_field()
                 self._root.after(80, lambda: self.open and not self._in_field and not self._status[0] and self._layout.practice
                                  and self._say("Click into the field first."))
