@@ -6,20 +6,13 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0]
+
 ### Added
 
 - **A short tour after a new install.** Speech bubbles point at the dot, the headphones, the notepad and the menu,
   and there is a field to try dictation in. It starts by itself once, never after an update, and never over a
   full-screen program or a call. To see it at any time: right-click the dot, **Show the tour**.
-
-### Changed
-
-- **Pause (free GPU)** is now called **Pause LocalFlow (frees memory)**, because it helps without a graphics card too.
-
-## [0.6.0]
-
-### Added
-
 - **A new dot.** Smooth edges, real transparency, and a mark that changes shape with what LocalFlow is
   doing: bars that move with your voice, three dots while it thinks, a tick when the text is in. Every
   state can be told apart without colour.
@@ -42,12 +35,15 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ### Changed
 
+- **Pause (free GPU)** is now called **Pause LocalFlow (frees memory)**, because it helps without a graphics card too.
 - The dot moves with quiet voices too.
 - The dot stays sharp on a scaled display, and comes back to its place on a second monitor.
 - It follows the Windows setting **Animation effects**, and draws nothing while nothing changes.
 
 ### Fixed
 
+- The phone could not reach the PC after Windows started when Tailscale was slower than LocalFlow. It keeps
+  trying now until Tailscale is there.
 - **Show captions** did nothing while the captions were already showing. It is a switch now.
 - The menu of the tray icon could be out of date and offer to start a call that was already running.
 - The dot went back to looking ready when the speech engine could not be loaded. The error stays now.

@@ -5,6 +5,7 @@ import io
 import json
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 import wave
@@ -410,3 +411,66 @@ def test_warm_503_when_not_ready_or_paused():
             assert calls == []
         finally:
             s.stop()
+
+
+# ---------------------------------------------------------------- the way to the phone
+@pytest.fixture
+def tailscale(monkeypatch):
+    """A Tailscale that is up after `late` tries, and takes `during` for the one that works."""
+    t = type("Tailscale", (), {"late": 0, "tries": 0, "off": 0, "during": staticmethod(lambda: None)})()
+
+    def serve(port, exe, level):
+        t.tries += 1
+        if t.tries <= t.late:
+            return None
+        t.during()
+        return "http://pc.example"
+
+    monkeypatch.setattr(srv, "TAILSCALE_RETRY_S", (0.01, 0.02))
+    monkeypatch.setattr(srv, "tailscale_available", lambda exe: True)
+    monkeypatch.setattr(srv, "tailscale_serve", serve)
+    monkeypatch.setattr(srv, "tailscale_serve_off", lambda exe: setattr(t, "off", t.off + 1))
+    t.server = srv.DictationServer({"bind": "127.0.0.1", "port": 0, "token": TOKEN}, pipeline=None, status=dict)
+    yield t
+    t.server.stop()
+
+
+def _until(true, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not true() and time.monotonic() < end:
+        time.sleep(0.005)
+    return true()
+
+
+def test_the_phone_connects_when_tailscale_starts_after_localflow(tailscale, caplog):
+    tailscale.late = 4
+    with caplog.at_level("INFO"):
+        tailscale.server.start()
+        assert _until(lambda: tailscale.server.public_url == "http://pc.example")
+    assert tailscale.tries == 5
+    assert [r.levelname for r in caplog.records if "did not come up" in r.message] == ["WARNING"]  # said once
+
+
+def test_it_stops_trying_when_the_phone_access_is_switched_off(tailscale):
+    tailscale.late = 10 ** 9
+    tailscale.server.start()
+    assert _until(lambda: tailscale.tries > 2)
+    tailscale.server.stop()
+    assert _until(lambda: not any(t.name == "tailscale-serve" and t.is_alive() for t in threading.enumerate()))
+    assert tailscale.off == 0  # there was nothing to take back
+
+
+def test_switched_off_while_tailscale_comes_up(tailscale):
+    tailscale.during = tailscale.server.stop
+    tailscale.server.start()
+    assert _until(lambda: tailscale.off == 1)
+    assert tailscale.server.public_url is None and not tailscale.server.running
+
+
+def test_switched_off_and_on_again(tailscale):
+    tailscale.server.start()
+    assert _until(lambda: tailscale.server.public_url)
+    tailscale.server.stop()
+    assert tailscale.server.public_url is None and _until(lambda: tailscale.off == 1)
+    tailscale.server.start()
+    assert _until(lambda: tailscale.server.public_url)
