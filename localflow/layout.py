@@ -420,6 +420,10 @@ _VAGUE = re.compile(r"^(?:some|a few|a couple of|several|these|the following|a b
 _HEADER = re.compile(r"^(?:(?:okay|ok|so|alright|all right|right|well|now|and|then),? )*(?:here(?:'s| is) )?(?:my |the |our )?(?:shopping|grocery|packing|to-?do|to do) list(?: for [\w' ]{3,30})?[.:]?$", re.IGNORECASE)
 
 
+_TASK_HEADER = re.compile(r"^(?:my |our )?(?:to-?do|to do|tasks|errands|chores)(?: list)?(?: for)?(?: today| tomorrow| this week| the weekend|"
+                          r" (?:mon|tues|wednes|thurs|fri|satur|sun)day)?[.:]$", re.IGNORECASE)
+
+
 def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = None) -> tuple[str, bool]:
     """Turn spoken lists in one paragraph into list lines. Returns (text, fired)."""
     if _HAS_LIST_LINE.search(text) or "\n" in text:
@@ -456,6 +460,14 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
                     short.append(p.rstrip("."))
                 if len(short) >= 3:
                     found, used = (s.rstrip(".: "), short), 1 + len(short)
+        if not found and _TASK_HEADER.match(s):  # "To do today. Call the bank. Pay the rent. Pick up the kids."
+            tasks = []
+            for p in parts[i + 1:]:
+                if len(p.split()) > 8 or not p.endswith(".") or plain(p.split()[0]) not in VERBS:
+                    break
+                tasks.append(p.rstrip("."))
+            if len(tasks) >= 3:
+                found, used = (s.rstrip(".: "), tasks), 1 + len(tasks)
         if found:
             lead, items = found
             put((prose + " " if prose else "") + lead + ":\n" + _bullets(items))

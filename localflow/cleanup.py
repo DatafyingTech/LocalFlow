@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 from . import corrections, layout
+from .jargon import correct_jargon
+from .rambling import tidy_rambling
 from .spoken import spoken_punctuation
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, TITLES, is_abbreviation,
                     is_number, plain, sentence_ends, two_clauses, upper_first)
@@ -32,6 +34,9 @@ _NEVER_TWICE = {"the", "a", "an", "my", "your", "our", "their", "its", "his", "a
 _SELDOM_TWICE = ({"to", "of", "for", "with", "from", "about", "into", "he", "she", "they", "please"} | MODALS | AUXILIARIES
                  | {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let", "like",
                     "said", "went", "got"}) - {"had", "is", "do", "were", "never", "not", "it's", "that's"}
+_STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let",
+                    "like", "said", "went", "got", "please"}
+_SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
 _SMALL_WORDS = _NEVER_TWICE | _SELDOM_TWICE | PRONOUNS | DETERMINERS | PREPOSITIONS
 _PHRASE_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
                  "want", "think", "need", "know"}) - {"over"}
@@ -151,8 +156,17 @@ _OPENING = re.compile(r"(?:^|[.!?]\s+)(?:(?:hi|hey|hello|dear)(?: [\w'.]+){0,3}|
 
 def _drop_aside(m: re.Match) -> str:
     """Leaves one comma where the sentence needs it: before "and", "but", ... and in "fruit, like, apples"."""
+    if re.search(r"(?:^|[.!?]\s+)(?:i mean|you know|like|so,? yeah)$", m.string[: m.start()], re.IGNORECASE):
+        return m.group(0)  # both go together (rambling.py)
     follow = re.match(r"\w+", m.string[m.end():]).group(0).lower()
-    return ", " if follow in ("but", "so", "which", "who", "because", "and", "or", "not") else " "
+    if re.match(r",? like, you know,", m.group(0), re.IGNORECASE):
+        said = re.search(r"([\w'’]+)$", m.string[: m.start()])
+        if said and plain(said.group(1)) in PRONOUNS:
+            return m.group(0)  # "I like, you know, ..."
+        # "they look like, you know, twins" compares; "he is like, you know, the best" does not
+        if not re.match(r"(?:really|so|super|totally|very|pretty)\b|the (?:best|worst|most|only|\w+est)\b", m.string[m.end():], re.IGNORECASE):
+            return " like "
+    return ", " if follow in ("but", "so", "which", "because", "and", "or", "not") else " "
 
 
 def _between_items(text: str, start: int, end: int) -> bool:
@@ -172,9 +186,16 @@ def collapse_repeats(text: str) -> str:
     """Stutters: "the the" -> "the", "we should, we should go" -> "we should go"."""
     def one(m: re.Match) -> str:
         w = m.group(1).lower()
-        if m.group(2).isupper() or (w in MODALS and (w == "may" or m.group(2)[0].isupper()
-                                                     or re.search(r"\b(?:the|a|his|her|my|your|this|that)\s+$", m.string[: m.start()], re.IGNORECASE))):
-            return m.group(0)  # "Will Will come?", "the will will be read"
+        before = m.string[: m.start()].rstrip()
+        if m.group(2).isupper() or m.group(2)[0].isupper():
+            return m.group(0)
+        if w in MODALS | AUXILIARIES | _STUTTERED_VERBS:
+            # a stutter follows its subject ("we can can go") or opens a question ("can can you ..."). Everything else may be
+            # a name or a thing: "Will will be there", "the will will be read", "Rose rose to her feet"
+            subject = re.search(r"([\w'’]+)$", before)
+            asks = (not before or before[-1] in ".!?,;:\n") and re.match(r"[ \t]+(?:you|we|i|he|she|they|it)\b", m.string[m.end():], re.IGNORECASE)
+            if w == "may" or not asks and not (subject and plain(subject.group(1)) in _SUBJECTS and m.group(1).islower()):
+                return m.group(0)
         if w in _NEVER_TWICE:
             return m.group(1)
         # "I did, did I?", "we should, should it rain, stay home"
@@ -294,6 +315,9 @@ def clean(text: str, cfg: dict[str, Any] | None = None, *, arrange: bool = True,
     if cfg.get("backtrack", True):
         strong = cfg.get("backtrack_strong")
         text, n_bt = corrections.correct(text, ["scratch that"] if strong is None else strong, cfg.get("backtrack_weak") or [])
+    if cfg.get("remove_fillers", True):
+        text = tidy_rambling(text)  # after the corrections: "Monday. I mean, Tuesday."
+    text = correct_jargon(text, cfg.get("dictionary") or ())  # the user's own dictionary comes last and wins
     text = apply_dictionary(text, cfg.get("dictionary"))
     text, fired = apply_snippets(text, cfg.get("snippets"))
     text = tidy(text, heard)

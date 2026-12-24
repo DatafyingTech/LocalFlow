@@ -73,7 +73,8 @@ cleanup:
   handsfree_level: none
   rules: true                   # false = completely raw ASR output
   spoken_punctuation: true      # "comma", "period", "new line", "at sign", ...
-  remove_fillers: true
+  remove_fillers: true          # um, uh; also "like", "you know", "I mean" where they are only filler,
+                                #   and full stops in a sentence that never ends
   fillers: [um, umm, uh, uhm, uhh, erm, er, hmm, hm, mhm, ah]
   filler_phrases: []            # e.g. ["you know", "sort of"]
   collapse_repeats: true        # "the the" -> "the"
@@ -117,7 +118,9 @@ cleanup:
     - to-do list
     - the steps are
     - the options are
-  # Fix words the recogniser gets wrong (whole word, case-insensitive).
+  # Fix words the recogniser gets wrong (whole word, case-insensitive). Common IT words are corrected by
+  # themselves ("poll request" next to "branch" becomes "pull request"). A phrase in this list is left to
+  # it, so "poll request: poll request" switches that one correction off.
   dictionary:
     local flow: LocalFlow
   # Say the trigger phrase, get the expansion typed. Handy for addresses, signatures, boilerplate.

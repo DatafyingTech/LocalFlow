@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .words import DETERMINERS, LOOSE_DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, is_abbreviation, is_number, plain
+from .words import DETERMINERS, FUNCTION_WORDS, LOOSE_DETERMINERS, MODALS, ORDINALS, PREPOSITIONS, PRONOUNS, is_abbreviation, is_number, plain
 
 # (phrase, symbol, mode). The mode is the spacing around the symbol:
 #   punct   attach to previous word, space after      ("hello comma world" -> "hello, world")
@@ -67,7 +67,7 @@ SPOKEN_PUNCT: list[tuple[str, str, str]] = [
 ]
 _BY_PHRASE = {p: (s, m) for p, s, m in SPOKEN_PUNCT}
 _ALL = re.compile(
-    r"(?<![\w'’-])(?:" + "|".join(r"[\s,]+".join(p.split()) for p, _, _ in sorted(SPOKEN_PUNCT, key=lambda x: -len(x[0])))
+    r"(?<![\w'’-])(?:" + "|".join(r"[ \t]+".join(p.split()) for p, _, _ in sorted(SPOKEN_PUNCT, key=lambda x: -len(x[0])))
     + r")(?![\w'’-])", re.IGNORECASE)
 
 _ABOUT_THE_WORD = {"word", "words", "say", "says", "saying", "letter", "symbol", "character", "insert", "missing", "extra",
@@ -99,6 +99,14 @@ _WORD_USES: dict[str, tuple[set[str], set[str]]] = {  # phrase: (words before, w
                           "filing", "search", "lawyer", "and", "is", "was", "for", "in", "on"}),
     "ellipsis": (set(), {"is", "in"}),
 }
+# "it's a hundred percent sign here please", "look at sign 12": here the sign is not a symbol
+_SIGN_NEXT = {"here", "there", "the", "this", "that", "these", "those", "a", "an", "your", "my", "his", "her", "our", "their", "it",
+              "them", "up", "below", "above", "after", "language", "post", "posts", "number", "maker", "shop", "please"}
+# these open a sentence only as words ("Period costumes are ...", "Hyphen or no hyphen, ...")
+_NEVER_FIRST = {"period", "full stop", "comma", "colon", "semicolon", "semi colon", "hyphen", "asterisk", "ampersand", "ellipsis",
+                "dot dot dot", "trademark", "underscore", "slash", "backslash", "plus sign", "equals sign", "percent sign"}
+_FILE = (r"(?:txt|pdf|docx?|xlsx?|pptx?|csv|json|xml|ya?ml|ini|log|md|exe|msi|zip|png|jpe?g|gif|svg|mp3|mp4|wav|py|js|ts|css|html?|sql|"
+         r"ps1|bat|cmd|sh|dll|iso|bak|env)")
 _LINE_NEXT = {"of", "item", "items", "manager", "cook", "is", "was", "are", "has", "will", "should", "needs", "says", "talks",
               "covers", "explains", "describes", "starts", "begins", "ends", "looks", "reads"}
 _DOMAIN = r"(?:com|org|net|edu|gov|io|co|ai|app|dev|us|uk|ca|de|tech|info|biz)"
@@ -138,6 +146,17 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     ends_here = another or not re.search(r"\w", rest) or bool(re.match(r"[ \t]*[.!?\n]", rest))
     if prev_ends is not None and not re.search(r"\w", text[prev_ends: h.start]):
         return True  # right after another spoken mark
+    before_it = text[: h.start].rstrip()
+    first = not before_it or before_it[-1] in ".!?\n" and not is_abbreviation(before_it, len(before_it) - 1)
+    if first and nxt and h.phrase in _NEVER_FIRST and not another:
+        return h.phrase == "slash" and not before_it and bool(re.fullmatch(r"[ \t]+[\w-]+\W*", rest))  # "/help"
+    if p1 and h.mode in ("punct", "spaced", "join") and text[h.start].isupper() and _before(text, h.start, 1)[0][0].isupper():
+        return False  # "Rainbow Dash"
+    if h.phrase.endswith((" sign", " symbol")) and (nxt in _SIGN_NEXT or nxt == "in" and re.match(
+            r"[ \t]+in[ \t]+(?:to|with|here|now|first)\b", rest)):
+        return False
+    if h.phrase in ("at sign", "at symbol") and (is_number(nxt) or nxt in FUNCTION_WORDS):
+        return False
     if h.phrase == "start a new paragraph":
         return p1 not in {"to", "you", "i", "we", "they"} | MODALS
     if h.phrase == "colon" and p1 == "semi":
@@ -177,7 +196,9 @@ def _period(text: str, h: _Hit, prev: list[str], raw: list[str], nxt: str, anoth
     if p1 == "period":
         return True  # "the end of the trial period period"
     if p1 in _PERIOD_OF:
-        return False
+        return another and not any(p in DETERMINERS for p in prev[1:4])  # "we need more time, period, new line"
+    if p1 in ORDINALS and len(prev) > 1 and prev[1] in PREPOSITIONS and not another:
+        return False  # "in fourth period"
     if p1 in _UNITS and len(prev) > 1 and is_number(prev[1]) and prev[1] not in ("one", "1"):
         return False  # "a 30 day period"
     if p1 and "-" in p1 and p1.rsplit("-", 1)[-1] in _UNITS:
@@ -215,6 +236,13 @@ def spoken_punctuation(text: str) -> str:
     # an address said in plain words: "john.smith at example.com", "my e-mail is robin at example.com"
     text = re.sub(rf"(?<![\w@])(\w+(?:[._+-]\w+)+|\w*\d\w*) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", _address, text)
     text = re.sub(rf"(\be-?mail(?: address)? is )(\w+) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", r"\1\2@", text, flags=re.IGNORECASE)
+    # file names: "report dash final dot pdf"
+    text = re.sub(rf"(?<=\w) dot (?={_FILE}\b)", lambda m: " dot " if plain((_before(m.string, m.start() + 1, 1) or ["the"])[0])
+                  in FUNCTION_WORDS else ".", text, flags=re.IGNORECASE)
+    if any(h.phrase == "dash" for h in hits):
+        text = re.sub(rf"(?<=\w) - (?=[\w-]+\.{_FILE}\b)", "-", text)
+        for _ in range(4):  # "example.com/help dash center", "feature/login dash page"
+            text = re.sub(r"(?<![\w/])((?:https?://)?[\w.-]+/[\w./-]+) - (?=\w)", r"\1-", text)
     text = re.sub(r"(?<![\w.])www dot (?=\w)", "www.", text, flags=re.IGNORECASE)
     text = re.sub(rf"((?:@|www\.)[\w.-]*\w) dot (?={_DOMAIN}\b)", r"\1.", text)
     return re.sub(r"(?<![\w'’-])(?!(?:the|a|an|this|that|use|in|on|of|to|and|or|with|for|is)\b)([\w-]+) dot (?=(?:com|org|edu|gov)\b(?! (?:bubble|boom|era)))",
@@ -280,11 +308,12 @@ def _build(text: str, hits: list[_Hit]) -> str:
             alone = h.symbol == "@" and not re.match(rf"[\w.-]*\w(?:\.| dot ){_DOMAIN}\b", text[pos:], re.IGNORECASE)
             if h.symbol == "/" and last in {"type", "run", "use", "command", "enter"}:
                 alone = True
-            out += (" " if alone and out and not out.endswith("\n") else "") + h.symbol
+            if not (out.endswith(h.symbol) and h.symbol == "/" and not out.endswith((":/", " /"))):  # the model wrote one itself
+                out += (" " if alone and out and not out.endswith("\n") else "") + h.symbol
         else:
             trim(" \t,")
             pos = h.end + re.match(r"[ \t,]*", rest).end()
-            tight = h.phrase == "dash" and re.search(r"\d$", out) and re.match(r"\d", text[pos:])
+            tight = h.phrase == "dash" and re.search(r"\d$|\b[A-Z]{2,}$", out) and re.match(r"\d", text[pos:])
             begins = not out or out.endswith("\n")
             out += h.symbol if tight else ("" if begins else " ") + h.symbol + " "
     return out + text[pos:]

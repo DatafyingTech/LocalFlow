@@ -20,7 +20,7 @@ from typing import Any, Callable
 import numpy as np
 import pyperclip
 
-from . import callaudio, callecho, callname, callnotes, calltranscript, cleanup, wasapi
+from . import callaudio, callecho, callname, callnotes, calltranscript, cleanup, jargon, wasapi
 from .callasr import CallEngine, Decoder
 from .callaudio import RATE, Segment, Source
 
@@ -378,7 +378,8 @@ class Call:
             self._decoded.notify_all()
 
     def _dictionary(self, text: str) -> str:
-        return cleanup.apply_dictionary(text, self._m.cfg["cleanup"].get("dictionary") or {})
+        own = self._m.cfg["cleanup"].get("dictionary") or {}
+        return cleanup.apply_dictionary(jargon.correct_jargon(text, own), own)
 
     def _forget(self, seg_id: str, for_good: bool = True) -> None:
         with self._text_lock:

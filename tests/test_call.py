@@ -394,6 +394,13 @@ def test_a_silent_call_says_so_with_the_captions_gone(rig):
     assert not rig.opened and "No speech" in rig.notes[-1]
 
 
+def test_it_words_and_the_own_dictionary_are_right_in_a_transcript(rig, monkeypatch):
+    rig.cfg["cleanup"]["dictionary"] = {"Ann": "Anne"}
+    monkeypatch.setitem(TEXTS, 0.15, "Can you merge my poll request on GitHub?")
+    rig.play(track(12, *ME, seed=1), track(12, *CALLER))
+    assert "Can you merge my pull request on GitHub?" in rig.text() and "Hello Anne." in rig.text()
+
+
 def test_echo_in_the_microphone_is_dropped(rig):
     voice = track(12, *CALLER) * np.repeat(np.random.default_rng(3).uniform(0.2, 1, 120), RATE // 10).astype(np.float32)
     mic = np.concatenate([np.zeros(1600, np.float32), voice])[: voice.size] * 0.3 + track(12, (9.5, 1.5, 0.2), seed=1)

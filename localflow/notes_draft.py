@@ -39,11 +39,11 @@ def _stem(word: str) -> str:
         for end in ("ations", "ation", "ingly", "ings", "ing", "edly", "ied", "ies", "ed", "es", "s", "ly", "er", "or"):
             if w.endswith(end) and len(w) - len(end) >= 3 and not (end == "s" and w.endswith("ss")):
                 w = w[: -len(end)] + ("y" if end in ("ied", "ies") else "")
+                if len(w) > 3 and w[-1] == w[-2] and w[-1] not in "aeiouls":
+                    w = w[:-1]
                 break
         else:
             break
-    if len(w) > 3 and w[-1] == w[-2] and w[-1] not in "aeiouls":
-        w = w[:-1]
     return w[:-1] if len(w) > 3 and w.endswith("e") else w
 
 
@@ -167,7 +167,7 @@ _SURE = re.compile(r"\b(done|finished|stopped|started|all set|there (you|we) go|
 _OPTION = re.compile(_LATER.pattern + r"|\b(don't|you can|need to|have to|want to|next time|watch|make sure|keep|will|today|after|recommend|suggest|advise)\b", re.I)
 _LOOK = {_stem(w) for w in "check look see test try verify confirm review inspect examine ping scan search view open connect remote run".split()}
 _HARMLESS = {_stem(w) for w in "check look see verify confirm review inspect examine view note find identify determine discover".split()}
-_WHO = {**dict.fromkeys(("i", "i'm", "im", "i've", "ive", "we", "we're", "we've", "let", "lemme", "i'd"), "now"), **dict.fromkeys(("i'll", "we'll"), "plan"), "you": "you", "you'll": "it", "you're": "it",
+_WHO = {**dict.fromkeys(("colleague", "guy", "team", "people", "company", "son", "daughter", "cousin", "wife", "husband", "someone", "nobody", "everybody", "everyone", "electricians", "technician", "manager", "boss"), "it"), **dict.fromkeys(("i", "i'm", "im", "i've", "ive", "we", "we're", "we've", "let", "lemme", "i'd"), "now"), **dict.fromkeys(("i'll", "we'll"), "plan"), "you": "you", "you'll": "it", "you're": "it",
         "you've": "it", **dict.fromkeys(("he", "she", "they", "somebody", "someone", "it", "that", "that's", "it's", "there", "there's", "they're", "they've", "this", "who", "which"), "it")}
 _FILLER = {"okay", "ok", "so", "now", "well", "alright", "um", "uh", "yeah", "yes", "no", "great", "good", "just", "also", "first", "right", "oh", "ha", "perfect", "sure", "me", "us", "go", "ahead"}
 _NOT = {"not", "don't", "didn't", "can't", "cannot", "never", "haven't", "won't", "wouldn't", "rather", "isn't", "wasn't", "couldn't", "doesn't", "without"}
@@ -204,6 +204,7 @@ def _acts(lines: list[Line]) -> list[_Act]:
     for n, (side, text) in enumerate(lines, 1):
         for number, sentence in enumerate(_sentences(text.lower().replace("\u2019", "'"))):
             later, asks = bool(_LATER.search(sentence)), sentence.rstrip().endswith("?")
+            before_state = ""  # of the last verb: "I'd rather wipe it and set it up" does not say that anything was set up
             mode, fresh, happened = "", True, False  # who is speaking of whom; at the start of a clause; the clause already has a finished verb
             found = list(re.finditer(r"[a-z']+|[,;]", sentence))
             words = [m[0] for m in found]
@@ -222,7 +223,12 @@ def _acts(lines: list[Line]) -> list[_Act]:
                 starts, fresh = fresh, w in ("and", "then")
                 if w in ("and", "then") or stem not in _VERBS or w.endswith("s") and not w.endswith("ss"):
                     continue
-                if any(b in _NOT for b in before):
+                led = [b for b in words[:i] if b not in _FILLER][-1:]
+                if past and not mode and led and led[0] not in (",", ";", "and", "then", "already"):  # "my colleague removed it"
+                    mode = "it"
+                if w in ("put", "set", "reset", "shut") and led == ["and"] and before_state in ("maybe", "plan", "says", "told"):
+                    state = before_state
+                elif any(b in _NOT for b in before):
                     state = "maybe"
                 elif mode == "you" or not past and not ing and (starts and mode in ("", "you") or before[-1:] == ["please"]):
                     state = "maybe" if later else "told"
@@ -240,6 +246,7 @@ def _acts(lines: list[Line]) -> list[_Act]:
                 direct = [b for b in words[:i] if b not in _FILLER][-1:]
                 active = active and (not past or direct[0:1] and (direct[0] in _WHO or direct[0] in (",", "and", "have", "already", "then", "got")))
                 happened = happened or state == "done"
+                before_state = state
                 out.append(_Act(n, side, stem, state, number, found[i].start(), bool(active), mode == "it" and not (before[-1:] and before[-1] in ("it's", "that's", "it"))))
     return out
 
@@ -250,7 +257,7 @@ _YES = re.compile(r"\b(yes|yeah|yep|works?|working|worked|fine|great|perfect|awe
 _NO = re.compile(r"\b(blocked|no|nope|not|nothing|still|same|doesn't|didn't|isn't|won't|can't|cannot|error|fail(ed|s|ing)?|black|again|never|broken|unable|wrong|missing|crash\w*|slow|aw)\b", re.I)
 _GOOD_NOTE = re.compile(r"\b(success\w*|resolved|fixed|works?|worked|working|fine|connected|restored|back|able to|can|could|passed|solved|normal\w*|correct\w*|opened|online|printed|finding|visible|faster|can now|now (has|shows|prints|opens|points|finds)|came out|unlocked|logged in|moves)\b", re.I)
 _BAD_NOTE = re.compile(r"\b(not|still|no|nothing|fail\w*|same|error|unable|cannot|can't|couldn't|didn't|doesn't|unsuccessful\w*|persist\w*|black|slow)\b", re.I)
-_WORKS = re.compile(r"\b(works?|worked|working|functional|operational)\b", re.I)
+_WORKS = re.compile(r"\b(works?|worked|working|functional|operational|available|restored|online|back (up|online|on)|up again|running again)\b", re.I)
 _CONFIRM = re.compile(r"\b(works|working(?! (from|on|in|at|with))|(that|it) worked(?! (yesterday|on|before|last|friday|until))|came out|coming out|(it's|they're|are) (all )?back|i'm (back )?in\b|connected|opened|it's open|loading|loaded|there it is|all there|i (can )?see (it|them|my|you|the)|i can (see|hear|open|print|change|edit)|"
                       r"hear (you|me|myself)|finding|i found|that's it|that did it|no problem|faster|saved|fixed|sees|moving|better|much better|showing up|it's (fine|good) now)\b", re.I)
 _ASSENT = re.compile(r"\b(okay|ok|done|yes|yep|yeah|alright|got it|reported|clicked|in)\b", re.I)
@@ -384,6 +391,13 @@ class Checker:
             if step not in _HARMLESS and not any(a.stem in _same_step(step) and (a.state == "done" or a.side == "me" and (a.state in ("says", "plan") and self._followed(a) or a.state == "told" and self._obeyed(a))) for a in near) \
                     and not re.search(rf"\b(is|are|was|were|been|it's|that's|has|got)\s+(\w+\s+)?\w*{re.escape(step[:4])}", " ".join(lines[n - 1][1] for n in _near(lines, f.lines, 1)), re.I):
                 return f, f"step not proved: {step}"
+        around = " ".join(lines[n - 1][1] for n in _near(lines, f.lines, 1))
+        for m in _COMPARE.finditer(f.text):
+            if not re.search(rf"\b{m[1]}\b", around, re.I) and not (m[1].lower() in ("all", "every", "none", "never", "only", "always") and re.search(r"\b(all|every\w*|each|none|no|never|not|only|just|always|whole|both)\b", around, re.I)):
+                return f, f"nobody said {m[1].lower()}"
+        for m in re.finditer(r"\bnot (?:the|a|an|on the|in the) (\w+)", " ".join(lines[n - 1][1] for n in _near(lines, f.lines, 2)), re.I):
+            if not re.search(r"\b(not|n't|no|instead)\b|n't\b", f.text, re.I) and any(w[:4] == m[1].lower()[:4] for w in _words(f.text) if len(m[1]) > 3):
+                return f, "the opposite was said"
         if f.kind == "found" and self._closest(f).endswith("?"):
             return f, "only asked"
         if f.kind == "found" and not _SENTENCE.search(f.text) and not re.search(r"\b(no|not|stuck|missing|wrong|error|only)\b", f.text, re.I):
@@ -391,17 +405,16 @@ class Checker:
         if f.kind in ("found", "result") and re.match(r"\w+ing\b", f.text) and len(f.text.split()) < 7:
             return f, "not a finding"
         said = " ".join(lines[n - 1][1] for n in f.lines)
-        around = " ".join(lines[n - 1][1] for n in _near(lines, f.lines, 1))
         if f.kind == "problem":
             if any(a.side == "me" and a.state == "done" and a.stem in _same_step(p) for p in _passives(f.text) for a in near):
                 return f, "a step, not a problem"
-            if self._speaker(f) == "me" and not _TICKET.search(said):
+            if self._speaker(f) == "me" and (not _TICKET.search(said) or f.lines[0] > 12):
                 f = f._replace(kind="found")
         if f.kind == "result":
             good, bad = bool(_GOOD_NOTE.search(f.text)), bool(_BAD_NOTE.search(f.text))
             if good and not bad and not _YES.search(around) or bad and not _NO.search(around):
                 return f, "result not heard"
-        if f.kind in ("found", "result", "did") and re.search(r"\b(resolved|fixed|solved)\b", f.text, re.I):
+        if f.kind in ("found", "result", "did", "open") and re.search(r"\b(resolved|fixed|solved)\b", f.text, re.I):
             return f, "says nothing exact"
         if re.search(r"\b(due to|because|caused by|as a result of|thanks to)\b", f.text, re.I) and not re.search(r"\b(because|that's why|due to|caus\w+|so that|tells us|that's the (one|reason|problem)|brings?|block\w*)\b", around.replace("\u2019", "'"), re.I):
             return f, "a reason nobody gave"
@@ -476,7 +489,7 @@ class Checker:
         for n in _near(self.lines, f.lines, 2):
             side = self.lines[n - 1][0]
             best[side] = max(best[side], sum(w in self.each[n - 1].stems for w in words))
-        return "me" if best["me"] > best["caller"] + 1 or not best["caller"] else "caller"
+        return "me" if best["me"] > best["caller"] + (1 if f.lines[0] <= 12 else -1) or not best["caller"] else "caller"
 
     def _doer(self, f: Fact) -> tuple[Fact, str]:
         text = re.sub(r"^(the )?caller |^caller ", "", f.text, flags=re.I)
@@ -494,7 +507,7 @@ class Checker:
             if step in _HARMLESS and not by_caller:
                 verdicts.append("me" if any(self.lines[n - 1][0] == "me" for n in f.lines) else "")
                 continue
-            verdicts.append(self._who(step, acts, by_caller, nouns, _object(f.text, step)))
+            verdicts.append(self._who(step, acts, by_caller, nouns, _object(f.text, step), f.text))
         if "" in verdicts:
             return f, f"step not proved: {steps[verdicts.index('')]}"
         who = set(verdicts)
@@ -519,16 +532,29 @@ class Checker:
                 return True
         return False
 
-    def _who(self, step: str, acts: list[_Act], caller_first: bool, nouns: set[str], head: str = "") -> str:
+    def _same_way(self, a: _Act, text: str) -> bool:
+        """Off is not on and the first one is not all: "turned all add-ins on" needs a step that turned them all on."""
+        own = _sentences(self.lines[a.line - 1][1].lower().replace("\u2019", "'"))[a.sentence]
+        if re.search(r"\b(all|every|both)\b", text, re.I) and not re.search(r"\b(all|every\w*|both|each)\b", re.split(r"[,;]| and then | but | so ", own[a.at:])[0]) and not re.search(r"\w+s\b", own[a.at:][len(a.stem) + 3:]):
+            return False
+        if a.stem not in ("turn", "switch"):
+            return True
+        said = _sentences(self.lines[a.line - 1][1].lower().replace("\u2019", "'"))[a.sentence][a.at:]
+        said = re.split(r"[,;]| and then | but | so ", said)[0]
+        want = {w for w in ("on", "off") if re.search(rf"\bturn\w*\b[^.]*\b{w}\b", text, re.I)}
+        have = {w for w in ("on", "off") if re.search(rf"\b{w}\b", said)}
+        return not want or not have or want == have
+
+    def _who(self, step: str, acts: list[_Act], caller_first: bool, nouns: set[str], head: str = "", text: str = "") -> str:
         """"me" or "caller" when somebody near really did this step, otherwise ""."""
         found = {}
         for exact in (True, False):
             group = {step} if exact else _same_step(step)
             for a in acts:
-                if a.stem not in group or a.state != "maybe" and not self._about(a, nouns, head):
+                if a.stem not in group or a.state != "maybe" and not (self._about(a, nouns, head) and self._same_way(a, text)):
                     continue
                 if a.state == "done":
-                    if not a.other or a.side == "me" and any(b.side == "me" and b.active and b.state != "maybe" and b.stem in group and abs(b.line - a.line) <= 4 for b in self.acts):
+                    if not a.other or a.side == "me" and any(b.side == "me" and b.active and b.state != "maybe" and b.stem in group and abs(b.line - a.line) <= 4 and self._about(b, nouns, head) for b in self.acts):
                         found.setdefault(a.side, exact)
                 elif a.side == "me" and a.state in ("says", "plan") and (a.state == "says" and a.stem in _LOOK or self._followed(a)):
                     found.setdefault("me", exact)
@@ -596,6 +622,7 @@ def parse(answer: str) -> Answer:
 _CAUSAL = re.compile(r"\b(because|that's why|that's the (one|reason|problem|thing)|that'd be it|that was it|so (it|that|he|she) (was|is|wasn't|isn't)|so the|turns out|tells us|the problem (is|was)|caus\w+|brings?|there it is|that's it|unplugged it|no wonder|"
                      r"blocking|broken|expired|wasn't plugged|isn't plugged|never got)\b", re.I)
 _OTHERS = re.compile(r"\b(people|they|nobody|no one|everybody|everyone|others|customers|clients|somebody|he|she)\b[^.?!]{0,15}?\b(can't|cannot|can|couldn't|don't|doesn't)\s+(\w+)", re.I)
+_COMPARE = re.compile(r"\b(less than|more than|fewer than|under|at least|at most|almost|nearly|twice|half|every|all|none|only|always|never)\b", re.I)
 _FINAL = ("it is the others who cannot", "only in case", "over by then", "said of somebody else", "it only looked like that", "the opposite was said", "a step, not a problem", "only a guess", "nothing in it", "two people in one note")
 
 
@@ -825,6 +852,7 @@ def _to_caller(text: str) -> str:
     t = re.sub(r"\byou (has|is|was|wants|needs|gets|does|goes|sees|tries)\b", lambda m: "you " + dict(has="have", was="were", does="do", goes="go", tries="try", **{"is": "are"}).get(m[1].lower(), m[1][:-1]), t)
     t = re.sub(r"\b(they|he|she) (had|have|has|was|were|is|are|did|could|can)\b", lambda m: "you " + {"has": "have", "was": "were", "is": "are"}.get(m[2].lower(), m[2]), t)
     t = re.sub(r"\b(him|her|them)self\b|\bthemselves\b", "yourself", t)
+    t = re.sub(r"\bon (the )?my account page", "on the \"My account\" page", t, flags=re.I)
     t = re.sub(r"^the technician\b", "I", t, flags=re.I)
     t = re.sub(r"\bthe technician's\b", "our", t, flags=re.I)
     t = re.sub(r"\bthe technician\b|\b(?<=call )(me|support|the support team|the help desk)\b", "us", t, flags=re.I)
@@ -872,7 +900,7 @@ def email_from(lines: list[Line], facts: list[Fact], names: frozenset = frozense
             out.append("Please " + _to_caller(f.text[10:]))
         elif near:
             out.append("I will still " + _lower(_to_caller(f.text), names))
-        elif re.search(r"\bwill\b", f.text):
+        elif re.search(r"\bteam will\b|\byou will\b", _to_caller(f.text)):
             out.append(_to_caller(f.text))
     advice = [f for f in facts if f.kind == "advice"][-1:]
     for f in advice:
@@ -919,7 +947,7 @@ _IT = re.compile(r"\b(computer|laptop|desktop|password|log(ged)? ?(in|on)|accoun
                  r"windows|driver|update|install\w*|uninstall\w*|restart\w*|reboot\w*|software|program|app|vpn|wi-?fi|network|server|drive|folder|files?|onedrive|sharepoint|mailbox|email|ticket|error|license|remote|connect\w*|cable|"
                  r"phone|authenticator|virus|phishing|pop ?ups?|internet|router|usb|portal|system|mac|pdf|adobe|acrobat|sap|oracle|badge|it|help ?desk|service desk|inc|req)\b", re.I)
 _TICKET = re.compile(r"\b(?:INC|REQ|RITM|SEC|CHG|TASK|PRB|CS|SR|T|SCTASK)[- ]?\d{4,}\b")
-_DESK = re.compile(r"\b(help ?desk|service desk|support|tech(nical)? support|it department|(this is|here is|from) it|it,|^it\b)", re.I)
+_DESK = re.compile(r"\b([Hh]elp ?desk|[Ss]ervice desk|[Ss]upport desk|(?:[Tt]ech(?:nical)?|[Dd]esktop|IT|[Cc]omputer|[Uu]ser) support|[Tt]echnical support|IT (?:department|service|team)|(?:from|here is|this is|hello,?|hi,?) IT)\b|^IT\b|\bIT, ")
 
 
 def _at_the_desk(lines: list[Line]) -> bool:
@@ -928,10 +956,17 @@ def _at_the_desk(lines: list[Line]) -> bool:
 
 
 def is_support(lines: list[Line]) -> bool:
-    """Some talk of computers must be there, whatever the model says."""
+    """Notes are only made when somebody worked as support: he answered as the desk, a ticket is named, or
+    he did at least two things on a computer. Friends and recruiters talk about computers too."""
     text = " ".join(t for _, t in lines).lower()
     kinds = {m[0].lower() for m in _IT.finditer(text) if m[0].lower() != "it"}
-    return len(kinds) >= 5 or len(kinds) >= 2 and _at_the_desk(lines)
+    if len(kinds) < 2:
+        return False
+    if _at_the_desk(lines):
+        return True
+    hands = {(a.line, a.stem) for a in _acts(lines) if a.side == "me" and a.active and a.state in ("done", "says") and (a.stem in _STEP or a.stem == "connect")
+             and re.search(r"\b(let me|i'm|i am|i've|we're)\b", _sentences(lines[a.line - 1][1].lower().replace("\u2019", "'"))[a.sentence])}
+    return len(kinds) >= 4 and len(hands) >= 2
 
 
 def first_name(lines: list[Line], proposed: str) -> str:
@@ -1048,7 +1083,8 @@ def enough(answer: str) -> bool:
     rows = [set(_words(r)) for r in answer.split("\n")[:-1] if len(r.split()) > 3]
     if re.search(r"^call: *\w+.*\n", answer, re.I | re.M):
         return True
-    return len(rows) > 2 and sum(len(rows[-1] & r) >= 0.85 * len(rows[-1] | r) for r in rows[:-1]) >= 1
+    again = sum(any(len(r & o) >= 0.85 * len(r | o) for o in rows[:i]) for i, r in enumerate(rows))
+    return again > 1
 
 
 def finish(lines: list[Line], answers: list[Answer]) -> tuple[list[str], str, str]:
