@@ -71,3 +71,27 @@ def test_numpy_starts_no_threads_of_its_own():
                            "print(os.environ['OPENBLAS_NUM_THREADS'], 'numpy' in sys.modules)"],
                           env=env, capture_output=True, text=True, timeout=60)
     assert said.stdout.split() == ["1", "False"]
+
+
+def test_how_busy_the_computer_is(monkeypatch):
+    now, times = [100.0], [(1000, 2000)]
+    monkeypatch.setattr(cpu.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(cpu, "_system_times", lambda: times[0])
+    saving = [False]
+    monkeypatch.setattr(cpu, "saving_battery", lambda: saving[0])
+    load = cpu.Load()
+    assert not load.busy()
+    now[0], times[0] = 100.5, (1000, 3000)
+    assert not load.busy()  # too soon to tell
+    now[0] = 101.0
+    assert load.busy()  # none of the thousand was idle
+    now[0], times[0] = 102.5, (1900, 4000)
+    assert not load.busy()
+    saving[0] = True
+    assert load.busy()
+
+
+def test_the_real_figures_make_sense():
+    idle, every = cpu._system_times()
+    assert 0 <= idle <= every and cpu.saving_battery() in (True, False)
+    assert cpu.Load().busy() in (True, False)

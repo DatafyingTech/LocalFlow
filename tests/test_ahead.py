@@ -17,7 +17,7 @@ STEP = 1 / 4096
 WORD = int(0.24 * SR)
 
 
-CPU = dict(once=True, min_s=8.0, rest=1.0)
+CPU = dict(once=True, min_s=4.0, rest=0.5, overlap_s=2.0)
 
 
 class Speech:
@@ -210,6 +210,16 @@ def test_noise_is_not_taken_for_silence():
     assert s.runs
 
 
+def test_a_busy_processor_starts_later():
+    s = Speech(" ".join(f"w{i}" + (" |" if i % 7 == 6 else "") for i in range(40)))
+    busy = [True]
+    a, audio = live(s, until=6.5, **{**CPU, "min_s": lambda: 8.0 if busy[0] else 4.0})
+    assert s.runs == []
+    busy[0] = False
+    a, audio = live(s, until=6.5, **{**CPU, "min_s": lambda: 8.0 if busy[0] else 4.0})
+    assert len(s.runs) == 1
+
+
 def test_a_short_dictation_on_the_cpu_costs_nothing_extra():
     s = Speech("Send it | to Sarah. |")
     a, audio = live(s, **CPU)
@@ -222,7 +232,8 @@ def test_the_cpu_does_nothing_twice_but_the_overlap():
         a, audio = live(s, cost=0.6, **CPU)
         during = sum(s.runs)
         assert a.finish(audio) == s.text
-        assert during < 1.6 * audio.size / SR and sum(s.runs) - during <= ahead.MAX_WINDOW_S
+        # a pause every second is the dearest case; ordinary speech takes about 1.5 times its length
+        assert during < 1.8 * audio.size / SR and sum(s.runs) - during <= ahead.MAX_WINDOW_S
 
 
 def test_long_silence_moves_on():

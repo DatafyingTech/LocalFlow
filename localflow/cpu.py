@@ -11,6 +11,7 @@ import functools
 import os
 import sys
 import threading
+import time
 from typing import Iterator
 
 _lock = threading.Lock()
@@ -71,6 +72,50 @@ def allowed() -> int:
         except (OSError, AttributeError):
             pass
     return os.cpu_count() or 1
+
+
+class Load:
+    """How busy the computer is, all programs together."""
+
+    SPAN_S = 1.0  # measured over at least this long
+    BUSY = 0.6
+
+    def __init__(self) -> None:
+        self._at, self._last, self._share = time.monotonic(), _system_times(), 0.0
+
+    def busy(self) -> bool:
+        """Most of the processor is taken, or the battery is being saved: no work that can wait."""
+        now = time.monotonic()
+        if now - self._at >= self.SPAN_S:
+            times = _system_times()
+            idle, every = (b - a for a, b in zip(self._last, times))
+            self._share = 1 - idle / every if every > 0 else 0.0
+            self._at, self._last = now, times
+        return self._share > self.BUSY or saving_battery()
+
+
+def _system_times() -> tuple[int, int]:
+    """(idle, all) processor time since the computer was started."""
+    if sys.platform != "win32":
+        return 0, 0
+    try:
+        idle, kernel, user = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+        if ctypes.WinDLL("kernel32").GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return idle.value, kernel.value + user.value  # the kernel's time contains the idle time
+    except (OSError, AttributeError):
+        pass
+    return 0, 0
+
+
+def saving_battery() -> bool:
+    """Battery saver ("Energy saver") is on."""
+    if sys.platform != "win32":
+        return False
+    try:
+        status = (ctypes.c_ubyte * 12)()
+        return bool(ctypes.WinDLL("kernel32").GetSystemPowerStatus(ctypes.byref(status))) and status[3] == 1
+    except (OSError, AttributeError):
+        return False
 
 
 @contextlib.contextmanager

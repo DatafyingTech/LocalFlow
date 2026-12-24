@@ -24,7 +24,9 @@ log = logging.getLogger("localflow.ahead")
 
 FRAME_S = 0.02
 PAUSE_S = 0.2  # quiet for this long counts as a pause
-OVERLAP_S = 4.0  # said again to the model after a cut inside a sentence
+OVERLAP_S = 4.0  # said again to the model after a cut inside a sentence, at least; and up to half as much more
+OVERLAP_WORDS = 7  # ... and so many words, however slowly they were said
+FIRST_S = 1.5  # a cut must get at least this much further
 JOIN_WORDS = 3  # so many words at least must agree where two windows are joined
 MAX_WINDOW_S = 20.0
 
@@ -111,8 +113,9 @@ class Stitcher:
     """
 
     def __init__(self, decode: Callable[[np.ndarray], str], sr: int = 16000, max_s: float = MAX_WINDOW_S,
-                 keep_s: float = 0.0, long_s: float = MAX_WINDOW_S, once: bool = False):
-        self.decode, self.sr, self.max_s = decode, sr, max_s
+                 keep_s: float = 0.0, long_s: float = MAX_WINDOW_S, once: bool = False,
+                 overlap_s: float = OVERLAP_S):
+        self.decode, self.sr, self.max_s, self.overlap_s = decode, sr, max_s, overlap_s
         self.keep_s = keep_s  # shorter windows are left whole
         self.long_s = long_s  # longer ones are cut inside a sentence too
         self.once = once  # do not transcribe anything twice to be sure of it, except the overlap
@@ -130,7 +133,8 @@ class Stitcher:
         words = self._words(audio)
         size = audio.size - (self.start - start)
         if at_pause and self.once:
-            if words and size > self.sr * (OVERLAP_S + 2) and not self._go_on(audio[audio.size - size:], words, size):
+            if words and size > self.sr * (self.overlap_s + FIRST_S) \
+                    and self._go_on(audio[audio.size - size:], words, size) is False:
                 self._final(words, size)
                 return []
         elif at_pause:
@@ -188,22 +192,25 @@ class Stitcher:
         if not words or not self._go_on(audio, words, at):
             self._final(words, at)
 
-    def _go_on(self, audio: np.ndarray, words: list[str], at: int, later: int = 0) -> bool:
-        """`words` were heard up to `at`, inside a sentence: the next window starts a little earlier.
-        False when that is hardly any progress, or when nobody knows how many words lie in between.
-        `later`: so many more words were heard after `at`."""
-        again = at / self.sr - OVERLAP_S
-        if again < 2.0:
-            return False
+    def _go_on(self, audio: np.ndarray, words: list[str], at: int, later: int = 0) -> bool | None:
+        """`words` were heard up to `at`, inside a sentence: the next window starts a little earlier, with
+        enough words before `at` to join on. None when that is hardly any progress, False when nobody knows
+        how many words lie in between. `later`: so many more words were heard after `at`."""
+        again, seek = at / self.sr - self.overlap_s, self.overlap_s / 2
+        if self._times is not None:
+            before = self._times[: len(self._times) - later][-OVERLAP_WORDS:]
+            again = min(again, before[0] if len(before) == OVERLAP_WORDS else 0.0)
+        if again < FIRST_S:
+            return None
         for upto, heard in reversed(self._pauses):  # an earlier pass that ended there tells it
-            if again - 2.0 <= upto / self.sr <= again + 1.0 and upto >= 2.0 * self.sr \
-                    and self._same(words, heard, upto, later):
+            if again - seek <= upto / self.sr <= again + 1.0 and upto >= FIRST_S * self.sr \
+                    and len(words) - len(heard) >= OVERLAP_WORDS and self._same(words, heard, upto, later):
                 back, overlap = upto, len(words) - len(heard)
                 break
         else:
             if self._times is None:
                 return False
-            back = quietest(audio, self.sr, max(1.0, again - 2.0), again)
+            back = quietest(audio, self.sr, max(1.0, again - seek), again)
             overlap = sum(t >= back / self.sr - 0.05 for t in self._times) - later
         if overlap < 1 or overlap > len(words):
             return False
@@ -242,12 +249,14 @@ class Ahead:
     def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
                  stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], float] | None = None,
                  repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S,
-                 keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False,
+                 keep_s: float = 12.0, long_s: float = 15.0, min_s: float | Callable[[], float] = 0.6, once: bool = False,
+                 overlap_s: float = OVERLAP_S,
                  stoppable: bool = True, rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
         self._blocks, self._decode, self._new_stop, self._free = blocks, decode, stop, free
         self._wake, self._repair, self._stoppable = wake, repair, stoppable
-        self.sr, self.max_s, self.min_s, self.rest, self.cost_s = sr, max_s, min_s, rest, cost_s
-        self._text = Stitcher(self._run, sr, max_s, keep_s, long_s, once)
+        self.sr, self.max_s, self.rest, self.cost_s = sr, max_s, rest, cost_s
+        self._min_s = min_s if callable(min_s) else lambda: min_s
+        self._text = Stitcher(self._run, sr, max_s, keep_s, long_s, once, overlap_s)
         self._got: list[np.ndarray] = []  # blocks from `_first` on
         self._lv: list[float] = []  # their loudness
         self._first = 0  # sample
@@ -348,7 +357,10 @@ class Ahead:
         last = int(loud[-1]) + 1  # the last block with speech in it
         heard = self._heard[0] if self._heard else self._text.start
         new = (self._first + last * FRAME_S * self.sr - heard) / self.sr
-        if new <= 0 or new < self.min_s and (self._text.once or length < self.min_s):
+        if new <= 0:
+            return ""
+        least = self._min_s()
+        if new < least and (self._text.once or length < least):
             return ""
         # work that may turn out useless is worth a wait as long as itself; `once`, none is useless
         need = PAUSE_S if self._text.once else min(max(PAUSE_S, self.cost_s(length)), 0.8)
@@ -388,7 +400,7 @@ class Ahead:
     def _nearly_done(self) -> bool:
         """`once`: waiting for it, and then for the overlap and the rest, is quicker than all of it again.
         So it is when the engine cannot stop in the middle."""
-        return not self._stoppable or self._text.once and time.monotonic() - self._began > self.cost_s(OVERLAP_S + 1) > 0
+        return not self._stoppable or self._text.once and time.monotonic() - self._began > self.cost_s(self._text.overlap_s + 1) > 0
 
     def _only_silence_after(self, audio: np.ndarray, sample: int) -> bool:
         first = max(0, min(self._text.start, sample - self.sr))
