@@ -207,7 +207,7 @@ _VERBS = {_stem(v) for v in _BASE}
 
 
 def _sentences(text: str) -> list[str]:
-    return [s for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    return [s for s in re.split(r"(?<!\bmr\.)(?<!\bms\.)(?<!\bdr\.)(?<!\bmrs\.)(?<!\bst\.)(?<=[.!?])\s+", text, flags=re.I) if s.strip()]
 
 
 def _acts(lines: list[Line]) -> list[_Act]:

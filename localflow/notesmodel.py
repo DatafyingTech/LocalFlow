@@ -54,6 +54,7 @@ MEMORY_TEXT = "about 1.7 GB of free memory, only while it writes; with less it w
 TIME_TEXT = "about 1 to 2 minutes per call on a laptop, in the background; it makes way when you dictate"
 CONTEXT = 3072
 THREADS = 2
+NOT_AGAIN = {"repeat_penalty": 1.1, "repeat_last_n": 96}  # small models like to repeat themselves
 
 SERVER = "llama-server.exe"
 START_S = 180.0
@@ -277,8 +278,7 @@ def _own_server(busy: Callable[[], bool]) -> Iterator[Ask]:
 
     def ask(messages: list, max_tokens: int) -> str:
         body = {"messages": messages, "stream": True, "temperature": 0, "top_k": 1, "max_tokens": max_tokens, "cache_prompt": True,
-                "chat_template_kwargs": {"enable_thinking": False},
-                "dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 8, "dry_penalty_last_n": 160}  # against saying it again
+                "chat_template_kwargs": {"enable_thinking": False}, **NOT_AGAIN}
         return callname.post(f"{address}/v1/chat/completions", body, busy, SILENT_S, {"Authorization": f"Bearer {key}"}, _read)
 
     try:
@@ -371,7 +371,7 @@ class NotesModel:
 
         def ask(messages: list, max_tokens: int) -> str:
             body = {"model": model, "messages": messages, "stream": True, "keep_alive": keep,
-                    "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT}}
+                    "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT, **NOT_AGAIN}}
             return callname.post(f"{self._host}/api/chat", body, busy, SILENT_S, read=_read)
 
         return ask
