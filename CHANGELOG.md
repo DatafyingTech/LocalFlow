@@ -6,6 +6,16 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A short tour after a new install.** Speech bubbles point at the dot, the headphones, the notepad and the menu,
+  and there is a field to try dictation in. It starts by itself once, never after an update, and never over a
+  full-screen program or a call. To see it at any time: right-click the dot, **Show the tour**.
+
+### Changed
+
+- **Pause (free GPU)** is now called **Pause LocalFlow (frees memory)**, because it helps without a graphics card too.
+
 ## [0.6.0]
 
 ### Added

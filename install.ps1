@@ -805,6 +805,7 @@ Write-Host "               a dot with a turning blue arc appears near the bottom
 Write-Host "               when the arc is gone, you are ready (5-20 s, longer the first time)" -ForegroundColor Gray
 Write-Host ""
 Write-Host "   Then:       click into any text box, hold Ctrl+Win, talk, let go." -ForegroundColor White
+Write-Host "               The first time, a short tour shows you around." -ForegroundColor Gray
 Write-Host ""
 Write-Host "   Esc cancels. Right-click the dot (or the tray icon) for the menu." -ForegroundColor Gray
 if ($cpuMode) {

@@ -72,7 +72,8 @@ $memory = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
 if ($memory -lt 7.5) { Write-Host ('  This computer has {0:n0} GB of memory. 8 GB or more is recommended.' -f $memory) -ForegroundColor Yellow }
 
 $to = if ($Folder) { $Folder } else { Find-LocalFlow }
-if ($to -and (Test-LocalFlow $to)) {
+$update = [bool]($to -and (Test-LocalFlow $to))
+if ($update) {
     $to = (Resolve-Path -LiteralPath $to).Path
     if (Test-Path -LiteralPath "$to\.git") {
         Write-Host "  $to is a git checkout. Update it with git pull." -ForegroundColor Yellow
@@ -139,7 +140,12 @@ if (-not $NoShortcuts) {
 Write-Host ''
 Write-Host "  LocalFlow $(Get-LocalFlowVersion $to) is ready." -ForegroundColor Green
 Write-Host '  Look for the small dark dot near the bottom of your screen.'
-Write-Host '  Click into any text box, hold Ctrl+Win, talk, and let go.'
+if ($update) {
+    Write-Host '  Click into any text box, hold Ctrl+Win, talk, and let go.'
+    Write-Host '  New here? Right-click the dot > Show the tour.'
+} else {
+    Write-Host '  When it is ready, a short tour starts there and shows you everything.'
+}
 if (-not $NoStart) {
     if (-not $NoAutostart) { Start-ScheduledTask -TaskName 'LocalFlow' }
     else { Start-Process -FilePath "$to\.venv\Scripts\pythonw.exe" -ArgumentList '-m', 'localflow' -WorkingDirectory $to }

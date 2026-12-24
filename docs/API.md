@@ -121,7 +121,7 @@ little-endian). Other rates are resampled by the server. Maximum length is `audi
 | 401 | Missing or wrong token |
 | 413 | Audio longer than `audio.max_seconds` |
 | 415 | Unsupported `Content-Type` |
-| 503 | Models not loaded yet, the engine is paused ("Pause (free GPU)"), the PC is busy (`busy…`), or it is restarting |
+| 503 | Models not loaded yet, the engine is paused ("Pause LocalFlow"), the PC is busy (`busy…`), or it is restarting |
 
 The server processes one request at a time (it shares the GPU with the desktop hotkey), first come,
 first served. A concurrent request waits its turn, for up to 15 s (`ptt`) or 60 s (`handsfree`);

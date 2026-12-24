@@ -81,7 +81,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
 - **Types into fullscreen games.** Games ignore normal paste; LocalFlow switches to real keystrokes.
   It never presses Enter for you unless you literally say *"press enter"*.
 - **Stays out of your GPU's way.** Caps its own video memory, needs no language model for dictation,
-  and has a one-click **Pause (free GPU)** for gaming sessions. **Low VRAM mode** in the same menu
+  and has a one-click **Pause LocalFlow (frees memory)** for games or a slow computer. **Low VRAM mode** in the same menu
   swaps in a compact speech model that uses about 0.6 GB instead of 3.0 GB — in our tests it
   produced word-for-word identical transcripts and cost about a third of a second per dictation.
 - **A dot, not a window.** A small status dot you can drag anywhere. It never steals focus from
@@ -217,6 +217,9 @@ A dot appears near the bottom of your screen, with a blue arc turning in it whil
 becomes a small white light, you're ready.
 A tray icon appears by the clock at the same time. The first load takes longest, 5-20 seconds.
 
+Then a **short tour** starts: speech bubbles that point at the dot and its buttons, with a field to try dictation in.
+Skip it whenever you like. To see it again, right-click the dot and choose **Show the tour**.
+
 ### Keep it running
 
 From 0.2.3 the installer offers to start LocalFlow for you, and the answer defaults to **yes**.
@@ -269,12 +272,13 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | **Throw away what you just said** | **Esc** while still holding |
 | **Paste that again** | **Shift+Alt+Z** |
 | **Extra-polished version** | Hold **Ctrl+Win+Alt** instead (slower, rewrites for clarity) |
-| **Free up the GPU for a game** | Right-click the dot → **Pause (free GPU)**, or **Low VRAM mode** to hand back 2.4 GB and keep dictating |
+| **The computer is slow, or a game needs the memory** | Right-click the dot → **Pause LocalFlow (frees memory)**. **Resume LocalFlow** brings it back in a few seconds. **Low VRAM mode** hands back 2.4 GB and you keep dictating |
 | **Caption a call** | Hover over the dot and click the headphones; click the square when it is over. [Details](#caption-a-call) |
 | **Transcribe a video or audio file** | Right-click the dot → **Right-click a file to transcribe** (once), then right-click the file in Explorer. [Details](#transcribe-a-file) |
 | **Update to the latest version** | Double-click `update.bat` |
 | **It is stuck or misbehaving** | Right-click the dot → **Restart LocalFlow** |
 | **Change anything** | Right-click the dot or the tray icon |
+| **See how it all works** | Right-click the dot → **Show the tour** |
 
 ### Things you can just say
 
@@ -302,7 +306,7 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | Three blue dots | Thinking: your text is coming |
 | Green tick | Just pasted |
 | Red exclamation mark | Something went wrong (check `localflow.log`) |
-| Grey moon | Paused, GPU freed |
+| Grey moon | Paused, its memory is free |
 
 Drag the dot anywhere you like; it remembers. Right-click it for the full menu.
 
@@ -686,7 +690,7 @@ synthetic input. Use it for chat, and if a game's rules forbid any synthetic inp
 - **Low VRAM mode** (right-click the dot) swaps the speech model for its int8 build: about
   0.6 GB of video memory instead of 3.0 GB, so you hand the game back about 2.4 GB and still
   dictate at any time. Measured cost: about a third of a second per dictation, and the same words.
-- **Pause (free GPU)** unloads both models entirely. Nothing dictates until you resume.
+- **Pause LocalFlow (frees memory)** unloads both models entirely. Nothing dictates until you resume.
 - **Auto-pause in fullscreen apps** does that for you whenever a game is in front, and resumes
   about five seconds after you leave it.
 
@@ -799,8 +803,8 @@ Never install PyTorch into this environment — it brings an incompatible cuDNN 
 
 Something else is probably using your GPU. A game or video editor competing for VRAM makes the
 cleanup model slow, and when it takes too long LocalFlow pastes the simpler rule-based version
-instead so you never lose what you said. Use **Pause (free GPU)** or **Low VRAM mode** while
-gaming, or choose **Built-in rules only** in the menu. A transcription that takes longer than a
+instead so you never lose what you said. Use **Pause LocalFlow (frees memory)** or
+**Low VRAM mode** while gaming, or choose **Built-in rules only** in the menu. A transcription that takes longer than a
 second is logged as `slow transcription (N ms) — something else may be using the GPU`, so the log
 tells you which of the two is happening.
 

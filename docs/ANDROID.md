@@ -181,7 +181,7 @@ dot only when a text field is active* in the app; the change applies immediately
 | Red exclamation mark, and a toast saying why | Something went wrong. It clears after a couple of seconds; **tap it to see the message again** |
 | Red exclamation mark that **stays** | Your recording did not get through (the PC was busy, asleep, paused, restarting or out of reach, or the token was wrong). It is kept: **tap** the dot to send it again, or hold to start over. To drop it, start a new recording and slide onto the ✕. |
 | Turning blue arc | The PC is still loading its models. You can already record; if the PC is not ready when you finish, the recording is kept |
-| Grey moon | LocalFlow is paused on the PC (*Pause (free GPU)*). Resume it from the tray |
+| Grey moon | LocalFlow is paused on the PC (*Pause LocalFlow*). Resume it from the tray |
 
 The arc and the moon appear when the PC says so, which it does when you tap into a text field. A dot
 that nobody uses is not redrawn. When Android's animations are switched off (Settings → Accessibility →
@@ -271,7 +271,7 @@ top line of Recent insertions.
 | Toast "The PC is offline or asleep" | Nothing answered before the connect timeout, or there is no route | Wake the PC; check Tailscale **on the PC**; check the PC shows as online in your tailnet |
 | Toast "Wrong token" (401) | The token in the app does not match the PC | Copy the setup line again (the PC regenerates the token if you turn phone access off and on) |
 | Toast "PC is warming up / paused" (503), or a turning arc on the dot | The PC's models are still loading | Wait a minute, then tap the dot to send the recording again |
-| Toast "LocalFlow is paused on the PC", or a moon on the dot | You clicked *Pause (free GPU)* on the PC | Resume it from the PC tray, then tap the dot |
+| Toast "LocalFlow is paused on the PC", or a moon on the dot | You clicked *Pause LocalFlow* on the PC | Resume it from the PC tray, then tap the dot |
 | The red mark stays, toast "PC busy, tap to retry" | The PC took more than 30 s (push-to-talk) or 120 s (hands-free), or was still at work on another dictation | Tap the dot to resend the same audio |
 | The dot disappears after a while in the background | Battery optimisation killed the service | Row 5: set battery to *Unrestricted*; on Samsung also remove LocalFlow from *Sleeping apps* |
 | The dot is gone after a reboot | Android does not let a microphone service start itself at boot | Open the app once; the dot comes back (the switch remembers) |

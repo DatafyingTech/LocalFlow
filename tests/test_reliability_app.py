@@ -50,6 +50,7 @@ def _bare_app(llm_client, engine_text="send it to Sarah and cc me", tmp_path=Non
     app.cfg = copy.deepcopy(cfgmod.DEFAULTS)
     app.cfg["cleanup"]["level"] = "medium"
     app.recorder = _Rec()
+    app.tour = types.SimpleNamespace(show=None)
     app.engine = types.SimpleNamespace(name="parakeet", transcribe=lambda a: engine_text, on_gpu=lambda: True)
     app.llm = llm_client
     app.llm_mon = types.SimpleNamespace(ok=True, mark_down=lambda why="": None, check=lambda **k: True)

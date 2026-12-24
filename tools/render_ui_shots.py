@@ -38,7 +38,7 @@ CAPTIONS = {
     "processing": "processing\nthinking",
     "done": "done\njust pasted",
     "error": "error\ncheck the log",
-    "paused": "paused\nGPU freed",
+    "paused": "paused\nmemory freed",
 }
 
 SCALE = 4  # 22 px dot -> 88 px tile
