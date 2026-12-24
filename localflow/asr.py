@@ -480,8 +480,12 @@ class ParakeetEngine(Engine):
         threads = cpu_threads(self.cpu_only)
         if threads:
             so.intra_op_num_threads = threads
-            so.add_session_config_entry("session.intra_op.allow_spinning", "0")  # idle threads would burn CPU
             so.enable_cpu_mem_arena = False  # 280 MB less in use, for about 5 % more time
+        else:
+            # the card does the work, and one thread for every core would only wait for it; but parts of the
+            # int8 model run on the processor
+            so.intra_op_num_threads = 2 if self.quant is None else cpu.threads(CPU_ONLY_THREADS)
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads would burn CPU
         t = time.perf_counter()
         folder = parakeet_folder(self.cfg, self.quant)
         if folder is None and self.model_name == PARAKEET_MODEL and self.quant in PARAKEET_FILES:
