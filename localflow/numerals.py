@@ -252,8 +252,24 @@ def _letter_and(m: re.Match[str]) -> str:
     return m.group(1) + str(n[0]) if whole and m.group(1)[-1].isupper() and not m.string.startswith(" of ", m.end()) else m.group(0)
 
 
+# the speech model writes some times with a dot: "at 9.30 in the morning", "the bus leaves at 7.45"
+_DOTTED = re.compile(r"(?i)\b(?P<before>[\w'’]+ )?(?P<at>at|by|until|till|from|around|before|after) (?P<h>1[0-2]|[1-9])\.(?P<m>[0-5]\d)(?!\d|[.:]\d|%)")
+_PART_OF_DAY = re.compile(r"(?i)\s*(?:in the (?:morning|afternoon|evening)|tonight|tomorrow|today|at night|sharp|o'clock)\b")
+_APPOINTMENT = re.compile(r"(?i)\b(?:meet\w*|appointment|class|flight|train|bus|lunch|dinner|breakfast|call|game|show|movie|doctor|dentist|open|opens|close|closes|"
+                          r"leaves?|arrives?|lands?|starts?|begins?|ends?|pick|party|interview|alarm|home|church|school)\b")
+_PRICED = {"valued", "priced", "rated", "sold", "trading", "traded", "sell", "sells", "stands", "stood"}
+
+
+def _dotted_time(m: re.Match[str]) -> str:
+    after, sentence = m.string[m.end():], re.split(r"[!?\n]|\.\s", m.string[: m.start("at")])[-1]
+    sure = _PART_OF_DAY.match(after) or (m.group("at").lower() in ("at", "until", "till") and _CLOCK_AFTER.match(after) and _APPOINTMENT.search(sentence) and not re.search(r"(?i)\b(?:stocks?|shares?|price)\b", sentence)
+                                         and plain(m.group("before") or "") not in _PRICED)
+    return m.group(0)[: m.start("h") - m.start()] + f"{m.group('h')}:{m.group('m')}" if sure else m.group(0)
+
+
 def in_digits(text: str) -> str:
     """The text with its clear numbers in digits."""
+    text = _DOTTED.sub(_dotted_time, text)
     if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):
         return text
     text = _SPELLED.sub(_spelled, text)

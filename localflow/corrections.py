@@ -213,6 +213,8 @@ def _resolve(text: str, cue: _Cue) -> str | None:
             return None  # "scratch that ticket"
     if not a and cue.start > 0 and not ordered:
         return None
+    if cue.phrases == ("no",) and any(t.low == "not" or t.low.endswith("n't") for t in a):
+        return None  # "He is not in the kitchen, no, in the garden"
     if cue.phrases == ("no",) and re.match(r"\.\s*\d", text[cue.end:]):
         return None  # "volume 3, no. 2"
     if cue.phrases[-1] in _NEED_PAUSE and all(p in _NEED_PAUSE for p in cue.phrases) and not follow.strip() and b:

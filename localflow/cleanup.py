@@ -208,6 +208,10 @@ def collapse_repeats(text: str) -> str:
             return m.group(0)
         if "'" in w and w in AUXILIARIES and not two_clauses(before):
             return m.group(1)  # "it's, it's not that I don't care"
+        if w in ("is", "was", "are") and "," in m.group(0):  # "the door is, is open", but "my question is, is it open?"
+            follow = re.match(r"[ \t]+([\w'’]+)[^.!?\n]*(\??)", m.string[m.end():])
+            fine = follow and not follow.group(2) and follow.group(1).islower() and follow.group(1) not in PRONOUNS | DETERMINERS
+            return m.group(1) if fine and not two_clauses(m.string[: m.start()]) else m.group(0)
         if w in MODALS | AUXILIARIES | _STUTTERED_VERBS:
             # a stutter follows its subject ("we can can go") or opens a question ("can can you ..."). Everything else may be
             # a name or a thing: "Will will be there", "the will will be read", "Rose rose to her feet"
@@ -218,10 +222,9 @@ def collapse_repeats(text: str) -> str:
         if w in _NEVER_TWICE:
             return m.group(1)
         last = plain((re.search(r"([\w'’]+)$", before) or [""])[0])
-        if w in ("is", "was", "are") and "," in m.group(0):  # "the door is, is open", but "my question is, is it open?"
-            follow = re.match(r"[ \t]+([\w'’]+)[^.!?\n]*(\??)", m.string[m.end():])
-            fine = follow and not follow.group(2) and follow.group(1).islower() and follow.group(1) not in PRONOUNS | DETERMINERS
-            return m.group(1) if fine and not two_clauses(m.string[: m.start()]) else m.group(0)
+        if w == "who":  # "this guy who, who kept calling"
+            follow = plain((re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1])
+            return m.group(1) if "," in m.group(0) and before[-1:].isalnum() and follow not in AUXILIARIES | PRONOUNS | {"else"} else m.group(0)
         if w == "it":  # "that it, it only starts", but "if you do it, it works"
             return m.group(1) if last in _BEFORE_SUBJECT else m.group(0)
         # "I did, did I?", "we should, should it rain, stay home"

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, is_number, plain, sentences, two_clauses,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, VERBS, is_number, plain, sentences, two_clauses,
                     upper_first)
 
 # Said of a person or a thing on its own ("he was really tired"), so "like" before it compares nothing. After any
@@ -132,6 +132,8 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
         return starts and hanging
     if not w.paused(i + k - 1):
         return False
+    if said[0] in VERBS and last in ("me", "it", "him", "her", "them", "us") and not two_clauses(before):
+        return True  # "could you send me, send me the address?"
     return starts or not two_clauses(before) and (hanging or last in PREPOSITIONS | AUXILIARIES | MODALS)
 
 
@@ -161,6 +163,8 @@ def _new_start(w: _Words, j: int) -> int | None:
         return None
     if last in _ARTICLES:  # "Can you open the, can you check the door?"
         i = next((i for i in range(j - 1, max(begin, j - 8) - 1, -1) if low[i] == low[new]), None)
+        if i == begin == j - 1 and low[new] in ("so", "and", "but"):
+            return i  # "So the, so basically the deal is off"
         if i is not None and low[new] not in CONJUNCTIONS | DETERMINERS and not CONJUNCTIONS & set(low[i + 1: j]):
             return i
     if last in _SUBJECTS and n > 1 and low[j - 1] == low[new] and low[new] not in ("and", "or", "but", "nor", "than", "as", "to"):
@@ -169,7 +173,7 @@ def _new_start(w: _Words, j: int) -> int | None:
             and sum(a != b for a, b in zip(low[begin: j + 1], low[new:])) == 1 and low[begin] == low[new]):
         return begin  # "The best way to, the easiest way to get there"
     if last in PREPOSITIONS | {"if", "when", "whether", "that", "because"} and 3 <= n <= 7 and w.runs(new, new + 3) and low[begin: begin + 2] == low[new: new + 2] and not (
-            set(low[begin + 1: j]) & (CONJUNCTIONS | _SUBJECTS | {"what", "you", "it"})):
+            set(low[begin + (2 if low[begin] in AUXILIARIES | MODALS else 1): j]) & (CONJUNCTIONS | _SUBJECTS | {"what", "you", "it"})):
         return begin  # "We drove to, we drove all the way", "Let me know if, let me know when you are home"
     return None
 
