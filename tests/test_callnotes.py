@@ -34,8 +34,9 @@ class Model:
     def __init__(self, draft=GOOD):
         self.draft, self.does, self.asked = draft, None, []
 
-    def write(self, lines, me, caller, busy):
+    def write(self, lines, me, caller, busy, asked=False):
         self.asked.append(lines)
+        self.anyway = asked
         if self.does:
             self.does(busy)
         return self.draft
@@ -153,7 +154,9 @@ def test_secrets_reach_neither_the_model_nor_the_file(writer):
 def test_nothing_certain_means_no_file(writer, draft):
     writer.model.draft = draft
     writer.add(writer.path)
-    assert writer.wait()[1:3] == (None, callnotes.NOTHING) and callnotes.find(writer.path) is None
+    assert writer.wait()[1:3] == (None, callnotes.NOT_SUPPORT) and callnotes.find(writer.path) is None and not writer.model.anyway
+    writer.add(writer.path, "asked")
+    assert writer.wait(2)[1:3] == (None, callnotes.NOTHING) and writer.model.anyway
 
 
 def test_a_short_call_is_not_given_to_the_model(writer):

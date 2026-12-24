@@ -107,7 +107,7 @@ class NotesModel:
 
     def refresh(self): pass
 
-    def write(self, lines, me, caller, busy):
+    def write(self, lines, me, caller, busy, asked=False):
         self.asked += 1
         while not self.gate.wait(0.01):
             if busy():

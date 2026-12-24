@@ -61,6 +61,20 @@ def test_a_private_call_gets_no_notes():
     assert notes_draft.draft(lines, "Me", "Caller", lambda *a: pytest.fail("asked")).notes == []
 
 
+FIXED = [("Caller", "Hi, this is Sandra from the front desk. My printer shows error 49 and nobody can print."), *CALL[2:]]
+
+
+@pytest.mark.parametrize("kind, asked, written", [("support", False, True), ("private", False, False), ("sales", False, False), ("private", True, True)])
+def test_the_model_tells_support_from_other_calls_and_somebody_who_asks_gets_notes(kind, asked, written):
+    """Nobody says "service desk" here, and there is no ticket number."""
+    answer = ANSWER.format(more="").replace("call: support", f"call: {kind}")
+    assert bool(notes_draft.draft(FIXED, "Me", "Caller", lambda *a: answer, asked).notes) == written
+
+
+def test_who_answers_as_the_desk_gets_notes_whatever_the_model_says():
+    assert notes_draft.draft(CALL, "Me", "Caller", lambda *a: ANSWER.format(more="").replace("call: support", "call: private")).notes
+
+
 def test_the_app_passes_labels_and_interruptions_through(monkeypatch):
     model = notesmodel.NotesModel(config.DEFAULTS)
 
@@ -79,3 +93,30 @@ def test_the_app_passes_labels_and_interruptions_through(monkeypatch):
     assert written.greet == "Sandra" and written.notes and written.email
     with pytest.raises(notesmodel.callname.Interrupted):
         model.write(lines, "Agent", "Customer", lambda: True)
+
+
+LEDGER = [("Caller", "Hi, this is Sandra in accounting. The ledger program closes itself when I export."),
+          ("Me", "Okay Sandra. I cleared the export cache. Try again, please."), ("Caller", "Same thing."),
+          ("Me", "Then I'm sending this to the applications team with the crash log. Does it work on Colin's computer?"),
+          ("Caller", "Colin's works, yeah."), ("Me", "Then use that one for now.")]
+LEDGER_ANSWER = """caller: Sandra
+problem: The ledger program closed itself on export.
+did: Cleared the export cache.
+result: The ledger program works on Colin's computer.
+solved: yes
+call: support"""
+
+
+def test_notes_say_that_it_was_not_fixed_and_who_has_it_now():
+    notes, _, email, _ = notes_draft.draft(LEDGER, "Me", "Caller", lambda *a: LEDGER_ANSWER)
+    text = "\n".join(note.text for note in notes)
+    assert 'caller said "Same thing"' in text and "sending this to the applications team" in text
+    assert "Colin's works" not in text and not email
+
+
+def test_nope_to_anything_else_is_not_a_failure():
+    lines = [*CALL[:-1], ("Me", "Great. Anything else?"), ("Caller", "Nope, that's it.")]
+    assert notes_draft.draft(lines, "Me", "Caller", lambda *a: ANSWER.format(more="")).email
+    failed = [*CALL[:-2], ("Caller", "Nope, still the same error.")]
+    notes, _, email, _ = notes_draft.draft(failed, "Me", "Caller", lambda *a: ANSWER.format(more=""))
+    assert not email and any("still the same" in note.text for note in notes) and not any("works again" in note.text for note in notes)

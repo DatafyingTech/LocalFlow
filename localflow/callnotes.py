@@ -32,6 +32,7 @@ WORK, EMAIL, UNSURE, CALL = "WORK NOTES", "RESOLUTION EMAIL", "NOT SURE, PLEASE 
 
 FAILED = "The notes for the last call could not be written. The transcript is saved."
 TOO_SHORT = "The last call is too short for notes."
+NOT_SUPPORT = "The last call does not look like a support call, so no notes were written. The notepad beside the dot writes them anyway."
 NOTHING = "There was nothing in the last call that is sure to belong into a ticket, so no notes were written."
 GAVE_UP = 'The notes for the last call are not written, because the computer was needed. Choose "Write notes for the last call" later.'
 
@@ -160,7 +161,7 @@ class Writer:
             with self._one:
                 call = transcript.read_text(encoding="utf-8")
                 lines, secrets = callsecrets.hide(callname.read(call))
-                draft, problem = self._ask(lines, secrets, patient=why != "asked")
+                draft, problem = self._ask(lines, secrets, asked=why == "asked")
                 if draft is not None:
                     transcript = self._rename(transcript, subject(draft.notes[0].text))
                     technician, team = (" ".join(str(self._cfg["call"].get(k) or "").split()) for k in ("technician", "team"))
@@ -179,7 +180,7 @@ class Writer:
         if then is not None:
             then()
 
-    def _ask(self, lines: list[tuple[str, str]], secrets: callsecrets.Secrets, patient: bool) -> tuple[Draft | None, str]:
+    def _ask(self, lines: list[tuple[str, str]], secrets: callsecrets.Secrets, asked: bool) -> tuple[Draft | None, str]:
         """The checked draft, or what to tell the user."""
         if sum(len(text.split()) for _, text in lines) < MIN_WORDS:
             return None, TOO_SHORT
@@ -190,19 +191,19 @@ class Writer:
             began = time.monotonic()
             self._until = began + LIMIT_S
             try:
-                draft = checked(self._model.write(lines, me, caller, self._busy), secrets)
+                draft = checked(self._model.write(lines, me, caller, self._busy, asked), secrets)
             except callname.Interrupted:
                 if time.monotonic() > self._until:
                     raise TimeoutError from None
                 log.info("the call notes wait: the computer is needed")
             except notesmodel.NoMemory:
-                if not patient or n == TRIES - 1:
+                if asked or n == TRIES - 1:
                     raise
                 log.info("the call notes wait: too little free memory")
                 self._closing.wait(MEMORY_WAIT_S)
             else:
                 log.info("call notes written in %.0f s", time.monotonic() - began)
-                return (draft, "") if draft.notes else (None, NOTHING)
+                return (draft, "") if draft.notes else (None, NOTHING if asked else NOT_SUPPORT)
         return None, GAVE_UP
 
     def _wait_until_quiet(self, seconds: float) -> bool:

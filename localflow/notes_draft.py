@@ -1399,19 +1399,38 @@ def _praises(lines: list[Line], n: int) -> bool:
     return bool(re.search(r"\b(perfect|beautiful|wonderful|that's sharp|there's a page|looks (good|right|great))\b", lines[n - 1][1].replace("\u2019", "'"), re.I)) and not re.search(r"\b(\w+'ll|will|going to|can)\b", before, re.I)
 
 
+# "Colin's works": another computer, not the one that was to be repaired.
+_ELSEWHERE = re.compile(r"\b[A-Z][a-z]+'s (?:works|opens|prints|does|loads|runs)\b|\b(?:his|hers|theirs|the others?|the other one|(?:my|her|his) (?:colleague|coworker|neighbor|boss)'s) (?:one )?(?:works|opens|prints|does|loads|runs)\b")
+_STILL = re.compile(r"\b(still|again|same|nope|no (change|difference|luck)|didn't (help|work|change|do))\b", re.I)
+
+
+def _failed(lines: list[Line], n: int, how: re.Pattern = _FAILS) -> bool:
+    """The caller says that it does not work. "Nope" to "Anything else?" is good news."""
+    side, text = lines[n - 1]
+    return side == "caller" and bool(how.search(text.replace("\u2019", "'"))) and not (n > 1 and re.search(r"\b(anything|something|what) else\b", lines[n - 2][1], re.I))
+
+
+def _bad_end(lines: list[Line]) -> int:
+    """The last line in which the caller says that a step did not help, if nothing worked after that. 0 when there is none."""
+    first = min((a.line for a in _acts(lines) if a.side == "me" and a.active and a.state in ("done", "says") and a.stem in _STEP), default=len(lines))
+    bad = max((n for n in range(first + 1, len(lines) + 1) if _failed(lines, n, _STILL)), default=0)
+    return 0 if any(side == "caller" and _confirms(t) and not _ELSEWHERE.search(t.replace("\u2019", "'")) for side, t in lines[bad:]) else bad
+
+
 def _good_end(lines: list[Line]) -> int:
     """The last line in which the caller says that it works, after a step that can have helped. 0 when there is none."""
     checker = Checker(lines)
     first = min((a.line for a in checker.acts if _counts(checker, a)), default=len(lines))
-    good = max((n for n, (side, t) in enumerate(lines, 1) if side == "caller" and n > first and (_confirms(t) or _praises(lines, n))), default=0)
+    good = max((n for n, (side, t) in enumerate(lines, 1) if side == "caller" and n > first and (_confirms(t) or _praises(lines, n))
+                and not _ELSEWHERE.search(t.replace("\u2019", "'"))), default=0)
     later = lines[good:]
-    if any(side == "caller" and _FAILS.search(t) for side, t in later) or any(side == "me" and _UNDONE.search(t.replace("\u2019", "'")) for side, t in later):
+    if any(_failed(lines, n) for n in range(good + 1, len(lines) + 1)) or any(side == "me" and _UNDONE.search(t.replace("\u2019", "'")) for side, t in later):
         return 0
     return good
 
 
 # ---------------------------------------------------------------- everything together
-_IT = re.compile(r"\b(computer|laptop|desktop|password|log(ged)? ?(in|on)|account|printers?|print|copier|toner|scann?er|scan|monitors?|screens?|dock(ing)?|keyboard|mouse|headset|microphone|camera|teams|outlook|excel|word|chrome|edge|browser|"
+_IT = re.compile(r"\b(computer|laptop|desktop|password|log(ged)? ?(in|on)|account|printers?|print(?:s|ed|ing)?|copier|toner|scann?er|scan|monitors?|screens?|dock(ing)?|keyboard|mouse|headset|microphone|camera|teams|outlook|excel|word|chrome|edge|browser|"
                  r"windows|driver|update|install\w*|uninstall\w*|restart\w*|reboot\w*|software|program|app|vpn|wi-?fi|network|server|drive|folder|files?|onedrive|sharepoint|mailbox|email|ticket|error|license|remote|connect\w*|cable|"
                  r"phone|authenticator|virus|phishing|pop ?ups?|internet|router|usb|portal|system|mac|pdf|adobe|acrobat|sap|oracle|badge|it|help ?desk|service desk|inc|req)\b", re.I)
 _TICKET = re.compile(r"\b(?:INC|REQ|RITM|SEC|CHG|TASK|PRB|CS|SR|T|SCTASK)[- ]?\d{4,}\b")
@@ -1429,18 +1448,10 @@ def _at_the_desk(lines: list[Line]) -> bool:
     return _asked_for_the_desk(lines) or bool(_TICKET.search(" ".join(t for _, t in lines))) or any(side == "me" and _DESK.search(t) for side, t in lines[:3])
 
 
-def is_support(lines: list[Line]) -> bool:
-    """Notes are only made when somebody worked as support: he answered as the desk, a ticket is named, or
-    he did at least two things on a computer. Friends and recruiters talk about computers too."""
-    text = " ".join(t for _, t in lines).lower()
-    kinds = {m[0].lower() for m in _IT.finditer(text) if m[0].lower() != "it"}
-    if len(kinds) < 2:
-        return False
-    if _at_the_desk(lines):
-        return True
-    hands = {(a.line, a.stem) for a in _acts(lines) if a.side == "me" and a.active and a.state in ("done", "says") and (a.stem in _STEP or a.stem == "connect")
-             and re.search(r"\b(let me|i'm|i am|i've|we're)\b", _sentences(lines[a.line - 1][1].lower().replace("\u2019", "'"))[a.sentence])}
-    return len(kinds) >= 4 and (len(hands) >= 2 or len(hands) == 1 and _good_end(lines) > 0)
+def is_technical(lines: list[Line]) -> bool:
+    """Whether the model is asked at all. It tells support from private and sales calls itself; a call without
+    one word about computers or phones does not need it."""
+    return any(m[0].lower() != "it" for _, t in lines for m in _IT.finditer(t)) or _at_the_desk(lines)
 
 
 def first_name(lines: list[Line], proposed: str) -> str:
@@ -1582,9 +1593,10 @@ class Draft(NamedTuple):
 NOTHING = Draft([], "", "", [])
 
 
-def finish(lines: list[Line], answers: list[Answer]) -> Draft:
-    """Notes, first name and email from what the model answered for each piece of the call."""
-    if not is_support(lines) or not any(a.support for a in answers) and not _at_the_desk(lines):
+def finish(lines: list[Line], answers: list[Answer], asked: bool = False) -> Draft:
+    """Notes, first name and email from what the model answered for each piece of the call. `asked`: somebody
+    wants notes of this call, whatever kind of call it was."""
+    if not (asked or any(a.support for a in answers) or _at_the_desk(lines)):
         return NOTHING
     kept, _ = check(lines, [f for a in answers for f in a.facts])
     kept = _once(kept)
@@ -1616,6 +1628,15 @@ def finish(lines: list[Line], answers: list[Answer]) -> Draft:
         if words and REMOVED not in words[-1] and len(words[-1].split()) > 2:
             at = max(n for n, (side, t) in enumerate(lines[:end], 1) if side == "caller" and words[-1] in t)
             kept.append(Fact("result", (at,), f'caller said "{words[-1].rstrip(".")}"', True, (at, _short(words[-1]))))
+    bad = 0 if end else _bad_end(lines)
+    if bad and REMOVED not in lines[bad - 1][1]:
+        kept = [f for f in kept if not (f.kind == "result" and f.sure and _GOOD_NOTE.search(f.text) and not _BAD_NOTE.search(f.text) and f.lines[0] <= bad)]
+        if not any(f.kind == "result" and f.sure and f.lines[0] >= bad for f in kept):
+            words = lines[bad - 1][1] if len(lines[bad - 1][1].split()) <= 14 else next(x for x in _sentences(lines[bad - 1][1]) if _STILL.search(x.replace("\u2019", "'")))
+            kept.append(Fact("result", (bad,), f'caller said "{words.rstrip(".")}"', True, (bad, _short(words))))
+    if (away := _handed_over(lines)) and REMOVED not in away[1] and not any(f.sure and away[0] in f.lines and _AWAY.search(f.text) for f in kept):
+        kept = [f for f in kept if f.sure or f.proof[1] != _short(away[1])]
+        kept.append(Fact("did", (away[0],), f'As said on the call: "{away[1].rstrip(".")}."', True, (away[0], _short(away[1]))))
     kept = [f._replace(text=re.sub(r"\b(the|a) user\b(?! (name|account|id|list|profile|group|folder))", "the caller", f.text)[:1].upper() + re.sub(r"\b(the|a) user\b(?! (name|account|id|list|profile|group|folder))", "the caller", f.text)[1:]) for f in kept]
     kept = [f if f.kind == "result" and '"' in f.text else f._replace(text=_no_technician(lines, f.text)) for f in kept if REMOVED not in f.text]
     kept = [f if f.kind in ("problem", "found", "ticket") or '"' in f.text else f._replace(text=_about_caller(f.text)) for f in kept]
@@ -1638,10 +1659,12 @@ def finish(lines: list[Line], answers: list[Answer]) -> Draft:
 _AWAY = re.compile(r"\b(assign\w*|escalat\w*|transfer\w*|sen(?:d|t|ding) (?:this|it|you|that)(?: over| on)?)\b[^.?!]*\b(to|over to) (?:the |our |a |your )?[\w ]*?(team|department|group|extension|them|colleague|vendor|facilities|payroll|hr)\b", re.I)
 
 
-def _handed_over(lines: list[Line]) -> bool:
-    """The matter went to somebody else and nothing was confirmed after that."""
-    at = max((n for n, (side, t) in enumerate(lines) if side == "me" and any(_AWAY.search(x) and not re.search(r"\b(also|copy|note)\b", x, re.I) for x in _sentences(t))), default=None)
-    return at is not None and not any(side == "caller" and re.search(r"\b(it works|works now|working|came out|it's back|i'm in|that did it|fixed)\b", t, re.I) for side, t in lines[at + 1:])
+def _handed_over(lines: list[Line]) -> tuple[int, str] | None:
+    """The line and the words with which the matter went to somebody else, if nothing was confirmed after that."""
+    at, said = max(((n, x) for n, (side, t) in enumerate(lines) if side == "me" for x in _sentences(t)
+                    if _AWAY.search(x) and not x.endswith("?") and not re.search(r"\b(also|copy|note)\b", x, re.I)), default=(None, ""), key=lambda found: found[0])
+    confirmed = at is not None and any(side == "caller" and re.search(r"\b(it works|works now|working|came out|it's back|i'm in|that did it|fixed)\b", t, re.I) for side, t in lines[at + 1:])
+    return None if at is None or confirmed else (at + 1, said)
 
 
 def email_due(lines: list[Line], facts: list[Fact], solved: str, several: int = 1) -> bool:
@@ -1657,11 +1680,11 @@ def email_due(lines: list[Line], facts: list[Fact], solved: str, several: int = 
     return bool(problems and ((done or cause) and good or several <= 1 and first and _good_end(lines) > first.proof[0]))
 
 
-def draft(lines: list[tuple[str, str]], me: str, caller: str, ask: Callable[[list[dict], int, float], str]) -> Draft:
+def draft(lines: list[tuple[str, str]], me: str, caller: str, ask: Callable[[list[dict], int, float], str], asked: bool = False) -> Draft:
     """`lines` are (label, text), `me` is the technician's label. `ask(messages, most tokens, repeat penalty)`
-    asks the model. Nothing comes back when it was not a support call."""
+    asks the model. Nothing comes back when it was not a support call, unless somebody `asked` for the notes."""
     clean = hide_secrets([("me" if side == me else "caller", " ".join(text.split())) for side, text in lines])
-    if not is_support(clean):
+    if not (asked or is_technical(clean)):
         return NOTHING
     answers = []
     for part in pieces(clean):
@@ -1672,4 +1695,4 @@ def draft(lines: list[tuple[str, str]], me: str, caller: str, ask: Callable[[lis
         answers.append(answer)
     if not any(a.facts for a in answers) and any(a.support for a in answers):
         raise ValueError("the model gave no facts")
-    return finish(clean, answers)
+    return finish(clean, answers, asked)
