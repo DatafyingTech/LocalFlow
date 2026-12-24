@@ -49,7 +49,7 @@ def test_what_nobody_spoke_of_is_shown_apart_and_there_is_no_email(line):
 
 @pytest.mark.parametrize("line", [
     "- The toner will be replaced on Thursday.", "- Restarted the spooler and tried a page.", "- Sandra confirmed that it works.",
-    "- The technician said that the toner was not replaced yet."])
+    "- The technician said that the toner was not replaced yet.", "- Sandra sees the updated page."])
 def test_what_was_said_stays(line):
     assert not draft(line)[0].unsure
 
@@ -70,6 +70,10 @@ def test_greeting_and_signature_come_from_the_app(email):
 @pytest.mark.parametrize("email", ["I replaced the toner.", "Your printer works and", ""])
 def test_an_email_that_claims_too_much_or_breaks_off_is_not_shown(email):
     assert draft(email=email)[0].email == ""
+
+
+def test_lines_that_say_nothing_are_left_out():
+    assert len(draft("- Ended the call.\n- No further action was needed.\n- Caller thanked the technician.")[0].notes) == 3
 
 
 @pytest.mark.parametrize("answer", ["", "I am sorry.", "STATUS: solved"])

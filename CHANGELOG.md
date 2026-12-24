@@ -45,7 +45,14 @@ All notable changes to LocalFlow are documented here. The format follows
   key, with and without a card.
 - **When the card is busy or full, the processor steps in** instead of making you wait.
 - **The built-in rules clean up the text by default.** The AI model for that is an optional extra now. Whoever had it keeps it.
-- Fillers such as "um" and "you know" are removed only where the sentence is complete without them.
+- **Rambling is cleaned up without an AI model.** "The thing is, the thing is that ..." is written once, broken-off starts and stutters
+  go, and one endless sentence is cut where a new one begins. Fillers such as "um" and "you know" go only where the sentence is
+  complete without them.
+- **More lists and steps are recognised**: headings without a colon, "First ... Next ... Finally", and "mustard, no, ketchup"
+  corrects the item.
+- **Numbers are written as digits where one expects them**: phone numbers, codes, money, percentages, times and dates. "One of us"
+  stays as it is.
+- Sign-offs with a team, a phone number or an address stay together, and file names and web addresses can be spoken.
 - **Pause (free GPU)** is now called **Pause LocalFlow (frees memory)**, because it helps without a graphics card too.
 - The dot moves with quiet voices too.
 - The dot stays sharp on a scaled display, and comes back to its place on a second monitor.

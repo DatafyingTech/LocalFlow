@@ -20,9 +20,10 @@ Format:
 
 Rules:
 - Every line starts with "- ". At most 9 lines, one short past-tense sentence each. No headings.
-- Use only what is in the transcript. A thing that was only suggested, refused or planned was not done. What the technician wants to do or will do later ("I'll", "I'm going to", "I want to", "tomorrow") is still to be done: write "Will ...".
-- The technician is on the phone or connected to the computer, not in the room. Everything done by hand, such as plugging, pressing, cleaning or swapping a cable, was done by the caller: write "Caller ...".
-- Leave out small talk, passwords, codes and side topics.
+- Use only what is in the transcript. A thing that was only suggested, refused or planned was not done.
+- When the technician says "I'm clearing it" or "I've restarted it", the technician did it. When the technician asks the caller to do something and the caller does it, the caller did it: write "Caller ...". Whatever needs hands in the room, such as a cable, a button or a lid, the caller did.
+- What the technician promised for later ("I'll send you", "tomorrow", "tonight") is not done yet: write "Will ...". If nothing was promised, write no such line. Never add a promise.
+- Leave out greetings, thanks, small talk, passwords, codes and side topics.
 
 After the notes write one line: STATUS: solved, partly, open or handed over."""
 EMAIL = """Now write the text of a short, friendly e-mail from the technician to the caller, two to four sentences: what the problem was, what solved it, that it works now, and what to do if it comes back. Speak to the caller as "you" and of yourself as "I", and do not say that you did what the caller did. Use only what is in the notes and the transcript. No greeting, no signature, no passwords or codes, nothing about other people."""
@@ -33,15 +34,16 @@ WORDS = 4500  # of a call that are read at once; the rest of a longer one is rea
 
 # Steps that a ticket must not claim when nobody spoke of them, and the words that count as speaking of them.
 _CLAIMS = {
-    r"replac\w+|swapped": r"replac|swap|exchang|put (?:in )?(?:a|the) new",
-    r"(?:re)?install\w*": r"install", r"updat\w+|upgrad\w+": r"updat|upgrad|patch|newer version",
-    r"reset(?:ting)?": r"reset|new password|temporary|start\w* over|chang\w+|set(?:ting)? it",
-    r"(?:restart|reboot)\w*": r"restart|reboot|start\w* (?:it |the \w+ )?again|turn\w* (?:it |the \w+ )?off|off and on|re-?open|clos\w+",
-    r"order(?:ed|ing)": r"order", r"escalat\w+": r"escalat|hand\w*|pass\w*|team|sen[dt]\w*|assign|transfer",
-    r"(?:re)?imag(?:ed|ing)|reformat\w*": r"imag|format|wip", r"restor(?:ed|ing)": r"restor|back|recover|brought",
-    r"creat(?:ed|ing)": r"creat|mak(?:e|ing)|made|open|set\w* up|new|add", r"delet(?:ed|ing)|remov(?:ed|ing)": r"delet|remov|empt|clear|take|took|bin|gone|clean|get rid|uninstall",
+    r"replaced|swapped": r"replac|swap|exchang|put (?:in )?(?:a|the) new",
+    r"(?:re)?installed": r"install", r"updated|upgraded": r"updat|upgrad|patch|newer version",
+    r"reset": r"reset|new password|temporary|start\w* over|chang\w+|set(?:ting)? it",
+    r"restarted|rebooted": r"restart|reboot|start\w* (?:it |the \w+ )?again|start\w* that|turn\w* (?:it |the \w+ )?off|off and on|re-?open|clos\w+",
+    r"ordered": r"order", r"escalated": r"escalat|hand\w*|pass\w*|team|sen[dt]\w*|assign|transfer",
+    r"reimaged|reformatted": r"imag|format|wip", r"restored": r"restor|back|recover|brought",
+    r"created": r"creat|mak(?:e|ing)|made|open|set\w* up|new|add", r"deleted|removed": r"delet|remov|empt|clear|take|took|bin|gone|clean|get rid|uninstall",
 }
-_CLAIMS = [(re.compile(rf"\b(?:{claim})\b", re.I), re.compile(rf"\b(?:{said})", re.I)) for claim, said in _CLAIMS.items()]
+_DOES = r"(?:^|\b(?:caller|technician|and|then|also|was|were|has|have|had|been|successfully) )"  # "sees the updated files" claims nothing
+_CLAIMS = [(re.compile(rf"{_DOES}(?:{claim})\b", re.I), re.compile(rf"\b(?:{said})", re.I)) for claim, said in _CLAIMS.items()]
 _LATER = re.compile(r"\b(?:will|would|to be|should|needs?|promised|plans?|if|not|without|refused|declined|until|pending|await\w*|recommend\w*|advis\w*|suggest\w*)\b", re.I)
 
 _UNITS = dict(zip("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(), range(20)))
@@ -102,11 +104,15 @@ class _Call:
         return any(claim.search(note) and not _LATER.search(note) and not said.search(self.text) for claim, said in _CLAIMS)
 
 
-_KNOWN = {"Caller", "Technician", "The", "Windows", "Microsoft", "Outlook", "Teams", "Internet", "Wi", "Fi", "WiFi", "Status", "Zebra", "Office",
+_KNOWN = {"Caller", "Technician", "The", "Windows", "Microsoft", "Outlook", "Teams", "Internet", "Wi", "Fi", "WiFi", "Status", "Office",
           "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
 
 
 # ---------------------------------------------------------------- the answer
+_NOTHING = re.compile(r"^(?:the )?(?:call ended|ended the call|no (?:further|other|more) (?:action|step|work|follow)|no promises?|nothing (?:else|more|further)|"
+                      r"(?:the )?caller (?:thanked|said (?:goodbye|bye)|ended the call))\b", re.I)
+
+
 def enough(answer: str) -> bool:
     """It is through, or has begun to repeat itself: stop it."""
     rows = [r.strip() for r in answer.split("\n")[:-1] if r.strip()]
@@ -128,7 +134,7 @@ def parse(answer: str) -> tuple[list[str], str]:
             status = m[1].lower()
             break
         row = _tidy(row)
-        if len(row.split()) > 1 and not row.endswith(":") and row not in notes:
+        if len(row.split()) > 1 and not row.endswith(":") and row not in notes and not _NOTHING.search(row):
             notes.append(row)
     return notes[:MOST_LINES], status
 
