@@ -145,7 +145,7 @@ def live(speaker, **pace):
 
 
 CARD = dict(keep_s=12.0, long_s=15.0, min_s=0.6, rest=0.5)
-CPU = dict(once=True, min_s=2.0, rest=0.5, overlap_s=2.0, trust_s=0.7)
+CPU = dict(once=True, min_s=3.0, rest=0.5, overlap_s=3.0, trust_s=0.7)
 
 
 @pytest.mark.parametrize("times", [True, False], ids=["with word times", "text only"])

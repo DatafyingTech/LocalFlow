@@ -17,7 +17,7 @@ STEP = 1 / 4096
 WORD = int(0.24 * SR)
 
 
-CPU = dict(once=True, min_s=2.0, rest=0.5, overlap_s=2.0, trust_s=0.45)
+CPU = dict(once=True, min_s=3.0, rest=0.5, overlap_s=3.0, trust_s=0.7)
 
 
 class Speech:
@@ -268,7 +268,7 @@ def test_the_cpu_does_nothing_twice_but_the_overlap():
         during = sum(s.runs)
         assert a.finish(audio) == s.text
         # a pause every second is the dearest case; ordinary speech takes about 1.5 times its length
-        assert during < 1.8 * audio.size / SR and sum(s.runs) - during <= ahead.MAX_WINDOW_S
+        assert during < 2.1 * audio.size / SR and sum(s.runs) - during <= ahead.MAX_WINDOW_S
 
 
 def test_long_silence_moves_on():

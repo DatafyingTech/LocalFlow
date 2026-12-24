@@ -1231,7 +1231,7 @@ class App:
     # ------------------------------------------------------------------ transcribing during the recording
     def _start_ahead(self) -> Ahead | None:
         """Transcribe this recording while it is made, and keep a graphics card awake meanwhile. The
-        processor of a laptop is spared: it does nothing until 4 s were said, or 8 s if it is busy or the
+        processor of a laptop is spared: it does nothing until 3 s were said, or 8 s if it is busy or the
         battery is being saved, and nothing twice."""
         engine = self.engine
         on_card = getattr(engine, "on_gpu", bool)()
@@ -1240,7 +1240,7 @@ class App:
             return None
         number, load = self.recorder.number, cpu.Load()
         pace = dict(keep_s=12.0, long_s=15.0, min_s=0.6, rest=0.5) if on_card else \
-            dict(once=True, min_s=lambda: 8.0 if load.busy() else 4.0, rest=0.5, overlap_s=2.0)
+            dict(once=True, min_s=lambda: 8.0 if load.busy() else 3.0, rest=0.5, overlap_s=3.0, trust_s=0.7)
         return Ahead(
             lambda first: self.recorder.blocks(first, number), self._decode_ahead if pieces else None,
             stop=Stop, free=self._engine_idle, wake=self._wake_card if on_card else None,
