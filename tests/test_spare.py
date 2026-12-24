@@ -244,11 +244,13 @@ def slow_once(pair, seconds=0.3):
 
 def test_a_card_that_was_only_busy_is_back_within_a_moment(pair, monkeypatch):
     monkeypatch.setattr(spare, "AWAY_S", 60.0)
+    monkeypatch.setattr(spare, "AGAIN_S", (0.1,) * 20)
     pair._stay_s = 60.0
     pair.load()
     slow_once(pair)
     until(pair.on_gpu)
     assert pair._card.loads == 1 and pair._card.loaded  # it never left the card
+    monkeypatch.setattr(spare, "PATIENCE_S", 5.0)
     assert pair.transcribe(AUDIO) == "from the card" and pair._spare is not None  # which is ready if it happens again
 
 
