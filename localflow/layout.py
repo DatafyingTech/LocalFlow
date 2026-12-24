@@ -65,12 +65,12 @@ _WEAK_CLOSING = (r"thanks(?: again| so much| a lot| very much| in advance)?|"
                  r"thank you(?: again| so much| very much| in advance| for your time| for your help)?|"
                  r"best|cheers|all the best|love|lots of love|with love|all my love|much love|take care|talk soon|"
                  r"see you soon|warmly|yours|hugs")
-_NAME = (r"(?:(?:the )?(?:[A-Z][\w'’-]*|(?:Mr|Mrs|Ms|Dr|Prof)\.|[A-Z]\.)"
+_NAME = (r"(?:(?:the )?(?:(?:Mr|Mrs|Ms|Dr|Prof)\.|[A-Z]\.|[A-Z][\w'’-]*)"
          r"(?: (?:and |& |of |the )?(?:[A-Z][\w'’-]*\.?|[a-z]+(?= [A-Z]))){0,4})")
 _CLOSING = re.compile(
     rf"(?:^|(?<=[.!?])\s+|\s*\n+\s*|(?P<comma>,)\s+(?={_STRONG_CLOSING}))"
     rf"(?P<closing>(?P<strong>(?i:{_STRONG_CLOSING}))|(?i:{_WEAK_CLOSING}))(?=[,.!\s]|$)[,.!]?\s*"
-    rf"(?P<name>{_NAME}|(?<=,\s)(?:[a-z][\w'’-]*(?: |(?=[.,\n]|$))){{1,4}}(?:[A-Z][\w'’-]*)?)?(?P<extra>(?:(?:, | (?=(?:from|at|with|in) )|\. |\n+)[^,.\n]+){{0,5}})[.!]?\s*$")
+    rf"(?P<name>{_NAME}|(?<=,\s)(?:[a-z][\w'’-]*(?: |(?=[.,\n]|$))){{1,4}}(?:[A-Z][\w'’-]*)?)?(?P<extra>(?:(?:, |(?: |(?<= ))(?=(?:from|at|with|in|and) )|\. |\n+)[^,.\n]+){{0,5}})[.!]?\s*$")
 # what may stand in a sign-off after a full stop: a phone number, a house, a room
 _CONTACT = re.compile(r"(?:(?:phone|cell|mobile|tel|telephone|fax|office|extension|ext|apartment|suite|room|unit)\b.*)?[\d(+][\w() /+-]*$|\d+ \w[\w ]*$", re.IGNORECASE)
 _STREET_LINE = re.compile(r"\d+\w? (?:[A-Z][\w']*|\d+(?:st|nd|rd|th))(?: [A-Z][\w']*)+$")
@@ -128,16 +128,16 @@ def _greeting(text: str) -> tuple[str, str, bool] | None:
 def _additions(text: str, strong: bool) -> list[str] | None:
     """The lines after the name (a team, a phone number, an address), or None when this is no sign-off."""
     lines: list[str] = []
-    for sep, words in re.findall(r"(, | (?=(?:from|at|with|in) )|\. |\n+)([^,.\n]+)", text):
+    for sep, words in re.findall(r"(, | ?(?=(?:from|at|with|in|and) )|\. |\n+)([^,.\n]+)", text):
         words = words.strip()
         low = [plain(w) for w in words.split()]
         contact = bool(_CONTACT.match(words))
         if not contact:
             if sep == ". " and not re.fullmatch(_NAME, words) or len(low) > 6 or low[0] in VERBS and words[0].islower():
                 return None
-            if any(w in PRONOUNS | AUXILIARIES or w.endswith("ed") for w in low) or not strong and low[0] in FUNCTION_WORDS - {"from", "at", "with", "in", "the", "your"}:
+            if any(w in PRONOUNS | AUXILIARIES or w.endswith("ed") for w in low) or not strong and low[0] in FUNCTION_WORDS - {"from", "at", "with", "in", "and", "the", "your"}:
                 return None
-        if sep == " ":
+        if not sep.strip(" "):
             lines.append(" " + words)  # "Ravi from the lab team"
         elif len(lines) > 1 and _STREET_LINE.match(lines[-2]) and not re.match(r"[\d(+]", words):
             lines[-1] += ", " + words  # "88 Lake Drive", then "Dayton, Ohio"
@@ -530,7 +530,7 @@ _HEAD = r"(?:(?:shopping|grocery|packing|guest|wish|supply|to-?do|to do|task) li
 _HEADER = re.compile(rf"^{_OK_SO}(?:here(?:'s| is| are) )?(?:(?:my|the|our) )?(?:{_HEAD}(?: (?:for|from|at|on) [\w' ]{{3,30}}| {_WHEN})?|"
                      r"(?:the )?(?:things|what) (?:to|we|i|you)\b(?=[\w' ]*\b(?:to|need|must|should|want|get|buy|do|bring|pack)\b)[\w' ]{2,45})[.:]$", re.IGNORECASE)
 # a heading that runs on into the items: "Shopping list 2 pounds of chicken, a bag of rice, ..."
-_HEADING = re.compile(rf"^(?P<lead>{_OK_SO}(?:here(?:'s| is) )?(?:(?:my|our) )?(?:(?:shopping|grocery|packing|guest|to-?do|to do) list|ingredients|groceries)"
+_HEADING = re.compile(rf"^(?P<lead>{_OK_SO}(?:(?:here(?:'s| is) )?(?:(?:my|our) )?(?:(?:shopping|grocery|packing|guest|to-?do|to do) list|ingredients|groceries)|(?:my |[a-z]+day's |tomorrow's )(?:tasks|errands|chores)(?=,))"
                       rf"(?: for {_WHEN})?),? (?P<body>\S.*)$", re.IGNORECASE | re.DOTALL)
 # "Bring the following documents your license, a pay stub, ...": the kind of thing belongs to the heading
 _KIND_OF_THING = re.compile(r"^(?P<kind>(?:[a-z]+ )?[a-z]+s)[,:]? (?=(?:an?|the|your|my|our|his|her|their|\d+|one|two|three)\b|[A-Z])")

@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .words import AUXILIARIES, DETERMINERS, FUNCTION_WORDS, LOOSE_DETERMINERS, MODALS, ORDINALS, PREPOSITIONS, PRONOUNS, is_abbreviation, is_number, plain
+from .words import AUXILIARIES, DETERMINERS, FUNCTION_WORDS, LOOSE_DETERMINERS, MODALS, ORDINALS, PREPOSITIONS, PRONOUNS, VERBS, is_abbreviation, is_number, plain
 
 # (phrase, symbol, mode). The mode is the spacing around the symbol:
 #   punct   attach to previous word, space after      ("hello comma world" -> "hello, world")
@@ -229,14 +229,46 @@ def _hits(text: str) -> list[_Hit]:
     return out
 
 
+_JOINS = {"dot": ".", "dash": "-", "hyphen": "-", "underscore": "_", "slash": "/", "forward slash": "/", "backslash": "\\", "at": "@", "at sign": "@"}
+_JOIN = r"(?:dot|dash|hyphen|underscore|(?:forward )?slash|backslash|at(?: sign)?)"
+_ADDRESS_RUN = re.compile(rf"(?<![\w'’@/.-])[\w]+(?:[._/-]\w+)*(?:[ \t]+{_JOIN}[ \t]+\w+(?:[._/-]\w+)*)+(?![\w'’])", re.IGNORECASE)
+
+
+def _join_address(m: re.Match[str]) -> str:
+    """ "sarah dot miller at example dot com", "clean underscore up dot py": the symbols of an address or a file name.
+    A run of words and symbol words is one only if it holds a domain or the ending of a file."""
+    parts = re.split(rf"[ \t]+({_JOIN})[ \t]+", m.group(0), flags=re.IGNORECASE)
+    words, joins = parts[::2], [" ".join(j.lower().split()) for j in parts[1::2]]
+    before = m.string[: m.start()]
+    lead = ""
+    while joins and (plain(words[0]) in FUNCTION_WORDS or joins[0] == "at" and not _is_mailbox(words[0], before + lead)):
+        if joins[0] != "at" and len(joins) > 1 and joins[0] != "dot":
+            break  # "up underscore old dot py"
+        lead += f"{words.pop(0)} {parts[1]} "
+        joins.pop(0)
+        parts = parts[2:]
+    ends = [w for w, j in zip(words[1:], joins) if j == "dot"] + [w.rsplit(".", 1)[-1] for w in words if "." in w]
+    if not joins or joins.count("at") + joins.count("at sign") > 1 or not any(re.fullmatch(rf"(?:{_DOMAIN}|{_FILE}|net)", e, re.IGNORECASE) for e in ends):
+        return m.group(0)
+    return lead + words[0] + "".join(_JOINS[j] + w for j, w in zip(joins, words[1:]))
+
+
+def _is_mailbox(word: str, before: str) -> bool:
+    """Is a single word before "at example dot com" the name of a mailbox ("write to support at ...")?"""
+    if re.search(r"[._\d-]", word):
+        return not word.isdigit()
+    return bool(re.search(r"\b(?:write|send|sent|mail|e-?mail|reply|replied|forward|cc)\b[^.!?\n]* to $", before, re.IGNORECASE)) and plain(word) not in FUNCTION_WORDS | VERBS | {"home", "work", "school", "someone"}
+
+
 def spoken_punctuation(text: str) -> str:
     # the speech model sometimes glues the command to the address: "bob at signexample.com"
     text = re.sub(rf"\bat sign(?=[\w-]+\.{_DOMAIN}\b)", "at sign ", text, flags=re.IGNORECASE)
+    text = _ADDRESS_RUN.sub(_join_address, text)
     hits = _hits(text)
     if hits:
         text = _build(text, hits)
     # an address said in plain words: "john.smith at example.com", "my e-mail is robin at example.com"
-    text = re.sub(rf"(?<![\w@])(\w+(?:[._+-]\w+)+|\w*\d\w*) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", _address, text)
+    text = re.sub(rf"(?<![\w@])(\w+(?:[._+-]\w+)+|\w+_\w+|\w*\d\w*) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", _address, text)
     text = re.sub(rf"(\be-?mail(?: address)? is )(\w+) at (?=[\w-]+(?:\.[\w-]+)*\.{_DOMAIN}\b)", r"\1\2@", text, flags=re.IGNORECASE)
     # file names: "report dash final dot pdf"
     text = re.sub(rf"(?<=\w) dot (?={_FILE}\b)", lambda m: " dot " if plain((_before(m.string, m.start() + 1, 1) or ["the"])[0])
@@ -308,7 +340,7 @@ def _build(text: str, hits: list[_Hit]) -> str:
             pos = h.end + re.match(r"[ \t,]*", rest).end()
             last = plain((re.search(r"[\w'-]+$", out) or [""])[0])
             alone = h.symbol == "@" and not re.match(rf"[\w.-]*\w(?:\.| dot ){_DOMAIN}\b", text[pos:], re.IGNORECASE)
-            if h.symbol == "/" and last in {"type", "run", "use", "command", "enter"}:
+            if h.symbol == "/" and last in PREPOSITIONS | {"type", "run", "use", "command", "enter"}:
                 alone = True
             if not (out.endswith(h.symbol) and h.symbol == "/" and not out.endswith((":/", " /"))):  # the model wrote one itself
                 out += (" " if alone and out and not out.endswith("\n") else "") + h.symbol

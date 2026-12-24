@@ -34,7 +34,7 @@ _NEVER_TWICE = {"the", "a", "an", "my", "your", "our", "their", "its", "his", "a
 # word may be meant ("a long, long day", "555 555 1234", "Duran Duran", "had had", "that that").
 _SELDOM_TWICE = ({"to", "of", "for", "with", "from", "about", "into", "he", "she", "we", "they", "please"} | MODALS | AUXILIARIES
                  | {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let", "like",
-                    "said", "went", "got"}) - {"had", "is", "do", "were", "never", "not", "it's", "that's"}
+                    "said", "went", "got"}) - {"had", "is", "do", "were", "never", "not"}
 _STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let",
                     "like", "said", "went", "got", "please"}
 _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
@@ -205,6 +205,8 @@ def collapse_repeats(text: str) -> str:
         before = m.string[: m.start()].rstrip()
         if m.group(2).isupper() or m.group(2)[0].isupper():
             return m.group(0)
+        if "'" in w and w in AUXILIARIES and not two_clauses(before):
+            return m.group(1)  # "it's, it's not that I don't care"
         if w in MODALS | AUXILIARIES | _STUTTERED_VERBS:
             # a stutter follows its subject ("we can can go") or opens a question ("can can you ..."). Everything else may be
             # a name or a thing: "Will will be there", "the will will be read", "Rose rose to her feet"
@@ -222,7 +224,8 @@ def collapse_repeats(text: str) -> str:
         if w == "it":  # "that it, it only starts", but "if you do it, it works"
             return m.group(1) if last in _BEFORE_SUBJECT else m.group(0)
         # "I did, did I?", "we should, should it rain, stay home"
-        paused = "," in m.group(0) and w not in ("to", "of", "for", "with", "from", "about", "into", "he", "she", "we", "they")
+        paused = "," in m.group(0) and w not in ("to", "of", "for", "with", "from", "about", "into") and (
+            w not in ("he", "she", "we", "they") or last in _BE)  # "it was he, he alone"
         small = w in _SELDOM_TWICE and not paused and not two_clauses(m.string[: m.start()])
         return m.group(1) if small else m.group(0)
 

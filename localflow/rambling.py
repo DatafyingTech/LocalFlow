@@ -111,8 +111,8 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
         return False
     if any(is_number(x) for x in said) or said[0] in _CALLS or {"no", "yes"} & set(said):
         return False
-    if all(w.text[w.start[x]].isupper() for x in range(i, i + k)):
-        return False  # "New York, New York is a big city"
+    if " ".join(said) in ("i told you", "i love you", "i swear") or all(w.text[w.start[x]].isupper() for x in range(i, i + k)):
+        return False  # said twice on purpose; "New York, New York is a big city"
     hanging = last in _HANGING | {"is", "was", "are"} or said[0] in ("what", "where", "how") and last in ("you", "it")
     if not (w.gap(after - 1).isspace() or hanging and w.paused(after - 1)):
         return False

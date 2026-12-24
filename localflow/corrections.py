@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, KINDS, MODALS, MONTHS, PREPOSITIONS,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, KINDS, MODALS, MONTHS, NEGATIONS, PREPOSITIONS,
                     PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
 
 ERASE, STRONG, WEAK = 3, 2, 1  # an order to delete, a clear correction, an everyday word that may be one
@@ -256,7 +256,7 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
     first = b[0].low
     i = max((k for k, t in enumerate(a) if t.low == first), default=-1)
     if i < 0:
-        return None
+        return _other_place(a, _chunk(b, text), join) if set_off and "actually" not in cue.phrases else None
     same = 1
     while i + same < len(a) and same < len(b) and a[i + same].low == b[same].low:
         same += 1
@@ -300,6 +300,8 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
                 end = chunk[k - 1].end
                 break
         return join(old[0].start, end, text[rest[0].start: rest[-1].end], new=b[0].start)
+    if len(old) == 2 and len(chunk) >= 2 and first not in FUNCTION_WORDS and _kind(old[1]) and _kind(old[1]) == _kind(chunk[1]):
+        return join(old[0].start, b[0].start, new=b[0].start)  # "gate 12, no, gate 14"
     if first in VERBS or (first not in FUNCTION_WORDS and first not in _REACTIONS and not _kind(b[0])
                           and not (b[0].raw[0].isupper() and cue.strength == WEAK)):
         clause = i == 0 or re.search(r"[,;:]\s*$|\band\s+$", text[: a[i].start]) is not None
@@ -308,6 +310,8 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
         if len(old) > 12 or (cue.strength == STRONG and not clause and same < 2 and len(old) > 6):
             return None
         if same == 1 and len(b) > 2 and b[1].low in ("it", "them", "him", "her") and len(old) > 1 and old[1].low not in PRONOUNS:
+            if b[2].low in DETERMINERS or b[2].raw.islower() and is_number(b[2].raw):
+                return None  # "Give the dog half a pill, wait, give him a whole one"
             # "Send the files to accounting, wait, send them to legal": what "them" stands for must stay
             # "Send it today, wait, send it tomorrow": the new time takes the place of the old one
             k = next((k for k in range(2, len(old)) if old[k].low in PREPOSITIONS or _kind(old[k]) and _kind(old[k]) == _kind(b[2])), len(old))
@@ -321,6 +325,20 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
     if same >= need and len(old) <= 14 and first not in CONJUNCTIONS:
         return join(old[0].start, b[0].start, new=b[0].start)
     return None
+
+
+_PLACE = {"in", "on", "at", "under", "behind", "beside", "near", "inside", "outside", "over", "into", "onto", "by", "next"}
+
+
+def _other_place(a, chunk, join) -> str | None:
+    """ "behind the church, wait, in front of the church", "on the table, no, under the bed"."""
+    i = max((k for k, t in enumerate(a) if t.low in _PLACE), default=-1)
+    if i < 1 or chunk[0].low not in _PLACE or len(a) - i > 4 or len(chunk) < 3 or len(chunk) > 6 or a[i + 1: i + 2] == []:
+        return None
+    if a[i + 1].low not in DETERMINERS or any(t.low in NEGATIONS or t.low.endswith("n't") for t in a) or any(
+            t.low in PRONOUNS | AUXILIARIES | MODALS for t in chunk + a[i:]):
+        return None
+    return join(a[i].start, chunk[0].start, new=chunk[0].start)
 
 
 def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
