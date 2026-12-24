@@ -1,6 +1,7 @@
 """The Cohere speech model: which engine is used where, its guards, and Parakeet as the way back."""
 import hashlib
 import sys
+import time
 import types
 
 import pytest
@@ -9,7 +10,7 @@ np = pytest.importorskip("numpy")
 yaml = pytest.importorskip("yaml")
 
 from localflow import asr, cohere, config, modelfetch  # noqa: E402
-from localflow.ahead import Stopped  # noqa: E402
+from localflow.ahead import Stopped, Timed  # noqa: E402
 from localflow.cohere import CohereEngine, Unsure, WithParakeet  # noqa: E402
 from localflow.spare import WithSpare  # noqa: E402
 
@@ -68,7 +69,8 @@ def test_how_the_engine_is_put_together(disk, nvidia, tmp_path):
     e = asr.create_engine(cfg(tmp_path))
     assert isinstance(e, WithParakeet) and isinstance(e._first, WithSpare) and e.name == "cohere" and e.in_pieces
     assert e._first._make_spare().cpu_only and e._first.need_mb < 1000
-    assert e._make().name == "parakeet"
+    assert e._make(False).name == "parakeet" and isinstance(e._make(False), WithSpare)
+    assert e._make(True).cpu_only  # to help out it takes no memory of the card
     assert isinstance(asr.create_engine(cfg(tmp_path), cpu_only=True)._first, CohereEngine)
 
 
@@ -309,7 +311,7 @@ class Other:
 def both():
     first, made = Other("From Cohere."), []
     first.name = "cohere"
-    e = WithParakeet(first, lambda: made.append(Other()) or made[-1], lambda: e.has)
+    e = WithParakeet(first, lambda help_out: made.append(Other()) or made[-1], lambda: e.has)
     e.has, e.made, e.first = True, made, first
     return e
 
@@ -331,12 +333,51 @@ def test_a_model_that_cannot_be_used_is_replaced(both, where):
     assert not both.made[0].loaded and both.name == "cohere"  # the next load tries it again
 
 
-def test_a_piece_it_is_not_sure_of_goes_to_parakeet(both):
+def test_a_piece_it_is_not_sure_of_goes_to_parakeet(both, monkeypatch):
+    monkeypatch.setattr(cohere, "KEEP_S", 0.3)
     both.load()
     both.first.error = Unsure("OutputRepetition")
-    assert both.transcribe(SPEECH) == "From Parakeet." and not both.made[0].loaded
+    assert both.transcribe(SPEECH) == "From Parakeet." == both.transcribe(SPEECH)
+    assert len(both.made) == 1 and both.made[0].loaded  # it is not loaded for every piece
     both.first.error = None
     assert both.transcribe(SPEECH) == "From Cohere."
+    deadline = time.monotonic() + 5
+    while both._parakeet is not None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not both.made[0].loaded and both._parakeet is None  # and does not stay for ever
+    both.first.error = Unsure("again")
+    assert both.transcribe(SPEECH) == "From Parakeet." and len(both.made) == 2
+    both.unload()  # Pause
+    assert not both.made[1].loaded
+
+
+def test_two_halves_are_tried_first(both):
+    both.load()
+    audio = np.concatenate([np.full(24000, 0.1, np.float32), np.zeros(8000, np.float32), np.full(24000, 0.2, np.float32)])
+    heard = []
+
+    def transcribe(part, stop=None):
+        heard.append(part.size)
+        if part.size == audio.size:
+            raise Unsure("OutputRepetition")
+        text = Timed("One two." if part.max() < 0.15 else "Three.")
+        text.times = [0.1, 0.5] if part.max() < 0.15 else [0.3]
+        return text
+
+    both.first.transcribe = transcribe
+    said = both.transcribe(audio)
+    assert said == "One two. Three." and both.made == [] and sum(heard[1:]) == audio.size
+    cut = heard[1] / 16000
+    assert 1.5 <= cut <= 2.0 and said.times == pytest.approx([0.1, 0.5, cut + 0.3])
+
+
+def test_where_a_piece_is_divided():
+    loud, quiet = np.full(16000, 0.1, np.float32), np.zeros(3200, np.float32)
+    assert 16000 <= cohere.in_two(np.concatenate([loud, quiet, loud])) <= 19200
+    rng = np.random.default_rng(1)
+    steady = rng.normal(0, 0.1, 64000).astype(np.float32)
+    assert 16000 <= cohere.in_two(steady) <= 48000
+    assert cohere.together(["", "a b"], 1.0) == "a b" and cohere.together(["a", "b"], 1.0).times is None
 
 
 def test_without_parakeet_the_piece_is_left_out_and_the_user_told(both):

@@ -3,9 +3,10 @@
 When a game or a video editor needs the card's memory, Windows moves the speech model out to normal
 memory and back, and a clip that takes 0.1 s takes 20. The free memory does not show this reliably,
 the time does: when a run is not back after about a second, the processor starts on the same audio,
-and whoever is first wins. Only a card that loses is given up, and its memory is then handed to the
-program that wants it. The model goes back when there has been room for a while. A run that fails (the PC was
-asleep, the display driver was reset) is handled in the same way.
+and whoever is first wins. After that the processor does the work. If the card was only busy, it is
+tried again within seconds, while nobody waits for it. If it stays slow, has no memory left, or failed
+(the PC was asleep, the display driver was reset), its memory is handed to the program that wants it,
+and the model goes back when there has been room for a while.
 """
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ ROOM_MB = 1000  # must be left free on the card when the model is back
 CHECK_S = 20.0
 CHECKS = 3  # there was room so many times in a row
 AWAY_S, MAX_AWAY_S = 120.0, 3600.0  # stay away at least this long, twice as long every time
+AGAIN_S = (3.0, 6.0, 12.0)  # a card that was only slow is tried again after this long, then after this long, ...
+FULL_MB = 300  # with less free memory than this the card is full, not busy
 
 
 def out_of_memory(e: Exception) -> bool:
@@ -89,6 +92,7 @@ class WithSpare:
         self._running: threading.Event | None = None  # set when the last run on the card is over
         self._round = 0  # goes up at unload, which ends the thread that waits for room
         self._stay_s = AWAY_S
+        self._back_at = -1e9  # when the card was last found to be quick again
 
     def __getattr__(self, name: str) -> Any:  # what does not depend on where it runs
         if name.startswith("_"):
@@ -175,7 +179,7 @@ class WithSpare:
             raise spare.error
         log.warning("speech recognition continues on the processor%s",
                     "" if card.error else ": the graphics card is too slow, probably because its memory is full")
-        self._go_away()
+        self._go_away(busy=card.error is None)
         return spare.value
 
     def _keep_spare_for_now(self) -> None:
@@ -200,13 +204,53 @@ class WithSpare:
             return self._spare
 
     # ---------------------------------------------------------------- leaving the card and coming back
-    def _go_away(self) -> None:
+    def _go_away(self, busy: bool = False) -> None:
+        """The processor does the work from now on. `busy`: the card was slow, but nothing went wrong."""
         with self._lock:
             if self._away:
                 return
             self._away = True
             number = self._round
-        threading.Thread(target=self._wait_for_room, args=(number,), name="speech-room", daemon=True).start()
+        threading.Thread(target=self._stay_away, args=(number, busy), name="speech-room", daemon=True).start()
+
+    def _stay_away(self, number: int, busy: bool) -> None:
+        free = self._free_mb()
+        soon_again = time.monotonic() - self._back_at < AWAY_S  # it was quick only for a moment
+        if busy and not soon_again and (free is None or free >= FULL_MB) and self._quick_again(number):
+            return
+        self._wait_for_room(number)
+
+    def _quick_again(self, number: int) -> bool:
+        """Try the card, with the model still on it, until it is quick or was slow too often. Nobody waits
+        for this: the processor transcribes meanwhile."""
+        self._wait_for_card()
+        if self._running is not None and not self._running.is_set():
+            return False  # the slow run never came back
+        for pause in AGAIN_S:
+            time.sleep(pause)
+            with self._moving:
+                if number != self._round:
+                    return True
+                if not self._is_quick():
+                    continue
+                with self._lock:
+                    if number == self._round:
+                        self._away, self._back_at = False, time.monotonic()
+                log.info("the graphics card is quick again: speech recognition is back on it")
+                self._keep_spare_for_now()
+                return True
+        return False
+
+    def _is_quick(self) -> bool:
+        """Twice in a row, because the first run may only have woken it."""
+        try:
+            for _ in range(2):
+                t = time.perf_counter()
+                self._card.wake()
+            return time.perf_counter() - t < PATIENCE_S / 4
+        except Exception as e:  # noqa: BLE001 - then it is not
+            log.warning("the graphics card failed (%s)", type(e).__name__)
+            return False
 
     def _wait_for_card(self) -> None:
         if self._running is not None:

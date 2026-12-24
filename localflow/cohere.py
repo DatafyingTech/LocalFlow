@@ -3,7 +3,8 @@ otherwise on the processor. More accurate than Parakeet on dictation, and 0.6 GB
 
 Like every model of its kind it can, rarely, repeat itself without end, and it makes up a sentence for
 digital silence. Neither may reach the user: `CohereEngine` gives nothing for silence and raises Unsure
-for an answer that cannot be right, and `WithParakeet` then asks Parakeet about that piece.
+for an answer that cannot be right. `WithParakeet` then has it listen to the piece in two halves, and if
+that does not help either, asks Parakeet.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from typing import Any, Callable
 import numpy as np
 
 from . import cpu, gpu
-from .ahead import Stopped, Timed
+from .ahead import FRAME_S, Stopped, Timed, levels, longest_quiet, pause_level
 from .asr import CPU_APP_THREADS, Engine, Stop, cpu_threads, setup_hf_cache
 
 log = logging.getLogger("localflow.cohere")
@@ -26,6 +27,8 @@ log = logging.getLogger("localflow.cohere")
 VRAM_MB = 650  # measured with transcribe-cpp 0.6.0
 SILENT_PEAK = 1e-3  # what is quieter even after it was made louder is digital silence
 MIN_S = 0.1
+MIN_HALF_S = 1.0  # shorter pieces are not divided
+KEEP_S = 180.0  # Parakeet stays in memory this long after it had to help out
 
 
 class Unsure(Exception):
@@ -178,12 +181,33 @@ class CohereEngine(Engine):
         return text
 
 
-class WithParakeet:
-    """`first`, and Parakeet when that cannot load, or for a piece that it is not sure of."""
+def together(halves: list[str], at: float) -> Timed:
+    """The text of two halves, the second of which began `at` seconds later."""
+    text = Timed(" ".join(h for h in halves if h))
+    times = [getattr(h, "times", None) if h else [] for h in halves]
+    text.times = None if None in times else [*times[0], *(t + at for t in times[1])]
+    return text
 
-    def __init__(self, first: Any, make_parakeet: Callable[[], Any], has_parakeet: Callable[[], bool]):
+
+def in_two(audio: np.ndarray, sr: int = 16000) -> int:
+    """Where to divide a piece: in the longest pause of its middle half, or at its quietest place there."""
+    lv = levels(audio, sr)
+    first, last = lv.size // 4, lv.size - lv.size // 4
+    a, b = longest_quiet(lv[first:last], pause_level(lv))
+    middle = (a + b) / 2 if b > a else float(np.argmin(lv[first:last]))
+    return int((first + middle) * FRAME_S * sr)
+
+
+class WithParakeet:
+    """`first`, and Parakeet when that cannot load, or for a piece that it is not sure of.
+    `make_parakeet(True)` makes one that runs on the processor."""
+
+    def __init__(self, first: Any, make_parakeet: Callable[[bool], Any], has_parakeet: Callable[[], bool]):
         self._first, self._make, self._has = first, make_parakeet, has_parakeet
         self._now: Any = first
+        self._parakeet: Any = None  # loaded for a piece, and kept for a while
+        self._until = 0.0
+        self._lock = threading.Lock()
         self.on_drop: Callable[[], None] | None = None  # called when a piece of speech had to be left out
 
     def __getattr__(self, name: str) -> Any:
@@ -205,26 +229,51 @@ class WithParakeet:
             self._first.unload()
         except Exception:  # noqa: BLE001
             log.debug("unload failed", exc_info=True)
-        parakeet = self._make()
+        parakeet = self._make(False)
         parakeet.load()
         self._now = parakeet
 
     def unload(self) -> None:
         now, self._now = self._now, self._first
         now.unload()
+        self._until = 0.0
+        self._forget()
+
+    def _ask_parakeet(self, audio: np.ndarray, stop: Any) -> str:
+        """Loading it takes seconds, and a model that went wrong once may do so again: it stays for KEEP_S."""
+        with self._lock:
+            if self._parakeet is None:
+                parakeet = self._make(True)
+                parakeet.load()
+                self._parakeet = parakeet
+            text = self._parakeet.transcribe(audio, stop)
+            self._until = time.monotonic() + KEEP_S
+        timer = threading.Timer(KEEP_S + 0.05, self._forget)
+        timer.daemon = True
+        timer.start()
+        return text
+
+    def _forget(self) -> None:
+        with self._lock:
+            if self._parakeet is not None and time.monotonic() >= self._until:
+                self._parakeet.unload()
+                self._parakeet = None
 
     def transcribe(self, audio: np.ndarray, stop: Any = None) -> str:
         try:
             return self._now.transcribe(audio, stop)
         except Unsure as e:
             log.warning("the speech model's answer for %.1f s of audio cannot be right (%s)", audio.size / 16000, e)
-        if self._has():
-            parakeet = self._make()
+        if self._parakeet is None and audio.size >= 2 * MIN_HALF_S * 16000:
+            at = in_two(audio)
             try:
-                parakeet.load()
-                return parakeet.transcribe(audio, stop)
-            finally:
-                parakeet.unload()
+                halves = [self._now.transcribe(part, stop) for part in (audio[:at], audio[at:])]
+                log.info("listening to it in two halves went well")
+                return together(halves, at / 16000)
+            except Unsure:
+                pass
+        if self._has():
+            return self._ask_parakeet(audio, stop)
         if self.on_drop is not None:
             self.on_drop()
         return ""
