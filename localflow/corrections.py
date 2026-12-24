@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, KINDS, MODALS, MONTHS, NEGATIONS, PREPOSITIONS,
-                    PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
+                    ORDERS, PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
 
 ERASE, STRONG, WEAK = 3, 2, 1  # an order to delete, a clear correction, an everyday word that may be one
 
@@ -112,6 +112,8 @@ def _kind(t: _Tok) -> str:
         return "number"
     if re.fullmatch(r"\d+(?:st|nd|rd|th)", t.low):
         return "ordinal"
+    if re.fullmatch(r"[A-Z]{1,3}-?\d+[A-Z]?", t.raw):
+        return "code"  # "gate B12, make that B14"
     for kind, words in KINDS.items():
         if t.low in words and not (kind == "month" and t.low in ("may", "march") and not t.raw[0].isupper()):
             return "number" if kind == "clock" else kind
@@ -213,6 +215,17 @@ def _resolve(text: str, cue: _Cue) -> str | None:
             return None  # "scratch that ticket"
     if not a and cue.start > 0 and not ordered:
         return None
+    if a and b and a[-1].low in ("the", "a", "an", "my", "your", "our", "their") and len(b) > 1 and mark in ("", ",") and follow.strip():
+        # "close the, sorry, open the back window", "in the, no, on the shelf": what was broken off goes
+        if len(a) > 1 and any(a[-2].low in kind and b[0].low in kind for kind in (ORDERS, PREPOSITIONS)):
+            return text[: a[-2].start] + text[b[0].start:]
+        if b[0].low in DETERMINERS and len(a) > 1 and not any(t.low in AUXILIARIES | MODALS for t in _chunk(b, text)):
+            return text[: a[-1].start] + text[b[0].start:]
+    if "actually" in cue.phrases and mark == "." and len(b) > 3 and a and a[0].low == b[0].low and a[0].low in ORDERS and b[1].low in ("it", "them") \
+            and b[2].low in _PLACE | {"to"} and len(a) <= 10:
+        k = next((k for k in range(2, len(a)) if a[k].low == b[2].low or a[k].low in _PLACE), None)
+        if k is not None:  # "Put the ladder in the shed. Actually, put it in the garage."
+            return text[: a[k - 1].end] + text[b[1].end:]
     if cue.phrases == ("no",) and any(t.low == "not" or t.low.endswith("n't") for t in a):
         return None  # "He is not in the kitchen, no, in the garden"
     if cue.phrases == ("no",) and re.match(r"\.\s*\d", text[cue.end:]):
@@ -269,6 +282,8 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
         if n > same:
             i, same = k, n
     old, chunk = a[i:], _chunk(b, text)
+    if same > 2 and i == 0 and len(old) <= 14 and set_off:
+        return join(old[0].start, b[0].start, new=b[0].start)  # "The report is on my desk, sorry, the report is on yours"
     if first in PREPOSITIONS or first in DETERMINERS:
         if cue.phrases == ("actually",):
             return None  # "I live in Ohio, actually in Dayton"
@@ -362,7 +377,7 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
         return None  # "at noon, actually closer to one"
     touching = not set_off and not re.search(r"\w", text[a[-1].end: cue.start])
     kind = _kind(new)
-    end_of_new = new.end
+    end_of_new, whole_pair = new.end, False
     if kind:
         if fresh_sentence and cue.strength == WEAK and len(b) > 5:
             return None  # "It is Tuesday. No, Wednesday is better for me and for everybody else"
@@ -381,11 +396,15 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
                 end_of_new = b[k].end
                 k += 1
         joint = b[skip + 1].low if skip + 2 < len(b) else ""
-        if kind == "number" and joint in _PAIRS and _kind(b[skip + 2]) == "number" and i >= 2 and a[i - 1].low == joint \
+        if kind == "number" and joint in _PAIRS | {"through"} and _kind(b[skip + 2]) == "number" and i >= 2 and (
+                a[i - 1].low == joint or a[i - 1].low in ("and", "to", "through") and joint in ("to", "through")) \
                 and _kind(a[i - 2]) == "number":
             i -= 2  # "3 to 2, no, 4 to 2"
+            whole_pair = a[i + 1].low != joint  # "4 and 5, actually 4 through 6"
         old_end = i
         if kind == "number":
+            if whole_pair:
+                old_end, end_of_new = i + 2, b[skip + 2].end
             while old_end + 1 < len(a) and _kind(a[old_end + 1]) == "number" and not text[a[old_end].end: a[old_end + 1].start].strip():
                 old_end += 1
     else:
@@ -431,7 +450,7 @@ def _one_word(text: str, cue: _Cue) -> str | None:
         return None
     after = re.compile(_GAP).match(text, cue.end).end()
     weak = cue.strength < STRONG
-    if weak and "," not in text[cue.end: after]:
+    if weak and "," not in text[cue.end: after] and cue.phrases != ("i mean",):
         return None
     a = _tokens(text, _sentence_start(text, cue.start), cue.start)
     ends = [e for e in sentence_ends(text) if e > after]
@@ -443,7 +462,9 @@ def _one_word(text: str, cue: _Cue) -> str | None:
         return None
     if old.low.endswith("s") != new.low.endswith("s") and cue.strength < ERASE:
         return None
-    if weak and (len(a) < 2 or a[-2].low not in VERBS | DETERMINERS | {"need", "want"} or new.low in VERBS or new.low.endswith(("ed", "ing", "ly"))
+    if weak and old.low.endswith("ing") and new.low.endswith("ing") and re.match(r"\s*(?:[.,?]|$)", text[new.end:]):
+        weak = False  # "I finished reading, I mean grading, all the essays"
+    if weak and (len(a) < 2 or a[-2].low not in VERBS | DETERMINERS | PREPOSITIONS | {"need", "want"} or new.low in VERBS or new.low.endswith(("ed", "ing", "ly"))
                  or old.low in VERBS or not re.match(r"\s*(?:[.,?]|$)", text[new.end:])):
         return None  # "buy apples, no, oranges", but not "I asked for help, no, begged"
     return _joined(text, old.start, new.start, new.end, "", in_list=text[a[0].start: cue.start].count(",") >= 2, set_off=True)

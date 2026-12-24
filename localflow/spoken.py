@@ -277,6 +277,7 @@ def spoken_punctuation(text: str) -> str:
         text = re.sub(rf"(?<=\w) - (?=[\w-]+\.{_FILE}\b)", "-", text)
         for _ in range(4):  # "example.com/help dash center", "feature/login dash page"
             text = re.sub(r"(?<![\w/])((?:https?://)?[\w.-]+/[\w./-]+) - (?=\w)", r"\1-", text)
+    text = re.sub(r"(?<=\d) dot (?=\d)", ".", text)  # "Python 3 dot 11"
     text = re.sub(r"(?<![\w.])www dot (?=\w)", "www.", text, flags=re.IGNORECASE)
     text = re.sub(rf"((?:@|www\.)[\w.-]*\w) dot (?={_DOMAIN}\b)", r"\1.", text)
     return re.sub(r"(?<![\w'’-])(?!(?:the|a|an|this|that|use|in|on|of|to|and|or|with|for|is)\b)([\w-]+) dot (?=(?:com|org|edu|gov)\b(?! (?:bubble|boom|era)))",

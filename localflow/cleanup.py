@@ -40,6 +40,7 @@ _STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "make", "tak
 _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
 # a pause between two of these is a stutter as well ("just, just roll it back"); "in, in his socks" may be meant
 _ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until"}
+_GOES_ON = PRONOUNS | DETERMINERS | AUXILIARIES | {"yeah", "so", "what", "how", "when", "where", "did", "do", "can", "could", "would", "here's"}
 _BEFORE_SUBJECT = {"that", "because", "if", "when", "and", "but", "so", "while", "since"}
 _SMALL_WORDS = _NEVER_TWICE | _SELDOM_TWICE | PRONOUNS | DETERMINERS | PREPOSITIONS
 
@@ -192,7 +193,7 @@ def _between_items(text: str, start: int, end: int) -> bool:
     """Is a filler at start..end between two items of a list ("milk, um, eggs, uh, and bread")?"""
     after = re.match(r"(?:and |or )?([\w' -]{1,30})(?:[,.]| and | or |$)", text[end:])
     before = re.search(r"([\w'-]+)$", text[:start])
-    if not after or not before or plain(before.group(1)) in _SMALL_WORDS:
+    if not after or not before or plain(before.group(1)) in _SMALL_WORDS or re.search(r"ing$|^(?:is|are|was|were)$", before.group(1)):
         return False
     words = [plain(w) for w in after.group(1).split()]
     if any(w in PRONOUNS | AUXILIARIES | MODALS | CONJUNCTIONS for w in words):
@@ -206,14 +207,23 @@ def collapse_repeats(text: str) -> str:
     def one(m: re.Match) -> str:
         w = m.group(1).lower()
         before = m.string[: m.start()].rstrip()
-        if m.group(2).isupper() or m.group(2)[0].isupper():
+        if m.group(2)[0].isupper() and not w.startswith("i'"):
             return m.group(0)
-        if "'" in w and w in AUXILIARIES and not two_clauses(before):
-            return m.group(1)  # "it's, it's not that I don't care"
+        if "'" in w and w in AUXILIARIES and not w.endswith("n't"):
+            return m.group(1)  # "it's, it's not that I don't care": no clause ends with one of these
+        if not before or before[-1] in ".!?\n":
+            follow = (re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1].lower()
+            if w in ("so", "okay", "ok", "hey") and follow in _GOES_ON:
+                return m.group(1)  # "So so the thing is", but "So, so many people"
+        if w in ("when", "where", "that") and "," in m.group(0) and re.match(r"[ \t]+(?:i|he|she|we|they|you|it)\b", m.string[m.end():]):
+            return m.group(1)  # "it trips when, when she runs the dryer"
+        if w in ("on", "at", "in") and re.search(r"\d$", before):
+            return m.group(1)  # "we open at 7 on, on weekdays"
         if w in ("is", "was", "are") and "," in m.group(0):  # "the door is, is open", but "my question is, is it open?"
             follow = re.match(r"[ \t]+([\w'’]+)[^.!?\n]*(\??)", m.string[m.end():])
             fine = follow and not follow.group(2) and follow.group(1).islower() and follow.group(1) not in PRONOUNS | DETERMINERS
-            return m.group(1) if fine and not two_clauses(m.string[: m.start()]) else m.group(0)
+            happened = before.endswith(("ed", " want", " wants", " need", " needs"))  # "what happened was, was the truck ..."
+            return m.group(1) if fine and not two_clauses(before) or happened and not (follow and follow.group(2)) else m.group(0)
         if w in MODALS | AUXILIARIES | _STUTTERED_VERBS:
             # a stutter follows its subject ("we can can go") or opens a question ("can can you ..."). Everything else may be
             # a name or a thing: "Will will be there", "the will will be read", "Rose rose to her feet"

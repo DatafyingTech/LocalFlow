@@ -79,7 +79,7 @@ KINDS: dict[str, frozenset[str]] = {
 }
 
 # Groceries that are often said without a pause between them ("milk eggs bread and orange juice"). Words that join
-# with the one before them (soup, sauce, juice, oil, chips) are only here together with it.
+# with the one before them (soup, sauce, juice, oil) are only here together with it.
 GOODS = frozenset("""
 milk|eggs|egg|bread|butter|cheese|yogurt|rice|pasta|spaghetti|noodles|flour|sugar|salt|pepper|honey|jam|cereal|oatmeal|coffee|tea|water|
 beer|wine|soda|bacon|ham|sausage|sausages|chicken|beef|pork|turkey|fish|salmon|tuna|shrimp|apples|bananas|oranges|grapes|strawberries|
@@ -91,7 +91,7 @@ olive oil|vegetable oil|peanut butter|cream cheese|sour cream|ice cream|whipped 
 chicken breast|chicken breasts|chicken thighs|potato chips|tortilla chips|hot dogs|hot dog buns|hamburger buns|green onions|red onions|
 green beans|black beans|sweet potatoes|bell peppers|baby spinach|baking soda|baking powder|brown sugar|maple syrup|almond milk|oat milk|
 soy milk|toilet paper|paper towels|paper plates|dish soap|hand soap|laundry detergent|trash bags|garbage bags|light bulbs|dog food|cat food|
-cat litter|coffee filters|aluminum foil|plastic wrap
+cat litter|coffee filters|squash|pretzels|popsicles|eggplant|cauliflower|asparagus|watermelon|pineapple|mangoes|raspberries|kale|lentils|chips|aluminum foil|plastic wrap
 """.replace("\n", "").split("|"))
 
 TITLES = _set("mr mrs ms miss dr prof professor sir madam father sister pastor judge captain coach uncle aunt")

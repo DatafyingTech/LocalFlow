@@ -10,7 +10,7 @@ import re
 from typing import Iterable
 
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, GOODS, MODALS, NUMBER_WORDS, ORDERS, ORDINALS, PREPOSITIONS,
-                    PRONOUNS, TITLES, VERBS, is_number, plain, sentences, upper_first)
+                    PRONOUNS, TITLES, VERBS, WEEKDAYS, is_number, plain, sentences, upper_first)
 
 DEFAULT_LIST_LEADINS = [
     "I need to get", "I need to buy", "I need to pick up", "I need to do", "we need to get", "we need to buy",
@@ -255,8 +255,16 @@ def _corrected(items: list[str]) -> list[str]:
         if m and out and (m.end() == len(it) or "," in m.group(0) or not re.match(r"no\b", it, re.IGNORECASE)):
             it, replace = it[m.end():], True
         if it and replace:
-            out.pop()
             replace = False
+            old = out.pop()
+            if it.lower() == f"not {old.lower()}":
+                continue  # "celery, no wait, not celery"
+            if len(old.split()) > max(3, len(it.split()) + 1):
+                it = f"{old}, {m.group(0) if m else 'no, '}{it}"  # "go to the gym twice, no, three times": what goes is not clear
+        if out and re.match(r"not (?:the|a|an|too)\b|one (?:with|without)\b", it, re.IGNORECASE):
+            it = f"{out.pop()}, {it}"  # "two burgers, one without cheese"
+        if out and it.lower() == out[-1].lower():
+            continue
         if it:
             out.append(it)
     return out
@@ -346,6 +354,10 @@ def _leadin_re(leadins: Iterable[str]) -> re.Pattern[str] | None:
 def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -> tuple[str, list[str]] | None:
     """(lead-in, items) if the sentence is a list of things and says so."""
     question = sentence.rstrip().endswith("?")
+    words = sentence.rstrip(" .").split()
+    for k in range(1, min(6, len(words) - 3)):
+        if re.fullmatch(r"list|snacks|groceries|supplies|stuff", words[k - 1], re.IGNORECASE) and "," not in sentence and len(goods := _run_together(" ".join(words[k:]))) > 2:
+            return " ".join(words[:k]), goods  # "Farm stand list corn tomatoes peppers"
     thing_needs = _THING_NEEDS.match(sentence)
     tries: list[tuple[re.Pattern[str], str, int, int]] = [(_COLON, "named", 3, 9), (_HEADING, "named", 3, 6), (_TITLE, "title", 3, 9), (_NOUN_IS, "named", 3, 8)]
     if where != "chat" and not question:
@@ -363,17 +375,21 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
             continue
         lead, body = m.group("lead").rstrip(" ,:"), m.group("body")
         heading = pat is _COLON and _is_heading(lead)
-        if pat is _COLON and not _ANNOUNCES.search(lead):
-            if not heading or re.search(r";|\betc\b|^\w+ly,", body):
-                continue
-            max_words = 6
+        if pat is _COLON and not _ANNOUNCES.search(lead) and (not heading or re.search(r";|\betc\b|^\w+ly,", body)):
+            continue
         kind = _KIND_OF_THING.match(body) if re.search(r"\bfollowing$", lead, re.IGNORECASE) else None
         if kind:
             lead, body = f"{lead} {kind.group('kind')}", body[kind.end():]
         items, joined = _split_items(body)
         if len(items) > 3 and _VAGUE.match(items[0]):
             lead, items = f"{lead} {items[0]}", items[1:]  # "I need a few things, milk, eggs, and bread"
-        if len(items) < least or not (_good_items(items, max_words) or heading and _clauses(items) or how == "title") or len(lead.split()) > 25:
+        if heading and not _ANNOUNCES.search(lead) and all(len(it.split()) == 1 for it in items) and plain(lead.split()[0]) in ("my", "his", "her", "the"):
+            continue  # "My verdict: good, cheap, and useful"
+        if heading and not _ANNOUNCES.search(lead) and len(items) < 4 and not re.search(r", (?:and|or) ", body):
+            continue
+        if heading and question and "question" in lead.lower() and all(plain(it.split()[0]) in _ASKS for it in items if it):
+            items = [it.rstrip("?") + "?" for it in items]
+        if len(items) < least or not (_good_items(items, max_words) or heading and _loose(items, lead, body) or how == "title") or len(lead.split()) > 25:
             continue
         if how == "named" and pat is _COLON:
             return lead, items
@@ -407,18 +423,35 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
 
 
 # ---------------------------------------------------------------- numbered steps and spoken bullets
+_NO_HEADING = {"thing", "note", "question", "point", "idea", "problem", "answer", "answers", "truth", "result", "reason", "news", "verdict", "opinion",
+               "advice", "warning", "fact", "lesson", "line", "example", "tip", "word", "words", "colors", "said", "says", "asked", "motto", "rule", "up",
+               "kids", "eyes", "sales"}
+
+
 def _is_heading(lead: str) -> bool:
     """A few words that name several things and say nothing about them: "Tools for tomorrow", "Reasons we're switching"."""
     low = [plain(w) for w in lead.split()]
-    many = [w.endswith("s") and not w.endswith(("ss", "us", "is", "'s")) and w not in FUNCTION_WORDS | VERBS or w.endswith("list") for w in low]
-    if not 1 <= len(low) <= 7 or "(" in lead or low[-1] == "news" or not any(many) or low[0] in PRONOUNS | AUXILIARIES | CONJUNCTIONS | VERBS:
+    if _HEADER.match(lead + "."):
+        return True
+    if not 1 <= len(low) <= 9 or "(" in lead or _NO_HEADING & set(low) or low[0] in PRONOUNS | AUXILIARIES | CONJUNCTIONS | VERBS - {"open"}:
         return False
-    return not AUXILIARIES & set(low) - {"i'm", "we're", "i've", "we've"} and not (AUXILIARIES & set(low) and not many[0]) and "said" not in low
+    many = low[0].endswith("s") and low[0] not in FUNCTION_WORDS | VERBS or _TITLES_OF_LISTS & set(low) or low[0] == "stuff"
+    if len(low) == 1 and not many and low[0] not in WEEKDAYS | {"today", "tomorrow", "tonight"}:
+        return False
+    if low[0] in ("on", "in", "for", "at"):
+        return low[-1] in ("today", "tonight", "tomorrow", "menu", "list", "agenda", "week")
+    subject = PRONOUNS & set(low)  # "Things I want to ask", but not "The flag has three colors", "This is what he said"
+    return bool(many) and low[1:2] != ["is"] or not (subject or (AUXILIARIES | MODALS | _HAPPENED) & set(low) or any(w.endswith("ed") for w in low))
 
 
-def _clauses(items: list[str]) -> bool:
-    """ "Sarah is bringing salad", "Mike is bringing drinks": every item is a short clause of its own."""
-    return all(3 <= len(it.split()) <= 8 and AUXILIARIES & {plain(w) for w in it.split()} for it in items)
+def _loose(items: list[str], lead: str, body: str) -> bool:
+    """Items that say more than a name ("the back door doesn't close"), fine below a heading with a colon."""
+    first = [plain(it.split()[0]) for it in items if it.split()]
+    if len(first) < len(items) or any(len(it.split()) > 12 or re.search(r"[()\[\]{}=\"\u201c]|--", it) for it in items) or first[0] in PREPOSITIONS or set(first) & {"and", "but", "so", "or", "then", "such"}:
+        return False
+    if not re.search(r", (?:and|or) ", body) and not _TITLES_OF_LISTS & {plain(w) for w in lead.split()}:
+        return False  # where the last item begins is not clear
+    return len({w in ORDERS for w in first}) == 1 or not first[0] in ORDERS  # "One more thing: bring your badge, your keys, and a coat"
 
 
 _COUNT = "|".join([*(w for w in NUMBER_WORDS if w not in ("zero",)), r"\d{1,2}"])
@@ -570,16 +603,18 @@ _HEADER = re.compile(rf"^{_OK_SO}(?:here(?:'s| is| are) )?(?:(?:my|the|our) )?(?
                      r"(?:the )?(?:things|what) (?:to|we|i|you)\b(?=[\w' ]*\b(?:to|need|must|should|want|get|buy|do|bring|pack)\b)[\w' ]{2,45})[.:]$", re.IGNORECASE)
 _LIST_DOES = r"(?:keep|need|include|say|show|look|get|grow|goe|come|contain|cover|start|end|read|seem|run|make|help|change)s\b"  # "my list needs work"
 # a heading that runs on into the items: "Shopping list 2 pounds of chicken, a bag of rice, ..."
-_HEADING = re.compile(rf"^(?P<lead>{_OK_SO}(?:(?:here(?:'s| is) )?(?:(?:my|our) )?(?:(?:shopping|grocery|packing|guest|to-?do|to do) list|ingredients|groceries)|(?!(?:the|a|an|my|our|your|his|her|their|this|that|make|keep|see) )(?:[a-z]+ ){{1,2}}list(?= (?![a-z]+s )[a-z]+ [a-z]+,)|(?:my |[a-z]+day's |tomorrow's )(?:tasks|errands|chores)(?=,))"
+_HEADING = re.compile(rf"^(?P<lead>{_OK_SO}(?:(?:here(?:'s| is) )?(?:(?:my|our) )?(?:(?:shopping|grocery|packing|guest|to-?do|to do) list|ingredients|groceries|homework)|(?!(?:the|a|an|my|our|your|his|her|their|this|that|make|keep|see) )(?:[a-z]+ ){{1,2}}list(?= (?![a-z]+s )[a-z]+ [a-z]+,)|(?:my |[a-z]+day's |tomorrow's )(?:tasks|errands|chores)(?=,))"
                       rf"(?: for {_WHEN})?),? (?!{_LIST_DOES})(?P<body>\S.*)$", re.IGNORECASE | re.DOTALL)
 # "Bring the following documents your license, a pay stub, ...": the kind of thing belongs to the heading
+_BARE_TITLE = re.compile(rf"^{_OK_SO}(?:(?!(?:the|this|that|these|a|an|make|no|good|great|any)\b)[\w']+ ){{0,3}}(?:list|order|notes|tickets|supplies|inventory|sides|snacks|homework|features|"
+                         rf"reminders|items|tasks|parts|materials|assignments)(?: (?:for|from|at|on) [\w' ]{{3,30}}| {_WHEN})?[.:]$", re.IGNORECASE)
 _KIND_OF_THING = re.compile(r"^(?P<kind>(?:[a-z]+ )?[a-z]+s)[,:]? (?=(?:an?|the|your|my|our|his|her|their|\d+|one|two|three)\b|[A-Z])")
 
 
 # a title and its items in one breath: "Symptoms since Monday, fever, dry cough, headache, and trouble sleeping."
 _TITLE = re.compile(rf"^{_OK_SO}(?P<lead>[^,.:;?!\n]{{4,70}}), (?P<body>[^\n]+)$", re.IGNORECASE)
 _THING_NEEDS = re.compile(r"^(?P<lead>(?:the|my|our) (?:[a-z]+ ){1,3}(?:still |also )?needs?) (?!to\b)(?P<body>\S.*)$", re.IGNORECASE | re.DOTALL)
-_TITLES_OF_LISTS = {"agenda", "menu", "list", "checklist", "questions", "notes", "symptoms", "bugs", "issues", "problems", "reminders", "topics",
+_TITLES_OF_LISTS = {"order", "tickets", "features", "inventory", "homework", "kit", "highlights", "pros", "cons", "sides", "snacks", "assignments", "agenda", "menu", "list", "checklist", "questions", "notes", "symptoms", "bugs", "issues", "problems", "reminders", "topics",
                     "updates", "rules", "goals", "requirements", "chores", "errands", "tasks", "supplies", "ingredients", "materials", "parts", "tools"}
 _WHAT_THERE_IS = re.compile(r"(?:the )?(?:things|people|stuff|places|items) (?:to|i|we|i'm|we're|you|that)\b|here(?:'s| is) what\b|what (?:we|i) (?:still )?need\b|"
                             r"the following [a-z ]+$", re.IGNORECASE)
@@ -598,13 +633,13 @@ def _titled(lead: str, items: list[str], question: bool) -> list[str]:
     if question:
         ask = "questions" in low and all(w in _ASKS for w in first)
         return [it.rstrip("?") + "?" for it in items] if ask else []
-    if any(len(it.split()) > 9 for it in items) or set(first) & (_BAD_START - {"i", "you"}) or first[0] in PREPOSITIONS or first[-1] in PREPOSITIONS:
+    if "(" in lead or any(len(it.split()) > 9 for it in items) or first[0] == "such" or set(first) & (_BAD_START - {"i", "you"}) or first[0] in PREPOSITIONS or first[-1] in PREPOSITIONS:
         return []
     if about:
         return items
     if {plain(w) for w in low} & (AUXILIARIES | MODALS | PRONOUNS | CONJUNCTIONS - {"since"}) or not known and not (low[0].endswith("s") and low[0] not in FUNCTION_WORDS | VERBS):
         return []
-    if low[-1] == low[0] and not known or not known and lead.split()[-1][0].isupper() and items[0][0].isupper():
+    if lead.split()[-1][0].isupper() and items[0][0].isupper():
         return []  # "Gifts for Mom, Dad, and Sue ..."
     if known:
         return items if len(low) > 1 or len(items) > 3 else []
@@ -613,15 +648,15 @@ def _titled(lead: str, items: list[str], question: bool) -> list[str]:
     return items if len(items) > 3 and len(low) > 2 and low[1] in ("for", "to", "since", "from", "on") and not whole else []
 
 
-_NOTES = re.compile(r"^(?:(?:my|our|some|the) )?(?:[a-z]+ )?(?:notes|issues|questions|reminders|bugs|problems|updates|rules|goals|action items|highlights|requirements|changes)"
-                    r"(?: (?:for|from|about|on|with) [\w' ]{3,40})?[.:]$", re.IGNORECASE)
+_NOTES = re.compile(r"^(?:things to (?:tell|ask|say|know|remember)\b[\w' ]{0,30}|(?:(?:my|our|some|the) )?(?:[a-z]+ )?(?:notes|issues|questions|reminders|bugs|problems|updates|rules|goals|action items|highlights|requirements|changes)"
+                    r"(?: (?:for|from|about|on|with) [\w' ]{3,40})?)[.:]$", re.IGNORECASE)
 
 
 def _under_notes(heading: str, parts: list[str]) -> list[str]:
     """ "Notes for the sitter. Bedtime is at 8. No screens after dinner. Call me if he coughs." Every sentence is a note."""
     if not _NOTES.match(heading) or plain(heading.split()[0]) in _PRAISE | VERBS - {"open"} or not 3 <= len(parts) <= 12:
         return []
-    if not re.search(r" (?:for|from|about|on|with) ", heading) and any(plain(p.split()[0]) in PRONOUNS for p in parts):
+    if not re.search(r" (?:for|from|about|on|with|to) ", heading) and any(plain(p.split()[0]) in PRONOUNS for p in parts):
         return []  # "The rules. They matter. We follow them."
     if any(len(p.split()) > 11 for p in parts) or "questions" in heading.lower() and not all(p.endswith("?") for p in parts):
         return []
@@ -636,7 +671,8 @@ def _under_heading(heading: str, parts: list[str]) -> tuple[tuple[str, list[str]
     or "Call the bank. Pay the rent. Pick up the kids." """
     lead = heading.rstrip(".: ")
     items, _ = _split_items(parts[0])
-    if len(items) >= 3 and _good_items(items, 6):
+    known = _TITLES_OF_LISTS & {plain(w) for w in lead.split()}
+    if len(items) >= 3 and (_good_items(items, 6) or known and parts[0].endswith(".") and _loose(items, lead, parts[0])):
         return (lead, items), 2
     short: list[str] = []
     for p in parts:
@@ -673,7 +709,7 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
     while i < len(parts):
         s = parts[i]
         found, used = _enumeration(s, where, leadin_re), 1
-        if not found and _HEADER.match(s) and i + 1 < len(parts):
+        if not found and (_HEADER.match(s) or _BARE_TITLE.match(s)) and i + 1 < len(parts):
             found, used = _under_heading(s, parts[i + 1:])
         if not found and i + 1 < len(parts):
             notes = _under_notes(s, parts[i + 1:])

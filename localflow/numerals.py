@@ -248,6 +248,13 @@ _LETTER_AND = re.compile(rf"\b((?:gate|room|seat|section|building|apartment|unit
 _MEASURE = re.compile(r" (?:minutes?|hours?|days?|weeks?|months?|degrees|miles|feet|inches|yards|pounds|ounces|grams|kilos|gallons|people|percent)\b")
 
 
+def _digits_near(text: str, n: "_Number", found: "list[_Number]") -> bool:
+    """Is another number of the same sentence written in digits?"""
+    begin = max(text.rfind(c, 0, n.start) for c in ".!?\n") + 1
+    end = min((e for e in (text.find(c, n.end) for c in ".!?\n") if e >= 0), default=len(text))
+    return bool(re.search(r"\d\d", text[begin: end])) or any(o.changed and o is not n and begin <= o.start < end for o in found)
+
+
 def _letter_and(m: re.Match[str]) -> str:
     """ "gate B twelve" -> "gate B12"."""
     n = _under_hundred(re.split(r"[ -]", m.group(2).lower()))
@@ -294,9 +301,10 @@ def in_digits(text: str) -> str:
                 a.changed = b.changed = True
                 if b.new.startswith("$") and not a.new.startswith("$"):
                     a.new = "$" + a.new
-    if any(n.changed for n in found) or re.search(r"\d\d", text):
+    if found:
         for n in found:  # "bake it at 375 degrees for forty minutes": one way of writing them
-            n.changed = n.changed or n.value >= 10 and n.value not in (100, 1000) and text[n.start].islower() and bool(_MEASURE.match(text[n.end:]))
+            n.changed = n.changed or n.value >= 10 and n.value not in (100, 1000) and text[n.start].islower() and bool(
+                _MEASURE.match(text[n.end:])) and _digits_near(text, n, found)
     out, pos = "", 0
     for n in found:
         if n.changed:
