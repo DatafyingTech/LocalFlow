@@ -69,6 +69,13 @@ def test_a_password_that_is_spelled_and_read_back():
     assert "55" not in callsecrets.clean("Gave the caller the password meadow 55 river.", secrets)
 
 
+def test_a_pass_that_is_spelled_out():
+    lines, secrets = hide("M:I'm creating a temporary access pass for you, it works once. It's h t four, dash, nine nine c, dash, r six."
+                          "|C:H T 4 99 C R 6.|M:Right. Now the computer name?|C:A P dash L T dash zero four four.")
+    assert lines == [f"I'm creating a temporary access pass for you, it works once. It's {REMOVED}.", f"{REMOVED}.", "Right. Now the computer name?",
+                     "A P dash L T dash zero four four."]
+
+
 def test_a_long_key_is_taken_out_and_the_numbers_around_it_stay():
     lines, _ = hide("M:Can you read me the asset tag?|C:It says R T dash one one four two zero.|M:I'll read you the recovery key, it's long, forty eight digits. Ready?"
                     "|C:Ready.|M:Two four six eight one zero, five five zero one three two, one one nine nine four four.|C:So how long does it take?"

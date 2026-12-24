@@ -22,7 +22,7 @@ _SPELLING = re.compile(r"\b(?:(?:capital|upper ?case|lower ?case) (?:letter )?\w
 _HARMLESS = (r"(?<!error )(?<!stop )(?<!event )(?<!status )(?<!exit )(?<!zip )(?<!area )(?<!postal )(?<!product )(?<!item )"
              r"(?<!model )(?<!source )(?<!country )(?<!bar)(?<!fault )(?<!beep )(?<!dress )(?<!cost )(?<!department )")
 _SECRET = re.compile(
-    rf"\b(?:pass ?words?|pass ?codes?|pass ?phrases?|passkeys?|p\.?i\.?n\.?(?: (?:code|number))?|log ?in code|pins"
+    rf"\b(?:pass ?words?|(?:access|temporary|guest|hall|day) pass(?:es)?|pass ?codes?|pass ?phrases?|passkeys?|p\.?i\.?n\.?(?: (?:code|number))?|log ?in code|pins"
     rf"|(?:recovery|bit ?locker|encryption|product|licen[cs]e|activation|api|secret|network|wi-?fi) keys?"
     rf"|cvv|cvc|security (?:code|answer)s?|social(?: security)?(?: number)?|(?:card|account|routing) numbers?"
     rf"|(?:one[- ]time|verification|authenti\w+|access|backup|sms|mfa|2fa|door|gate|alarm|\w+-digit|digit) (?:codes?|numbers?|tokens?)"
@@ -52,6 +52,7 @@ _ASKED = re.compile(r"\b(?:what|what's|which|(?:read|tell|give|say|send|text)(?:
 _WILL_TELL = re.compile(r"\b(?:read|tell|give|send|sent|text|texted|say) (?:it to |that to )?(?:you|him|her|them)\b", re.IGNORECASE)
 _ONE = rf"(?:\d|(?:{_SPOKEN}|double|triple)\b)"
 _RUN = re.compile(rf"(?<![\w.-]){_ONE}(?:[\s,.-]*{_ONE})+(?!\w)", re.IGNORECASE)
+_CHARACTERS = re.compile(rf"(?<![\w'’-])(?:(?:[a-z]|\d+|{_SPOKEN}|dash|hyphen)(?!\w)[\s,.-]*){{5,}}", re.IGNORECASE)  # "w k seven, dash, two q"
 _LONG = re.compile(r"(?<![\w])\d(?:[ .,-]{0,2}\d){12,}(?!\w)")
 _SOCIAL = re.compile(r"\b\d{3}[- ]\d{2}[- ]\d{4}\b")
 # numbers that belong into the notes, unless they were found to be a secret elsewhere
@@ -147,7 +148,16 @@ def _numbers(text: str, secrets: Secrets, least: int) -> str:
 
 
 def _odd(text: str, secrets: Secrets) -> str:
-    """Take out what looks like a password: letters mixed with digits or signs."""
+    """Take out what looks like a password: letters mixed with digits or signs, also when it is spelled out."""
+    def take_spelled(m: re.Match[str]) -> str:
+        key, said = _key(m[0]), re.sub(r"[\s,.-]+$", "", m[0])
+        if not re.search(r"[a-z]", key) or not re.search(r"\d", key) or _WANTED.search(m.string[: m.start()]):
+            return m[0]
+        secrets.add(said)
+        return REMOVED + m[0][len(said):]
+
+    text = _CHARACTERS.sub(take_spelled, text)
+
     def take(m: re.Match[str]) -> str:
         if m[0].startswith("[") or _TICKET.match(m[0]) or _WANTED.search(m.string[: m.start()]):
             return m[0]
@@ -213,7 +223,7 @@ def hide(lines: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], Secrets]:
         text = _spelled(_told(text, secrets), secrets)
         about = _SECRET.search(text)
         if asked:
-            text = _odd(_numbers(text, secrets, 4), secrets)
+            text = _numbers(_odd(text, secrets), secrets, 4)
             if (asker and side != asker and not about and text == said and len(said.split()) <= 6 and "?" not in said
                     and not _SHORT_TALK.match(said)):
                 secrets.add(said.strip(" .,!"))  # the whole line is the answer
@@ -221,7 +231,7 @@ def hide(lines: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], Secrets]:
         elif about:  # "123456 is your code", "a new password, Autumn-22"
             before = _BEFORE.search(text[: about.start()])
             head, tail = text[: about.start()], text[about.start():]
-            text = (_odd(_numbers(head, secrets, 4), secrets) if before else head) + _odd(_numbers(tail, secrets, 4), secrets)
+            text = (_numbers(_odd(head, secrets), secrets, 4) if before else head) + _numbers(_odd(tail, secrets), secrets, 4)
         card = 2 * ANSWERS if _CARD.search(said) else max(card - 1, 0)
         if card:
             text = _EXPIRES.sub(rf"\1 {REMOVED}", text)
