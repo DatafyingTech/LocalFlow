@@ -70,14 +70,6 @@ def keys(cfg: dict[str, Any], name: str) -> str:
     return "[" + "+".join(KEY_NAMES.get(n, n.capitalize()) for n in names) + "]" if names else ""
 
 
-def steps(app: Any) -> list[str]:
-    """The steps that make sense for these settings."""
-    without = set()
-    if app.cfg["call"].get("notes") is False:
-        without.add("notes")
-    return [name for name in STEPS if name not in without]
-
-
 def _entry(app: Any, *callbacks: Any) -> tuple[int, str]:
     """(position, words) of an entry in the menu of the dot, so that the tour says what is really there."""
     return next((i, it[1]) for i, it in enumerate(app.menu_spec()) if it[0] in ("cmd", "check") and it[-1] in callbacks)
@@ -129,9 +121,8 @@ def buttons(first: bool, last: bool) -> tuple[tuple[str, str], ...]:
 
 def full_page(app: Any, name: str, **kw: Any) -> Page:
     """With its number and its buttons."""
-    names = steps(app)
-    at = names.index(name)
-    return replace(page(app, name, **kw), count=f"{at + 1} of {len(names)}", buttons=buttons(at == 0, at == len(names) - 1))
+    at = STEPS.index(name)
+    return replace(page(app, name, **kw), count=f"{at + 1} of {len(STEPS)}", buttons=buttons(at == 0, at == len(STEPS) - 1))
 
 
 # ---------------------------------------------------------------- the tour
@@ -335,10 +326,9 @@ class Tour:
         elif what == "field":
             self._take_field()
         elif what in ("next", "back", "skip"):
-            names = steps(self._app)
-            to = names.index(self._name) + {"next": 1, "back": -1}.get(what, len(names))
+            to = STEPS.index(self._name) + {"next": 1, "back": -1}.get(what, len(STEPS))
             if to >= 0:
-                self._leave(lambda: self._go(names[to], by_key) if to < len(names) else self.close())
+                self._leave(lambda: self._go(STEPS[to], by_key) if to < len(STEPS) else self.close())
         return "break"
 
     def _leave(self, then: Any) -> None:
@@ -517,7 +507,7 @@ class Tour:
         if self._app.calls.busy:
             self._root.after(AFTER_CALL_MS, self._after_call)
             return
-        if self._name == "calls" and "notes" in steps(self._app):
+        if self._name == "calls":
             self._name = "notes"  # they have just seen what this step is about
         self._keep_away("call", False)
 

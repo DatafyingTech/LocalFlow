@@ -169,7 +169,7 @@ DEFAULTS: dict[str, Any] = {
         "folder": "",  # where transcripts go; "" = %LOCALAPPDATA%\LocalFlow\calls
         "open_when_done": True,  # when a call ends, hide the captions and open the transcript
         "name_files": True,  # "1.35 PM - Pat Lee - Printer offline - 2026-12-23"; False = "2026-12-23 13-35 call"
-        "notes": "auto",  # work notes and an e-mail after each call: "auto" = once their AI model is set up; False = never
+        "notes": "click",  # work notes and an e-mail: "click" = when the notepad is clicked, "always" = after every call
         "notes_open_when_done": True,
         "technician": "",  # first and last name under the e-mail; "" = leave it out
         "team": "",  # the line below it

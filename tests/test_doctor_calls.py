@@ -78,14 +78,13 @@ def test_saved_calls_are_counted_not_named(tmp_path):
     assert "(1 saved)" in text and "2030" not in text
 
 
-@pytest.mark.parametrize("notes, own, says", [
-    ("auto", True, "written by"), ("auto", False, "not set up"), (False, True, "switched off")])
-def test_what_the_report_says_about_notes(monkeypatch, notes, own, says):
+@pytest.mark.parametrize("own, says", [(True, "written by"), (False, "not set up")])
+def test_what_the_report_says_about_notes(monkeypatch, own, says):
     from localflow import notesmodel
 
     monkeypatch.setattr(notesmodel, "installed", lambda: own)
     monkeypatch.setattr(notesmodel, "_ollama_models", lambda host: [])
-    cfg = {**DEFAULTS, "call": {**DEFAULTS["call"], "notes": notes, "technician": "Alex Example"}}
+    cfg = {**DEFAULTS, "call": {**DEFAULTS["call"], "technician": "Alex Example"}}
     text = doctor._c_call_notes(cfg)[1]
     assert says in text and "Alex" not in text
 

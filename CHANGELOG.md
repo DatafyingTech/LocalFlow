@@ -34,8 +34,7 @@ All notable changes to LocalFlow are documented here. The format follows
 - **The captions can be hidden and shown again** during a call, from the dot and from the menu.
 - **Work notes and an e-mail after a call.** Click the notepad beside the dot, and a small AI model on your
   computer drafts notes for your ticket and, when something was solved, an e-mail to the caller. They are saved
-  beside the transcript, with the words of the call that every note rests on. The menu copies either part. The first click asks before it downloads the model (1.6 GB); after that, notes come by
-  themselves. Passwords, codes and card numbers are left out.
+  beside the transcript, with the words of the call that every note rests on. The menu copies either part. The first click asks before it downloads the model (1.6 GB). Passwords, codes and card numbers are left out.
 - **Your name and team under these e-mails**: right-click the dot, **Call notes**. The setup for laptops asks for
   them, and a file `team.txt` beside it presets the team.
 

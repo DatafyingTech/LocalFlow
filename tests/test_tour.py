@@ -28,12 +28,12 @@ def everything(page):
 
 
 def told(app):  # noqa: F811
-    return " ".join(everything(tour.full_page(app, name)) for name in tour.steps(app))
+    return " ".join(everything(tour.full_page(app, name)) for name in tour.STEPS)
 
 
 # ---------------------------------------------------------------- the words
 def test_every_step_is_short_and_numbered(app):  # noqa: F811
-    names = tour.steps(app)
+    names = tour.STEPS
     pages = [tour.full_page(app, name) for name in names]
     assert [p.count for p in pages] == [f"{n} of {len(names)}" for n in range(1, len(names) + 1)]
     for p in pages:
@@ -58,12 +58,6 @@ def test_the_words_of_the_menu_are_the_ones_in_the_menu(app):  # noqa: F811
     assert "**Resume LocalFlow**" in everything(tour.page(app, "pause"))
 
 
-def test_a_step_is_left_out_when_its_feature_is_off(app):  # noqa: F811
-    assert "notes" in tour.steps(app)
-    app.cfg["call"]["notes"] = False
-    assert "notes" not in tour.steps(app) and "of 6" in tour.full_page(app, "welcome").count
-
-
 def test_consent_drafts_and_the_download_are_mentioned(app, monkeypatch):  # noqa: F811
     assert "consent" in tour.page(app, "calls").warning
     notes = everything(tour.page(app, "notes"))
@@ -75,7 +69,7 @@ def test_consent_drafts_and_the_download_are_mentioned(app, monkeypatch):  # noq
 # ---------------------------------------------------------------- the pictures
 @pytest.mark.parametrize("scale", SCALES)
 def test_everything_fits_into_its_bubble(app, scale):  # noqa: F811
-    for name in tour.steps(app):
+    for name in tour.STEPS:
         lay = tourart.lay_out(tour.full_page(app, name), scale)
         boxes = list(lay.hits.values())
         assert all(0 < left < right < lay.width and 0 < top < bottom < lay.height for left, top, right, bottom in boxes)

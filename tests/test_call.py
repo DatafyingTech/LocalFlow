@@ -107,7 +107,7 @@ class NotesModel:
 
     def refresh(self): pass
 
-    def write(self, lines, me, caller, busy, asked=False):
+    def write(self, lines, me, caller, busy):
         self.asked += 1
         while not self.gate.wait(0.01):
             if busy():
@@ -139,7 +139,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(callnotes, "MIN_WORDS", 5)
 
     class Rig:
-        cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path), "name_files": False, "open_when_done": False},
+        cfg = config._deep_merge(config.DEFAULTS, {"call": {"folder": str(tmp_path), "name_files": False, "open_when_done": False, "notes": "always"},
                                               "debug": True})
         clock, engine, captions = Clock(), Engine(), Captions()
         notes, active, opened, tapes = [], [], [], []
@@ -264,7 +264,7 @@ def test_the_notes_open_after_the_transcript_and_have_its_name(rig, tmp_path, na
     assert again.last_notes == rig.manager.last_notes and rig.model.asked == 1
 
 
-@pytest.mark.parametrize("change", [{"notes": False}, {}])
+@pytest.mark.parametrize("change", [{"notes": "click"}, {}])
 def test_notes_that_are_off_or_not_set_up_are_only_written_when_asked_for(rig, change):
     rig.model.ready = bool(change)
     rig.cfg["call"].update(open_when_done=False, **change)
@@ -356,7 +356,7 @@ def test_notes_that_failed_are_told_once_and_can_be_asked_for_again(rig):
 
 def test_notes_asked_for_while_the_transcript_gets_its_name(rig, tmp_path):
     rig.model.ready = True
-    rig.cfg["call"].update(notes=False, name_files=True, open_when_done=True)
+    rig.cfg["call"].update(notes="click", name_files=True, open_when_done=True)
     dictating = [True]  # so the transcript does not open yet
     rig.play(track(12, *ME, seed=1), track(12, *CALLER), wait=False)
     rig.manager._needed = lambda: dictating[0]

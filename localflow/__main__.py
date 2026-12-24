@@ -488,7 +488,7 @@ class App:
     def _notes_items(self) -> list:
         ccfg = self.cfg["call"]
         if self.notes_model.ready:
-            items = [("check", "Write notes after each call", lambda: ccfg.get("notes") is not False, self.toggle_notes),
+            items = [("check", "Write notes after every call", lambda: ccfg.get("notes") == "always", self.toggle_notes),
                      ("check", "Open them when they are ready", lambda: bool(ccfg.get("notes_open_when_done")), self.toggle_notes_open)]
         else:
             items = [self._setup_item()]
@@ -529,7 +529,7 @@ class App:
         self._notes_window = SetupWindow(
             root, self.notes_setup, self._start_notes_setup, near=near, ready_text=lambda:
             "The notes of your last call are being written and open by themselves." if self._notes_for else
-            "From now on they are written after each call.")
+            "After a call, click the notepad beside the dot.")
 
     def _start_notes_setup(self) -> None:
         self.notes_setup.start()
@@ -544,10 +544,10 @@ class App:
         if self._notes_for is not None:
             self.calls.write_notes(self._notes_for)
         elif self._notes_window is None or not self._notes_window.seen:
-            self.tray.notify("Call notes are ready. They are written after each call from now on.")
+            self.tray.notify("Call notes are ready. After a call, click the notepad beside the dot.")
 
     def toggle_notes(self) -> None:
-        self.cfg["call"]["notes"] = "auto" if self.cfg["call"].get("notes") is False else False
+        self.cfg["call"]["notes"] = "click" if self.cfg["call"].get("notes") == "always" else "always"
         self.save_cfg()
 
     def toggle_notes_open(self) -> None:

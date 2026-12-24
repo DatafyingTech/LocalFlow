@@ -257,13 +257,13 @@ def test_the_settings_offer_only_what_can_work(noted):
     assert list(notes_menu(noted)) == ["Set up call notes...", "Your name for e-mails..."]
     noted.notes_model.ready = True
     menu = notes_menu(noted)
-    assert list(menu) == ["Write notes after each call", "Open them when they are ready", "Your name for e-mails..."]
-    _, _, on, toggle = menu["Write notes after each call"]
-    assert on()
+    assert list(menu) == ["Write notes after every call", "Open them when they are ready", "Your name for e-mails..."]
+    _, _, on, toggle = menu["Write notes after every call"]
+    assert not on()
     toggle()
-    assert not on() and lf.config.load(noted.cfg_path)["call"]["notes"] is False
+    assert on() and lf.config.load(noted.cfg_path)["call"]["notes"] == "always"
     toggle()
-    assert on() and lf.config.load(noted.cfg_path)["call"]["notes"] == "auto"
+    assert not on() and lf.config.load(noted.cfg_path)["call"]["notes"] == "click"
 
 
 def test_the_model_can_be_removed_but_not_while_it_writes(noted):

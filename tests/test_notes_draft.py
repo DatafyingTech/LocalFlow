@@ -55,24 +55,18 @@ def test_an_answer_without_facts_never_becomes_an_email(answer):
         assert notes_draft.draft(CALL, "Me", "Caller", lambda messages, most, penalty=1.0: answer).email == ""
 
 
-def test_a_private_call_gets_no_notes():
-    lines = [("Caller", "Hey, are we still on for dinner on Saturday?"), ("Me", "Sure, seven at your place? I'll bring dessert."),
-             ("Caller", "Perfect, see you then. Say hello to your sister.")]
-    assert notes_draft.draft(lines, "Me", "Caller", lambda *a: pytest.fail("asked")).notes == []
-
-
 FIXED = [("Caller", "Hi, this is Sandra from the front desk. My printer shows error 49 and nobody can print."), *CALL[2:]]
 
 
-@pytest.mark.parametrize("kind, asked, written", [("support", False, True), ("private", False, False), ("sales", False, False), ("private", True, True)])
-def test_the_model_tells_support_from_other_calls_and_somebody_who_asks_gets_notes(kind, asked, written):
-    """Nobody says "service desk" here, and there is no ticket number."""
-    answer = ANSWER.format(more="").replace("call: support", f"call: {kind}")
-    assert bool(notes_draft.draft(FIXED, "Me", "Caller", lambda *a: answer, asked).notes) == written
+@pytest.mark.parametrize("kind", ["support", "private", "sales"])
+def test_whoever_asks_gets_notes_whatever_the_model_takes_the_call_for(kind):
+    assert notes_draft.draft(FIXED, "Me", "Caller", lambda *a: ANSWER.format(more="").replace("call: support", f"call: {kind}")).notes
 
 
-def test_who_answers_as_the_desk_gets_notes_whatever_the_model_says():
-    assert notes_draft.draft(CALL, "Me", "Caller", lambda *a: ANSWER.format(more="").replace("call: support", "call: private")).notes
+def test_no_email_says_that_it_is_solved_while_something_is_still_to_be_done():
+    lines = [*CALL[:-1], ("Me", "Great. The new drum comes on Thursday, I'll put it in then."), CALL[-1]]
+    (_, _, email, unsure), _ = draft("open: Put in the new drum on Thursday.", lines)
+    assert not email and "still to be done" in unsure[-1].text
 
 
 def test_the_app_passes_labels_and_interruptions_through(monkeypatch):

@@ -1430,30 +1430,7 @@ def _good_end(lines: list[Line]) -> int:
 
 
 # ---------------------------------------------------------------- everything together
-_IT = re.compile(r"\b(computer|laptop|desktop|password|log(ged)? ?(in|on)|account|printers?|print(?:s|ed|ing)?|copier|toner|scann?er|scan|monitors?|screens?|dock(ing)?|keyboard|mouse|headset|microphone|camera|teams|outlook|excel|word|chrome|edge|browser|"
-                 r"windows|driver|update|install\w*|uninstall\w*|restart\w*|reboot\w*|software|program|app|vpn|wi-?fi|network|server|drive|folder|files?|onedrive|sharepoint|mailbox|email|ticket|error|license|remote|connect\w*|cable|"
-                 r"phone|authenticator|virus|phishing|pop ?ups?|internet|router|usb|portal|system|mac|pdf|adobe|acrobat|sap|oracle|badge|it|help ?desk|service desk|inc|req)\b", re.I)
 _TICKET = re.compile(r"\b(?:INC|REQ|RITM|SEC|CHG|TASK|PRB|CS|SR|T|SCTASK)[- ]?\d{4,}\b")
-_DESK = re.compile(r"\b([Hh]elp ?desk|[Ss]ervice desk|[Ss]upport desk|(?:[Tt]ech(?:nical)?|[Dd]esktop|IT|[Cc]omputer|[Uu]ser) support|[Tt]echnical support|IT (?:department|service|team)|(?:from|here is|this is|hello,?|hi,?) IT)\b|^IT\b|\bIT, ")
-
-
-def _asked_for_the_desk(lines: list[Line]) -> bool:
-    """ "Is this the service desk?" "Yes, speaking." """
-    ask = re.compile(r"\bis (this|that) (the )?(it )?(help ?desk|service desk|support|it|it (support|department))\?", re.I)
-    return any(side == "caller" and ask.search(t) and n + 1 < len(lines) and lines[n + 1][0] == "me" and re.match(r"\W*(yes|yeah|yep|it is|speaking|that's (us|me|right))\b", lines[n + 1][1], re.I) for n, (side, t) in enumerate(lines[:4]))
-
-
-def _at_the_desk(lines: list[Line]) -> bool:
-    """The technician answers as support, or a ticket number is named."""
-    return _asked_for_the_desk(lines) or bool(_TICKET.search(" ".join(t for _, t in lines))) or any(side == "me" and _DESK.search(t) for side, t in lines[:3])
-
-
-def is_technical(lines: list[Line]) -> bool:
-    """Whether the model is asked at all. It tells support from private and sales calls itself; a call without
-    one word about computers or phones does not need it."""
-    return any(m[0].lower() != "it" for _, t in lines for m in _IT.finditer(t)) or _at_the_desk(lines)
-
-
 def first_name(lines: list[Line], proposed: str) -> str:
     """The caller's first name, only when he gave it himself or was asked for by it."""
     name = (re.findall(r"[A-Z][a-z]+(?:-[A-Z][a-z]+)?", proposed) or [""])[0]
@@ -1590,14 +1567,8 @@ class Draft(NamedTuple):
     unsure: list[Note]  # for "NOT SURE, PLEASE CHECK": may be right, was not proved
 
 
-NOTHING = Draft([], "", "", [])
-
-
-def finish(lines: list[Line], answers: list[Answer], asked: bool = False) -> Draft:
-    """Notes, first name and email from what the model answered for each piece of the call. `asked`: somebody
-    wants notes of this call, whatever kind of call it was."""
-    if not (asked or any(a.support for a in answers) or _at_the_desk(lines)):
-        return NOTHING
+def finish(lines: list[Line], answers: list[Answer]) -> Draft:
+    """Notes, first name and email from what the model answered for each piece of the call."""
     kept, _ = check(lines, [f for a in answers for f in a.facts])
     kept = _once(kept)
     if own := rule_problem(lines):
@@ -1649,10 +1620,11 @@ def finish(lines: list[Line], answers: list[Answer], asked: bool = False) -> Dra
     place = lambda f: (group.get(f.kind, 1), f.proof[0], max(0, lines[f.proof[0] - 1][1].find(f.proof[1].removesuffix(" ...")) if f.proof[0] else 0))
     sure, rest = (sorted(part, key=place) for part in (sure, rest))
     several = _topics(lines, [f for a in answers for f in a.facts if f.kind == "problem"])
-    email = email_from(lines, sure, names, several) if email_due(lines, sure, answers[-1].solved, several) else ""
+    open_end = any(f.kind == "open" for f in kept)
+    email = email_from(lines, sure, names, several) if not open_end and email_due(lines, sure, answers[-1].solved, several) else ""
     notes, unsure = ([Note(t, *f.proof) for t, f in zip(notes_from(part, names), part)] for part in (sure, rest))
     if not email and any(f.kind in ("did", "caller did") for f in kept) and not _handed_over(lines):  # never silently
-        unsure = [*unsure, Note("No e-mail was drafted: " + ("the call had more than one problem, and it is not certain which are solved." if several > 1 else "it is not certain from the call that the problem is solved."), 0, "")]
+        unsure = [*unsure, Note("No e-mail was drafted: " + ("something is still to be done." if open_end else "the call had more than one problem, and it is not certain which are solved." if several > 1 else "it is not certain from the call that the problem is solved."), 0, "")]
     return Draft(notes, name, email, unsure)
 
 
@@ -1680,12 +1652,10 @@ def email_due(lines: list[Line], facts: list[Fact], solved: str, several: int = 
     return bool(problems and ((done or cause) and good or several <= 1 and first and _good_end(lines) > first.proof[0]))
 
 
-def draft(lines: list[tuple[str, str]], me: str, caller: str, ask: Callable[[list[dict], int, float], str], asked: bool = False) -> Draft:
+def draft(lines: list[tuple[str, str]], me: str, caller: str, ask: Callable[[list[dict], int, float], str]) -> Draft:
     """`lines` are (label, text), `me` is the technician's label. `ask(messages, most tokens, repeat penalty)`
-    asks the model. Nothing comes back when it was not a support call, unless somebody `asked` for the notes."""
+    asks the model. Whether the call deserves notes is for the user to say: small models cannot tell."""
     clean = hide_secrets([("me" if side == me else "caller", " ".join(text.split())) for side, text in lines])
-    if not (asked or is_technical(clean)):
-        return NOTHING
     answers = []
     for part in pieces(clean):
         answer = parse(ask(messages(part), MAX_TOKENS, 1.0))
@@ -1695,4 +1665,4 @@ def draft(lines: list[tuple[str, str]], me: str, caller: str, ask: Callable[[lis
         answers.append(answer)
     if not any(a.facts for a in answers) and any(a.support for a in answers):
         raise ValueError("the model gave no facts")
-    return finish(clean, answers, asked)
+    return finish(clean, answers)

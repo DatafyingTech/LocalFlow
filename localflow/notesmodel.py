@@ -349,10 +349,10 @@ class NotesModel:
             found = next((name for name in GOOD_IN_OLLAMA if name in have), "")
         self._in_ollama = found
 
-    def write(self, lines: list[tuple[str, str]], me: str, caller: str, busy: Callable[[], bool], asked: bool = False) -> notes_draft.Draft:
-        """`asked`: also for a call that does not look like support. Raises Problem, callname.Interrupted, OSError or ValueError."""
+    def write(self, lines: list[tuple[str, str]], me: str, caller: str, busy: Callable[[], bool]) -> notes_draft.Draft:
+        """Raises Problem, callname.Interrupted, OSError or ValueError."""
         with self._asking(busy) as ask:
-            return notes_draft.draft(lines, me, caller, ask, asked)
+            return notes_draft.draft(lines, me, caller, ask)
 
     @contextlib.contextmanager
     def _asking(self, busy: Callable[[], bool]) -> Iterator[Ask]:

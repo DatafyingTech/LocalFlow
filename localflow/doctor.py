@@ -517,8 +517,6 @@ def _c_call_folder(cfg: dict[str, Any]) -> tuple[str, str]:
 def _c_call_notes(cfg: dict[str, Any]) -> tuple[str, str]:
     from . import notesmodel
 
-    if (cfg.get("call") or {}).get("notes") is False:
-        return INFO, "switched off (call.notes)"
     model = notesmodel.NotesModel(cfg)
     model.refresh()
     if model.ready:

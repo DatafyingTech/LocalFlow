@@ -577,7 +577,7 @@ class CallManager:
 
     @property
     def _notes_wanted(self) -> bool:
-        return self._notes_model is not None and self.cfg["call"].get("notes", "auto") not in (False, "off", "false", "no")
+        return self._notes_model is not None and self.cfg["call"].get("notes") == "always"
 
     def write_notes(self, transcript: Path | None = None) -> None:
         """Write the notes of a call because somebody asked for them."""
