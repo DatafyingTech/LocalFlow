@@ -70,9 +70,19 @@ class LayeredWindow:
     """A picture of a fixed size on the window `hwnd`. Use it from the thread that owns the window."""
 
     def __init__(self, hwnd: int, width: int, height: int):
-        self.hwnd, self.width, self.height = hwnd, width, height
+        self.hwnd = hwnd
         self._failed = False
         self._prepare()
+        self._allocate(width, height)
+
+    def resize(self, width: int, height: int) -> None:
+        """For the next picture. What is on the screen stays until then."""
+        if (width, height) != (self.width, self.height):
+            self.close()
+            self._allocate(width, height)
+
+    def _allocate(self, width: int, height: int) -> None:
+        self.width, self.height = width, height
         self._dc = _gdi.CreateCompatibleDC(None)
         self._bits = ctypes.c_void_p()
         info = _BitmapInfo(ctypes.sizeof(_BitmapInfo), width, -height, 1, 32)  # negative height: top row first

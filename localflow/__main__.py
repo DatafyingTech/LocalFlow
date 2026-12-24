@@ -38,6 +38,7 @@ from .captions import CaptionWindow
 from .history import History
 from .locks import FairLock
 from .hotkeys import Hotkeys
+from .tour import Tour
 from .ui import FlowBar, Tray
 
 log = logging.getLogger("localflow")
@@ -146,7 +147,7 @@ class App:
         self.state = "loading"
         self.handsfree = False
         self.polish_mode = False
-        self.paused = False  # engines unloaded (Pause / free GPU)
+        self.paused = False  # engines unloaded (Pause)
         self._pause_lock = threading.Lock()
         self._auto_resume_timer: threading.Timer | None = None
         self.tap_max_ms = int(cfg["hotkeys"].get("tap_max_ms", 250))
@@ -190,12 +191,13 @@ class App:
         )
         self.tray = Tray(menu_spec=self.menu_spec)
         self.notes_model = notesmodel.NotesModel(cfg)
+        self.tour = Tour(self)
         self.calls = CallManager(
             cfg, SharedEngine(self) if gpu.speech_on_nvidia() else StreamingEngine(self),
             captions=CaptionWindow(cfg["call"], on_stop=self.stop_call, on_open=self.open_last_call,
                                    on_copy=lambda: self.calls.copy_unsaved(), on_moved=self._captions_moved),
             notify=self.tray.notify,
-            on_active=lambda active: self.pill.set_call(active),
+            on_active=self._call_active,
             name_model=self._naming_model,
             needed=lambda: self.busy() or self._pipe_lock.locked(),
             notes_model=self.notes_model,
@@ -383,7 +385,7 @@ class App:
             return items
 
         hf_label = "Stop hands-free" if self.handsfree else "Start hands-free dictation"
-        pause_item = ("cmd", "Resume (reload models)", self.resume) if self.paused else ("cmd", "Pause (free GPU)", self.pause)
+        pause_item = ("cmd", "Resume LocalFlow", self.resume) if self.paused else ("cmd", "Pause LocalFlow (frees memory)", self.pause)
         if self.calls.active:
             calls = [("cmd", "Stop call transcript", self.stop_call), 
                      ("cmd", "Hide captions" if self.calls.captions_shown else "Show captions", self.calls.toggle_captions)]
@@ -425,6 +427,7 @@ class App:
             ("cmd", "Open history", self.open_history),
             ("cmd", "Open log", lambda: os.startfile(str(LOG_PATH))),
             ("cmd", "Run doctor", self.run_doctor),
+            ("cmd", "Show the tour", self.tour.show),
             ("cmd", f"About LocalFlow {__version__}", self.about),
             ("sep",),
             ("cmd", "Restart LocalFlow", self.restart),
@@ -452,6 +455,10 @@ class App:
         self.calls.start()
         if self.paused:
             threading.Thread(target=self.resume, name="call-resume", daemon=True).start()
+
+    def _call_active(self, active: bool) -> None:
+        self.pill.set_call(active)
+        self.tour.call(active)
 
     def stop_call(self) -> None:
         self.calls.stop()
@@ -588,6 +595,7 @@ class App:
         # the dot must not look ready again while nothing can be transcribed
         self.pill.set_state(state, lasting=bool(self.load_error) or self.paused)
         self.tray.set_state(state)
+        self.tour.state(state)
 
     def save_cfg(self) -> None:
         try:
@@ -814,6 +822,7 @@ class App:
     # ------------------------------------------------------------------ fullscreen / GPU friendliness
     def _on_fullscreen_change(self, fullscreen: bool, info: winfocus.ForegroundInfo) -> None:
         """Watcher thread callback (1 s poll)."""
+        self.tour.fullscreen(fullscreen)
         if self.cfg["ui"].get("hide_when_fullscreen", False):
             self.pill.set_suppressed(fullscreen)
         if not self.cfg["gpu"].get("auto_pause_fullscreen", False):
@@ -861,7 +870,7 @@ class App:
             if self.llm_ok:
                 self.llm.unload()
             log.info("paused (%s): ASR + LLM unloaded in %.0f ms; GPU free", "auto" if auto else "manual", (time.perf_counter() - t) * 1000)
-            self.tray.set_state("paused", "LocalFlow — paused (GPU free)")
+            self.tray.set_state("paused", "LocalFlow — paused (memory freed)")
 
     def resume(self) -> None:
         with self._pause_lock:
@@ -1059,6 +1068,7 @@ class App:
         log.info("LocalFlow %s ready.", __version__)
         if self.startup_notice:
             self.tray.notify(self.startup_notice, "LocalFlow: clean-up")
+        self.tour.offer()
         self.calls.recover()
         threading.Thread(target=self._fetch_models, name="model-fetch", daemon=True).start()
 

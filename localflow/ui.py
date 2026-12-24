@@ -191,6 +191,9 @@ class FlowBar:
         self._frame_job = None
         self._frame_at = 0.0
         self._left_at = 0.0  # when the pointer was last seen on the dot
+        self.guide = None  # the tour while it is open: it shows the dot, and wants to know when it moves
+        self._held: list | None = None  # what the tour shows beside the dot, which stays open for it ...
+        self.pointed: int | None = None  # ... and the button it points at
         self._suppressed = False  # hidden because a fullscreen app is in front (independent of `enabled`)
 
     # ------------------------------------------------------------------ public (thread-safe)
@@ -278,6 +281,14 @@ class FlowBar:
         window.hide()
         return window
 
+    def appear(self) -> None:
+        """Show the dot, or hide it if it is switched off."""
+        if self._suppressed or not (self.enabled or self.guide):
+            self._shut()
+            self._window.hide()
+        else:
+            self._show()
+
     def _show(self) -> None:
         self._window.show()
         no_activate(self._root)  # and on top again
@@ -303,7 +314,8 @@ class FlowBar:
                 elif kind in ("call", "items"):
                     if kind == "call":
                         self._in_call = payload
-                    if self._open:
+                        self.hold(None)
+                    if self._open and not self._held:
                         self._items = self.call_spec()  # other buttons now
                     self._paint()
                 elif kind == "do":
@@ -312,6 +324,8 @@ class FlowBar:
                     except Exception:
                         log.exception("a window could not be opened")
                 elif kind == "hide":
+                    if self.guide:
+                        self.guide.close()
                     self._shut()
                     self._window.hide()
                 elif kind == "show":
@@ -322,7 +336,7 @@ class FlowBar:
                     if payload:
                         self._shut()
                         self._window.hide()
-                    elif self.enabled:
+                    elif self.enabled or self.guide:
                         self._show()
         except queue.Empty:
             pass
@@ -359,9 +373,9 @@ class FlowBar:
 
     def _next_frame_ms(self, now: float) -> int:
         """0 when the picture stays as it is: a dot that does not move costs nothing."""
-        if self._suppressed or not self.enabled:
+        if self._suppressed or not (self.enabled or self.guide):
             return 0
-        lit = [float(i == self._hover_item) for i in range(len(self._glow))]
+        lit = [float(i in (self._hover_item, self.pointed)) for i in range(len(self._glow))]
         if self._expand != self._open or self._call_lit != self._in_call or self._glow != lit:
             return self.FRAME_MS
         if self._open and any(name in dotart.WAITING for name, _ in self._items) and animations_wanted():
@@ -377,7 +391,7 @@ class FlowBar:
         done = min(1.0, (now - began) / (self.OPEN_S if self._open else self.CLOSE_S)) if step < 1.0 else 1.0
         self._expand = start + (self._open - start) * dotart.ease(done)
         self._call_lit = towards(self._call_lit, float(self._in_call), step / self.CALL_FADE_S)
-        self._glow = [towards(g, float(i == self._hover_item), step / self.GLOW_S) for i, g in enumerate(self._glow)]
+        self._glow = [towards(g, float(i in (self._hover_item, self.pointed)), step / self.GLOW_S) for i, g in enumerate(self._glow)]
         target = loudness(self._level) if self._state in ("listening", "handsfree") else 0.0
         # up at once, down slowly, like the needle of a level meter
         self._loudness += (target - self._loudness) * min(1.0, step * (30 if target > self._loudness else 9))
@@ -425,12 +439,12 @@ class FlowBar:
         self._hint_job = None
         if self._hover_item is None or self._hover_item >= len(self._items):
             return
-        left, top, right, _bottom = self._screen()
+        left, top, right, bottom = self._screen()
         x = self._x + round(dotart.CELL * (self._hover_item + 1) * self._scale) * (1 if self._side == "right" else -1)
         x = min(max(x - self._hint.width // 2, left), right - self._hint.width)
         gap = round(16 * self._scale)
         y = self._y - gap - self._hint.height
-        if y < top:
+        if y < top or self.guide and self._y + gap + self._hint.height <= bottom:  # its bubble is usually above
             y = self._y + gap
         self._hint.paint(dotart.hint(self._items[self._hover_item][0], self._scale), x, y)
         self._hint.show()
@@ -444,18 +458,33 @@ class FlowBar:
 
     def _unfold(self) -> None:
         self._hover_job = None
-        items = self.call_spec()
+        items = self._held or self.call_spec()
         if not items or self._drag:
             return
         self._items = items
         if self._expand == 0.0:
             _left, _top, right, _bottom = self._screen()
-            self._side = "left" if self._x + dotart.width(len(items), self._scale) > right else "right"
+            room = dotart.width(dotart.MAX_ITEMS if self._held else len(items), self._scale)
+            self._side = "left" if self._x + room > right else "right"
         self._left_at = time.monotonic()
         if not self._open:
             self._move_to(True)
             self._root.after(60, self._watch_pointer)
         self._paint()
+
+    def hold(self, items: list | None, pointed: int | None = None) -> None:
+        """For the tour: stay open with these buttons, one of them lit, or (None) close as usual."""
+        had, self._held, self.pointed = self._held, items, pointed
+        if not items:
+            if had:
+                self._left_at = time.monotonic()
+                self._watch_pointer()
+                self._paint()
+            return
+        if self._open:  # more or fewer buttons than now: it stretches or shrinks from the length it has
+            self._expand *= len(self._items) / len(items)
+            self._expand_from = (self._expand, time.monotonic())
+        self._unfold()
 
     def _screen(self) -> tuple[int, int, int, int]:
         """Edges of the monitor the dot is on."""
@@ -465,7 +494,7 @@ class FlowBar:
         return self._root.winfo_pointerxy()
 
     def _watch_pointer(self) -> None:
-        if not self._open:
+        if not self._open or self._held:
             return
         px, py = self._pointer()
         if dotart.covers(px - self._x, py - self._y, len(self._items), self._side, self._scale):
@@ -507,6 +536,8 @@ class FlowBar:
                 self._fold()
             else:
                 self._paint()
+            if self.guide:
+                self.guide.follow()
 
     def _release(self, ev) -> None:
         drag, self._drag = self._drag, None
@@ -528,13 +559,22 @@ class FlowBar:
                 action()
             except Exception:
                 log.exception("the dot could not do that")
+        if self._held:
+            self._unfold()
+            self.guide.follow()
 
     def _popup(self, ev) -> None:
+        self.popup(ev.x_root, ev.y_root)
+
+    def popup(self, x: int, y: int, items: list | None = None) -> None:
+        """Open the menu, or one with other `items`."""
         self._fold()
         tk = self._tk
         try:
-            menu = self._build_menu(tk.Menu(self._root, tearoff=0), self.menu_spec())
-            menu.tk_popup(ev.x_root, ev.y_root)
+            menu = self._build_menu(tk.Menu(self._root, tearoff=0), items or self.menu_spec())
+            if self.guide and not items:
+                self.guide.menu_opened()
+            menu.tk_popup(x, y)
         except Exception:
             log.exception("popup menu failed")
         finally:
@@ -542,6 +582,10 @@ class FlowBar:
                 menu.grab_release()
             except Exception:
                 pass
+            if self.guide:
+                self.guide.menu_closed()
+            if self._held:
+                self._unfold()
 
     def _build_menu(self, menu, items):
         tk = self._tk

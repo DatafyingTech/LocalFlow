@@ -263,7 +263,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(503, str(st.get("error") or "") or "PC is not ready yet")
             return
         if st.get("paused"):
-            self._error(503, "PC is paused (Pause (free GPU) in the tray menu)")
+            self._error(503, "PC is paused (Resume LocalFlow in the tray menu)")
             return
         info = {}
         if self.api.warm is not None:
