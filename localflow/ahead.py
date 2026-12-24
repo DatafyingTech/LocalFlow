@@ -236,7 +236,8 @@ class Ahead:
     """
 
     POLL_S = 0.03
-    AWAKE_S = 30.0  # it may rest when nothing was said for so long
+    AWAKE_S = 30.0  # the card may rest when nothing was said for so long
+    BRISK_S, SELDOM_S = 30.0, 0.25  # after so long a recording it is kept awake less: that takes fewer watts
 
     def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
                  stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], float] | None = None,
@@ -275,14 +276,15 @@ class Ahead:
 
     # ---------------------------------------------------------------- while recording
     def _loop(self) -> None:
-        worked = wake_at = time.monotonic()
+        began = worked = wake_at = time.monotonic()
         while not self._closed.is_set():
             now = time.monotonic()
             try:
                 if self._decode is not None and self.failed is None and self.step(now):
                     worked = wake_at = time.monotonic()
                 elif self._wake is not None and now >= wake_at and now - worked < self.AWAKE_S and self._free():
-                    wake_at = self._wake() + time.monotonic()
+                    pause = self._wake()
+                    wake_at = time.monotonic() + (pause if now - began < self.BRISK_S else max(pause, self.SELDOM_S))
             except Stopped:
                 pass
             except Exception as e:  # noqa: BLE001 - at worst everything is transcribed when the recording is finished

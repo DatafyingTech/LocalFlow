@@ -380,6 +380,16 @@ def test_a_failed_engine_is_loaded_again_while_the_user_speaks():
     assert a.finish(audio) == "hello there." and d.calls == 2
 
 
+def test_a_long_recording_keeps_the_card_awake_with_less():
+    woke = []
+    a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(time.monotonic()) or 0.0)
+    a.BRISK_S, a.SELDOM_S, began = 0.4, 0.2, time.monotonic()
+    a.start()
+    time.sleep(1.2)
+    a.cancel()
+    assert sum(t - began < 0.4 for t in woke) >= 5 > sum(t - began > 0.45 for t in woke) >= 2
+
+
 def test_the_card_may_rest_when_nothing_is_said_for_long():
     woke = []
     a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(1) or 0.02)

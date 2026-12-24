@@ -275,13 +275,13 @@ def test_the_card_is_pushed_until_it_is_awake(talk, monkeypatch):
     talk._learn_quick()
     assert talk._quick_s == pytest.approx(0.025)
     takes[:] = [0.200, 0.150, 0.026, 0.040, 0.180, 0.025]
-    assert [talk._wake_card() for _ in range(6)] == [0, 0, lf.WAKE_EVERY_S, lf.WAKE_EVERY_S, 0, lf.WAKE_EVERY_S]
+    assert [talk._wake_card() for _ in range(6)] == [0] * 6 and talk._pushed_s == 0
     takes[:] = [0.4] * 6  # a game has the card: no use pushing
-    assert [talk._wake_card() for _ in range(6)] == [0, 0, 0, lf.WAKE_EVERY_S, lf.WAKE_EVERY_S, lf.WAKE_EVERY_S]
+    assert [talk._wake_card() for _ in range(6)] == [0, 0, 0, *[lf.WAKE_SELDOM_S] * 3]
     with talk.engine_lock():
-        assert talk._wake_card() == lf.WAKE_EVERY_S
+        assert talk._wake_card() == lf.WAKE_SELDOM_S
     engine.card = False  # the processor stands in: its zero seconds are no yardstick
-    assert talk._wake_card() == lf.WAKE_EVERY_S and talk._quick_s == pytest.approx(0.025) and takes == []
+    assert talk._wake_card() == lf.WAKE_SELDOM_S and talk._quick_s == pytest.approx(0.025) and takes == []
 
 
 def test_a_failed_reload_does_not_keep_the_old_engine_in_memory(talk, monkeypatch):

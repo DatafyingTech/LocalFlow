@@ -70,7 +70,7 @@ class CohereEngine(Engine):
         self.model: Any = None
         self._session: Any = None
         self._on_card = False
-        self._noise = np.random.default_rng(0).normal(0, 1e-2, 32000).astype(np.float32)  # 2 s: less does not wake a card
+        self._noise = np.random.default_rng(0).normal(0, 1e-2, 96000).astype(np.float32)  # 6 s: less does not wake a card
 
     def load(self) -> None:
         import transcribe_cpp

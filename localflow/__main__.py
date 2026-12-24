@@ -49,9 +49,10 @@ SLOW_ASR_MS = 1000.0
 SLOW_CPU_SHARE = 0.25
 # the user is told that a dictation is still being worked on after this long
 PATIENCE_S = 4.0
-# while the user speaks, the card gets a little work this often, and without a pause while it wakes up
-WAKE_EVERY_S = 0.25
+# A card that is busy with a game does not get faster by being kept awake: after so many seconds of work
+# in vain it is left alone for this long each time.
 WAKE_PUSH_S = 1.5
+WAKE_SELDOM_S = 0.25
 
 
 # the speech models in the menu, by their name in config.yaml
@@ -1039,11 +1040,12 @@ class App:
     def _wake_card(self) -> float:
         """Do a little work on the card while the user speaks. Returns the seconds until the next time.
 
-        A card that rests needs work without a pause for 0.3-0.4 s before its clock goes up, and rests again
-        after less than a second. Whether it is awake shows in the time: about 25 ms, or 200 asleep. On a
-        card that is busy with a game it never gets fast, and is not pushed for longer than WAKE_PUSH_S."""
+        A card that rests needs 0.3-0.4 s of work before its clocks go up, and lowers them again within a
+        tenth of a second. Kept at work it takes 36 W and does 6 s of speech in 90 ms; with a run every
+        quarter of a second it takes 23 W and 150 ms, asleep more than 200 (RTX 4070 SUPER). Whether it is
+        awake shows in the time of a run: about 40 ms, or 200."""
         if not self.engine.on_gpu() or not self.engine_lock().acquire(blocking=False):
-            return WAKE_EVERY_S  # the processor stands in for it, or somebody is using it
+            return WAKE_SELDOM_S  # the processor stands in for it, or somebody is using it
         try:
             t = time.perf_counter()
             self.engine.wake()
@@ -1051,18 +1053,18 @@ class App:
         finally:
             self.engine_lock().release()
         if not self.engine.on_gpu():  # it has just been given up
-            return WAKE_EVERY_S
+            return WAKE_SELDOM_S
         self._quick_s = min(self._quick_s, took)
         if took < 1.7 * self._quick_s + 0.005:
             self._pushed_s = 0.0
-            return WAKE_EVERY_S
-        self._pushed_s += took
-        return 0.0 if self._pushed_s < WAKE_PUSH_S else WAKE_EVERY_S
+        else:
+            self._pushed_s += took
+        return 0.0 if self._pushed_s < WAKE_PUSH_S else WAKE_SELDOM_S
 
     def _learn_quick(self) -> None:
         """How long the wake-up takes on a card that is awake, right after the model was loaded."""
         self._quick_s, self._pushed_s = float("inf"), 0.0
-        if self.engine.on_gpu():
+        if self.engine.on_gpu() and hasattr(self.engine, "wake"):
             for _ in range(8):
                 self._wake_card()
 
