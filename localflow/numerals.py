@@ -20,6 +20,8 @@ _MONTH = "|".join(m.capitalize() for m in sorted(MONTHS))
 _DIGITS = {**{w: str(v) for w, v in _UNITS.items()}, "zero": "0", "oh": "0", "o": "0", **{str(d): str(d) for d in range(10)}}
 _DIGIT = r"(?:(?:double|triple) )?(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\d)"
 _SPELLED = re.compile(rf"(?<![\w'’.$-])(?:(?:one )?eight hundred(?:,? |-))?{_DIGIT}(?:(?:, ?| |-){_DIGIT}){{3,}}(?![\w'’%-]|[.,]\d)", re.IGNORECASE)
+_AFTER_CUE = re.compile(r"(?i)\b((?:extension|ext\.?|code|pin|room|suite|unit|apartment|gate|bus|flight|route) (?:is )?)"
+                        r"((?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?: (?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){1,2})\b(?![ -](?:hundred|thousand|or|to|of)\b)")
 _PHONE = re.compile(r"\b(?:phone|call|text|reach|cell|mobile|fax|number|landline|office|dial)\b", re.IGNORECASE)
 _CODE = re.compile(r"\b(?:code|number|pin|password|extension|id|account|zip|phone|call|dial|serial|order|combination)\b", re.IGNORECASE)
 
@@ -239,7 +241,15 @@ def _day_of(m: re.Match[str]) -> str:
     return m.group(0) if n > 31 or n < 10 else m.group(1) + _nth(n) + m.group(3)
 
 
-_BETWEEN = re.compile(r" (?:to|or|and|through) (?:a )?$")
+_LETTER_AND = re.compile(rf"\b((?:gate|room|seat|section|building|apartment|unit|bay|dock|terminal|exit|form|suite|aisle|level) [A-Z]) ((?:{_WORD})(?:[ -](?:{_WORD}))?)\b", re.IGNORECASE)
+_MEASURE = re.compile(r" (?:minutes?|hours?|days?|weeks?|months?|degrees|miles|feet|inches|yards|pounds|ounces|grams|kilos|gallons|people|percent)\b")
+
+
+def _letter_and(m: re.Match[str]) -> str:
+    """ "gate B twelve" -> "gate B12"."""
+    n = _under_hundred(re.split(r"[ -]", m.group(2).lower()))
+    whole = n and n[1] == len(re.split(r"[ -]", m.group(2)))
+    return m.group(1) + str(n[0]) if whole and m.group(1)[-1].isupper() and not m.string.startswith(" of ", m.end()) else m.group(0)
 
 
 def in_digits(text: str) -> str:
@@ -247,6 +257,8 @@ def in_digits(text: str) -> str:
     if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):
         return text
     text = _SPELLED.sub(_spelled, text)
+    text = _AFTER_CUE.sub(lambda m: m.group(1) + "".join(_DIGITS[w] for w in m.group(2).lower().split()), text)
+    text = _LETTER_AND.sub(_letter_and, text)
     text = _DAY_OF.sub(_day_of, _MONTH_DAY.sub(_month_day, text))
     found: list[_Number] = []
     for m in _RUN.finditer(text):
@@ -263,6 +275,9 @@ def in_digits(text: str) -> str:
                 a.changed = b.changed = True
                 if b.new.startswith("$") and not a.new.startswith("$"):
                     a.new = "$" + a.new
+    if any(n.changed for n in found) or re.search(r"\d\d", text):
+        for n in found:  # "bake it at 375 degrees for forty minutes": one way of writing them
+            n.changed = n.changed or n.value >= 10 and n.value not in (100, 1000) and text[n.start].islower() and bool(_MEASURE.match(text[n.end:]))
     out, pos = "", 0
     for n in found:
         if n.changed:

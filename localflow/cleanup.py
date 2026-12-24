@@ -104,7 +104,7 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
         pat = re.compile(rf"(,[ \t]*)?(?<![\w'’(-])({alt})(?:(?<=[umUM])(?<![eE][rR])(?=\d)|(?![\w'’-])([,.!?]?))[ \t]*", re.IGNORECASE)
         shouted = text.isupper()
         # said again after a filler: "schedule, uh, schedule a call", "on the, um, on the table"
-        again = re.compile(rf"(?<![\w'’-])([\w'’-]+(?:[ \t]+[\w'’-]+){{0,3}})((?:,?[ \t]+(?:{alt}),?|,[ \t]+(?:like|you know),)+)"
+        again = re.compile(rf"(?<![\w'’-])([\w'’-]+(?:[ \t]+[\w'’-]+){{0,3}})((?:,?[ \t]+(?:{alt}),?|,[ \t]+(?:like|you know|i mean),)+)"
                            r"[ \t]+\1(?![\w'’-])", re.IGNORECASE)
 
         def once(m: re.Match) -> str:
@@ -179,7 +179,8 @@ def _drop_aside(m: re.Match) -> str:
         return " " if superlative and before in _BE else " like "  # "they look like, you know, twins"
     if "like" in said:
         inserted = before not in _BE and re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
-        if (before in PRONOUNS | {"like"} or _SENSES.search(before) or follow in _COMPARED or inserted
+        verb = follow in MODALS | AUXILIARIES | {"just", "totally", "literally", "really", "completely", "actually"}  # "so I, like, couldn't hear"
+        if (before in PRONOUNS and not verb or before == "like" or _SENSES.search(before) or follow in _COMPARED or inserted
                 or before in _BE and follow in DETERMINERS and not re.search(r"\b(?:it|he|she|they|this|that) \w+$|'s$", text[: m.start()])):
             return m.group(0)
     return ", " if follow in ("but", "so", "which", "because", "and", "or") or follow == "not" and before not in _BE else " "

@@ -43,7 +43,7 @@ knead label lay learn line locate log login logout mark marinate mash melt mount
 prepare prime print proofread rake refill register release remember repot research reserve return rewire rinse roast roll rub sand scan
 schedule scoop scrape screw scroll scrub seal season secure separate sew shut sift simmer slice slide soak spray spread sprinkle squeeze
 steam strain stretch study stuff swap swipe switch tap tape taste tell tidy tie toast toss touch transfer trim twist unfold uninstall
-unlock unmount unpack unscrew untie verify wax weed whisk wind zip
+unlock unmount unpack unscrew untie verify warm wax weed whisk wind zip
 """)
 WEEKDAYS = _set("monday tuesday wednesday thursday friday saturday sunday")
 MONTHS = _set("january february march april may june july august september october november december")

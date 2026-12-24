@@ -135,14 +135,14 @@ def _additions(text: str, strong: bool) -> list[str] | None:
         if not contact:
             if sep == ". " and not re.fullmatch(_NAME, words) or len(low) > 6 or low[0] in VERBS and words[0].islower():
                 return None
-            if any(w in PRONOUNS | AUXILIARIES or w.endswith("ed") for w in low) or not strong and low[0] in FUNCTION_WORDS - {"from", "at", "with", "in", "and", "the", "your"}:
+            if any(w in PRONOUNS | AUXILIARIES and not raw.isupper() or w.endswith("ed") for w, raw in zip(low, words.split())) or not strong and not words.split()[0].isupper() and low[0] in FUNCTION_WORDS - {"from", "at", "with", "in", "and", "the", "your"}:
                 return None
         if not sep.strip(" "):
             lines.append(" " + words)  # "Ravi from the lab team"
         elif len(lines) > 1 and _STREET_LINE.match(lines[-2]) and not re.match(r"[\d(+]", words):
             lines[-1] += ", " + words  # "88 Lake Drive", then "Dayton, Ohio"
         else:
-            lines.append(words)
+            lines.append(upper_first(words))
     return lines
 
 
@@ -358,15 +358,18 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         if not m:
             continue
         lead, body = m.group("lead").rstrip(" ,:"), m.group("body")
+        heading = pat is _COLON and _is_heading(lead)
         if pat is _COLON and not _ANNOUNCES.search(lead):
-            continue
+            if not heading or re.search(r";|\betc\b|^\w+ly,", body):
+                continue
+            max_words = 6
         kind = _KIND_OF_THING.match(body) if re.search(r"\bfollowing$", lead, re.IGNORECASE) else None
         if kind:
             lead, body = f"{lead} {kind.group('kind')}", body[kind.end():]
         items, joined = _split_items(body)
         if len(items) > 3 and _VAGUE.match(items[0]):
             lead, items = f"{lead} {items[0]}", items[1:]  # "I need a few things, milk, eggs, and bread"
-        if len(items) < least or not _good_items(items, max_words) or len(lead.split()) > 25:
+        if len(items) < least or not (_good_items(items, max_words) or heading and _clauses(items)) or len(lead.split()) > 25:
             continue
         if how == "named" and pat is _COLON:
             return lead, items
@@ -393,6 +396,20 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
 
 
 # ---------------------------------------------------------------- numbered steps and spoken bullets
+def _is_heading(lead: str) -> bool:
+    """A few words that name several things and say nothing about them: "Tools for tomorrow", "Reasons we're switching"."""
+    low = [plain(w) for w in lead.split()]
+    many = [w.endswith("s") and not w.endswith(("ss", "us", "is", "'s")) and w not in FUNCTION_WORDS | VERBS or w.endswith("list") for w in low]
+    if not 1 <= len(low) <= 7 or "(" in lead or low[-1] == "news" or not any(many) or low[0] in PRONOUNS | AUXILIARIES | CONJUNCTIONS | VERBS:
+        return False
+    return not AUXILIARIES & set(low) - {"i'm", "we're", "i've", "we've"} and not (AUXILIARIES & set(low) and not many[0]) and "said" not in low
+
+
+def _clauses(items: list[str]) -> bool:
+    """ "Sarah is bringing salad", "Mike is bringing drinks": every item is a short clause of its own."""
+    return all(3 <= len(it.split()) <= 8 and AUXILIARIES & {plain(w) for w in it.split()} for it in items)
+
+
 _COUNT = "|".join([*(w for w in NUMBER_WORDS if w not in ("zero",)), r"\d{1,2}"])
 _AT = r"(?:^|(?<=[.!?:;,\n])\s*|(?<=\band)\s+|(?<=\bthen)\s+|(?<=\bare)\s+(?=first,))"
 _STEP = re.compile(rf"{_AT}(?:and |then )?(?P<kind>step|number)(?: number)? (?P<n>{_COUNT})\b(?:[,.:;) -]+|$)(?:(?:is|would be) (?:to )?)?", re.IGNORECASE)
@@ -400,6 +417,9 @@ _DIGIT = re.compile(r"(?:^|(?<=[.!?:;,\n])\s+)(?P<n>\d{1,2})[.)] +(?=[A-Za-z])")
 _ORDINAL = re.compile(rf"{_AT}(?:and |then |the )?(?P<n>{'|'.join(ORDINALS)}|firstly|secondly|thirdly|fourthly)(?P<of> of all)?"
                       r"(?P<comma>[,:])? +(?=\w)", re.IGNORECASE)
 _CARDINAL = re.compile(rf"(?:^|(?<=[.!?:\n])\s+)(?P<n>{_COUNT})[,:.] +(?=\w)", re.IGNORECASE)
+# said without any pause: "How to make tea step one boil the water step two ..."; "Items for today one, parking, two, ..."
+_STEP_RUN = re.compile(rf"(?:^|\s+)(?:and |then )?step (?P<n>{_COUNT})\b[,.:]? +(?=\w)", re.IGNORECASE)
+_COUNT_RUN = re.compile(rf"(?:^|[,:]? +)(?:and )?(?P<n>{_COUNT}), +(?=[a-z])", re.IGNORECASE)
 _FINALLY = re.compile(r"(?:^|(?<=[.!?;,\n])\s+)(?:and )?(?:finally|lastly|last),? +(?=\w)", re.IGNORECASE)
 _BULLET = re.compile(r"(?:^|(?P<gap>[.!?:;,]?\s+))(?:and )?(?:first |next |new |another |last )?bullet(?: point)?(?: (?:one|two|three|four|five|six|\d))?"
                      r"(?![\w'’-])(?!s\b)[,.:;-]*\s*(?=\w)", re.IGNORECASE)
@@ -428,9 +448,9 @@ def _run(marks: list[re.Match[str]]) -> list[re.Match[str]]:
 
 def _steps(text: str, where: str) -> tuple[str, list[str], str] | None:
     """(text before, items, text after) for steps that the speaker counted."""
-    for pat, least in ((_STEP, 2), (_DIGIT, 2), (_ORDINAL, 3), (_CARDINAL, 3)):
+    for pat, least in ((_STEP, 2), (_DIGIT, 2), (_ORDINAL, 3), (_CARDINAL, 3), (_STEP_RUN, 3), (_COUNT_RUN, 3)):
         marks = _run(list(pat.finditer(text)))
-        spoken = pat in (_ORDINAL, _CARDINAL)
+        spoken = pat not in (_STEP, _DIGIT)
         if spoken and where == "chat":
             continue
         if pat is _ORDINAL and marks:
@@ -458,12 +478,17 @@ def _steps(text: str, where: str) -> tuple[str, list[str], str] | None:
             continue
         if spoken and any(len(sentences(it)) > 1 or plain(it.split()[0]) in PRONOUNS | AUXILIARIES for it in items):
             continue  # an argument in prose: "First, I want to thank everyone. Second, ..."
+        if pat is _STEP_RUN and not all(plain(it.split()[0]) in ORDERS for it in items) or pat is _COUNT_RUN and (
+                not _good_items(items, 8) or any(is_number(it.split()[0]) for it in items)):
+            continue
         return text[: ends[0].start()].rstrip(), items, after
     return None if where == "chat" else _in_order(text)
 
 
 _ORDER = re.compile(r"(?:(?:^|(?<=[.!?:\n]) +)(?:and )?(?P<word>first(?: of all)?|next|then|after that|afterwards|finally|lastly|last)|(?<=,) +(?P<begin>first))"
                     r"(?P<comma>,)? +(?=[a-z])", re.IGNORECASE)
+_ORDER_INSIDE = re.compile(r"(?:^|(?<=[.!?:,\n]) +)(?:and |then )?(?P<word>first(?: of all)?|next|then|after that|finally|lastly|last)(?P<begin>\x00)?"
+                           r"(?P<comma>,)? +(?=[a-z])", re.IGNORECASE)
 _TO_THE_THING = re.compile(r"(?!\w+(?:ed|ing|ly)\b)[a-z]+ (?:out |off |on |up |in |down )?(?:the|your|an?|it|them|all|any|each|both|some|\d+)\b", re.IGNORECASE)
 
 
@@ -476,6 +501,9 @@ def _is_order(m: re.Match[str], text: str) -> bool:
 def _in_order(text: str) -> tuple[str, list[str], str] | None:
     """Steps that are told in order: "First, open the hood. Next, find the dipstick. Finally, wipe it clean." """
     marks = list(_ORDER.finditer(text))
+    if len(marks) < 3:  # one sentence: "First, sand it, next, wipe it off, and finally, let it dry"
+        inside = list(_ORDER_INSIDE.finditer(text))
+        marks = inside if len(inside) > 2 and sum(bool(m.group("comma")) for m in inside) > 1 else marks
     k = next((k for k, m in enumerate(marks) if (m.group("begin") or m.group("word")).lower().startswith("first")), None)
     if k is None:
         return None
@@ -490,7 +518,7 @@ def _in_order(text: str) -> tuple[str, list[str], str] | None:
         if not parts or len(parts) > 2 or any(len(p.split()) > 25 or p.endswith("?") for p in parts) or len(parts) == 2 and plain(
                 parts[1].split()[0]) not in ORDERS:
             return None
-        items.append(re.sub(r"(?<!\.\.)[.]$", "", " ".join(parts)))
+        items.append(re.sub(r"(?<!\.\.)[.,]$", "", " ".join(parts)))
     return text[: marks[0].start()].rstrip(), items, after
 
 
@@ -525,7 +553,7 @@ _VAGUE = re.compile(r"^(?:some|a few|a couple of|several|these|the following|a b
                     r"(?:things|items|groceries|supplies|ingredients|bits and pieces)$", re.IGNORECASE)
 _OK_SO = r"(?:(?:okay|ok|so|alright|all right|right|well|now|and|then),? )*"
 _WHEN = r"(?:(?:the |this |next |my |our )?(?:weekend|week|party|trip|office|house|kitchen|day|month|today|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day))"
-_HEAD = r"(?:(?:shopping|grocery|packing|guest|wish|supply|to-?do|to do|task) list|groceries|ingredients|supplies|materials|errands|chores|tasks|to-?do|to do)"
+_HEAD = r"(?:checklist|agenda|topics|reminders|medications|(?:shopping|grocery|packing|guest|wish|supply|to-?do|to do|task) list|groceries|ingredients|supplies|materials|errands|chores|tasks|to-?do|to do)"
 # a heading that is a sentence of its own: "Shopping list for Friday.", "Things I have to finish today."
 _HEADER = re.compile(rf"^{_OK_SO}(?:here(?:'s| is| are) )?(?:(?:my|the|our) )?(?:{_HEAD}(?: (?:for|from|at|on) [\w' ]{{3,30}}| {_WHEN})?|"
                      r"(?:the )?(?:things|what) (?:to|we|i|you)\b(?=[\w' ]*\b(?:to|need|must|should|want|get|buy|do|bring|pack)\b)[\w' ]{2,45})[.:]$", re.IGNORECASE)

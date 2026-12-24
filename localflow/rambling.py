@@ -23,12 +23,12 @@ _INTENSE = r"(?:really|so|super|totally|very|pretty|extremely|completely|absolut
 _PREDICATE = rf"{_INTENSE}(?:,? {_INTENSE})* {_ADJECTIVE}(?=\s*[.,;!?]|\s*$|\s+(?:after|before|about|with|for|at|to|that|and|but|because|when|today|now|all|from|by)\b)"
 
 _SPEAKER = r"(?:i|he|she|it|we|they|there|it's|there's|i'm|i've|i'll|i'd|he's|she's|we're|we've|we'll|they're|nobody|somebody|everybody)"
-_OPENING = re.compile(rf"^(?P<fill>(?:(?:you know|i mean|like|so,? yeah)(?:,\s+|\s+(?=(?:you know|like|i mean),)))+)(?={_SPEAKER}\b|(?:my|our|the) \w)", re.IGNORECASE)
+_OPENING = re.compile(rf"^(?P<fill>(?:(?:you know|i mean|(?:so )?like|so,? yeah)(?:,\s+|\s+(?=(?:you know|like|i mean),)))+)(?={_SPEAKER}\b|(?:my|our|the) \w)", re.IGNORECASE)
 _AFTER_AND = re.compile(rf"\b(and|but|so|because)(,?)\s+(you know|like|i mean),\s+(?={_SPEAKER}\b|we\b)", re.IGNORECASE)
 _ENDING = re.compile(r",\s+you know(?=\.$)", re.IGNORECASE)
 _LIKE_VERY = re.compile(rf"\b(was|were|is|are|am|been|be|it's|he's|she's|they're|we're|i'm)\s+like\s+(?={_PREDICATE})", re.IGNORECASE)
 _KIND_KIND = re.compile(r"(?<!\ba )(?<!\bone )(?<!\bwhat )(?<!\bthis )(?<!\bthat )\b(kind|sort) of,?\s+\1 of\b(?!\s*[.?!])", re.IGNORECASE)
-_SAYING = re.compile(r"\b(?:said|says|say|asked|asks|word|words|called|quote)\b", re.IGNORECASE)
+_SAYING = re.compile(r"\b(?:(?:said|says|say|asked|asks)(?=[,.?!:])|(?:word|words|called|quote)\b)", re.IGNORECASE)
 _PEOPLE = {"people", "everyone", "everybody", "someone", "somebody", "anyone", "anybody", "one", "ones", "friend", "friends", "person",
            "man", "men", "woman", "women", "guy", "guys", "kids", "those", "who", "all", "folks", "neighbors", "colleagues"}
 
@@ -70,7 +70,7 @@ _SUBJECTS = {"i", "he", "she", "we", "they"}
 # nothing ends with one of these, so what follows a pause after them is a new start
 _HANGING = _ARTICLES | _SUBJECTS | {"and", "or", "but", "because", "if", "that", "to"}
 _SEARCHING = {"don't", "think", "guess", "mean", "forget", "forgot", "know", "can't", "wonder"}  # "the, I don't know, the blue one"
-_CALLS = {"thank", "come", "stop", "look", "hurry", "go", "wait", "bye", "knock", "no", "yes", "ha", "la", "please"}  # "come on, come on"
+_CALLS = {"thank", "come", "stop", "look", "hurry", "go", "wait", "bye", "knock", "ha", "la"}  # "come on, come on"
 _SMALL = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
           "want", "think", "need", "know"}) - {"over"}
 _SAID = re.compile(r"[\w'\u2019]+(?:[-.,:/@&][\w'\u2019]+)*")
@@ -109,11 +109,13 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
     after = i + 2 * k
     if after >= len(w.low) or not (w.runs(i, i + k - 1) and w.runs(i + k, after - 1)):
         return False
-    if any(is_number(x) for x in said) or said[0] in _CALLS or {"no", "yes"} & set(said):
+    if is_number(said[0]) or sum(map(is_number, said)) * 3 > k or {"no", "yes"} & set(said):
         return False
     if " ".join(said) in ("i told you", "i love you", "i swear") or all(w.text[w.start[x]].isupper() for x in range(i, i + k)):
         return False  # said twice on purpose; "New York, New York is a big city"
     hanging = last in _HANGING | {"is", "was", "are"} or said[0] in ("what", "where", "how") and last in ("you", "it")
+    if said[0] in _CALLS and not hanging and last not in PREPOSITIONS:
+        return False
     if not (w.gap(after - 1).isspace() or hanging and w.paused(after - 1)):
         return False
     before = w.text[: w.start[i]]
@@ -166,9 +168,9 @@ def _new_start(w: _Words, j: int) -> int | None:
     if (n > 3 and last in _ARTICLES | PREPOSITIONS and low[new: new + n][-1] == last and len(low) > new + n
             and sum(a != b for a, b in zip(low[begin: j + 1], low[new:])) == 1 and low[begin] == low[new]):
         return begin  # "The best way to, the easiest way to get there"
-    if last in PREPOSITIONS and 3 <= n <= 7 and low[begin: begin + 2] == low[new: new + 2] and not (
+    if last in PREPOSITIONS | {"if", "when", "whether", "that", "because"} and 3 <= n <= 7 and w.runs(new, new + 3) and low[begin: begin + 2] == low[new: new + 2] and not (
             set(low[begin + 1: j]) & (CONJUNCTIONS | _SUBJECTS | {"what", "you", "it"})):
-        return begin  # "We drove to, we drove all the way"
+        return begin  # "We drove to, we drove all the way", "Let me know if, let me know when you are home"
     return None
 
 
