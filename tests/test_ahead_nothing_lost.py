@@ -75,9 +75,10 @@ TEXTS = [hours, recipe, prices, addresses, few_words, digits, passage, sentences
 class Speaker:
     """Says the words at a rate of 2 to 5 a second, with pauses after "|" and anywhere else."""
 
-    def __init__(self, words, rnd, times=True, mishears=0.25, misses=0.0):
+    def __init__(self, words, rnd, times=True, mishears=0.25, misses=0.0, bad=0.0):
         self.said = [w for w in words if w != "|"]
         self.rnd, self.times, self.mishears, self.misses = rnd, times, mishears, misses
+        self.bad = bad  # how many windows are heard badly everywhere
         length = int(SR / rnd.uniform(2, 5))
         gap = int(length * rnd.uniform(0.05, 0.2))
         self.word = length - gap
@@ -97,10 +98,11 @@ class Speaker:
         level[audio < 0.03] = -1
         edges = np.flatnonzero(np.diff(np.concatenate(([-1], level, [-1]))))
         out, times = [], []
+        bad = self.rnd.random() < self.bad
         for a, b in zip(edges[:-1], edges[1:]):
             if level[a] < 0:
                 continue
-            near = min(a, audio.size - b) < 0.5 * SR
+            near = bad and self.rnd.random() < 0.7 or min(a, audio.size - b) < 0.5 * SR
             whole = b - a > 0.8 * self.word
             if self.misses and audio.size - b < 0.5 * SR and self.rnd.random() < self.misses:
                 continue  # the last word before the end of a window is the one that gets missed
@@ -143,7 +145,7 @@ def live(speaker, **pace):
 
 
 CARD = dict(keep_s=12.0, long_s=15.0, min_s=0.6, rest=0.5)
-CPU = dict(once=True, min_s=2.0, rest=0.5, overlap_s=2.0, trust_s=0.45)
+CPU = dict(once=True, min_s=2.0, rest=0.5, overlap_s=2.0, trust_s=0.7)
 
 
 @pytest.mark.parametrize("times", [True, False], ids=["with word times", "text only"])
@@ -164,6 +166,15 @@ def test_a_word_missed_at_a_pause_comes_back_with_the_next_pass():
         got = live(s, **CARD).replace(".", "").split()
         lost += max(0, len(s.said) - 2 - len(got))  # after the last half second there is no next pass
     assert lost == 0
+
+
+@pytest.mark.parametrize("pace", [CARD, CPU, dict(CPU, overlap_s=4.0, min_s=4.0)], ids=["card", "cpu", "cpu, more overlap"])
+def test_windows_that_were_heard_badly(pace):
+    """Then two windows do not agree, and their audio is heard again: nothing may go missing in between."""
+    for seed in range(40):
+        rnd = random.Random(seed)
+        s = Speaker(rnd.choice([anything, sentences_again, prices, few_words])(rnd), rnd, mishears=0.1, bad=0.4)
+        check(s, live(s, **pace))
 
 
 def test_the_check_would_notice():
