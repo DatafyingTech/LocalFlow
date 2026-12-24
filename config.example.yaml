@@ -126,7 +126,7 @@ cleanup:
     - the steps are
     - the options are
   # Fix words the recogniser gets wrong (whole word, case-insensitive). Common IT words are corrected by
-  # themselves ("poll request" next to "branch" becomes "pull request"). A phrase in this list is left to
+  # themselves ("merge the poll request into the branch" becomes "pull request"). A phrase in this list is left to
   # it, so "poll request: poll request" switches that one correction off.
   dictionary:
     local flow: LocalFlow
