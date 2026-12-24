@@ -378,6 +378,37 @@ def test_the_buttons_change_when_a_call_starts(dot):
     assert dot._call_lit == 1.0
 
 
+def test_the_pen_writes_only_while_the_dot_is_open_and_the_notes_are_not_there(dot, monkeypatch):
+    drawn = []
+    monkeypatch.setattr(dot._window, "paint", lambda *a: drawn.append(1))
+    dot.items = [*dot.items, ("notes_busy", lambda: dot.calls.append("notes"))]
+
+    def frames(seconds):
+        drawn.clear()
+        pump(dot._root, seconds)
+        return len(drawn)
+
+    assert frames(0.3) == 0
+    opened(dot)
+    assert frames(0.4) > 4
+    dot.items = [*dot.items[:2], ("notes", dot.items[2][1])]
+    dot.refresh()
+    dot._poll()
+    pump(dot._root, 0.1)
+    assert [name for name, _ in dot._items][2] == "notes" and frames(0.3) == 0
+    dot._press(button(dot, 2))
+    dot._release(button(dot, 2))
+    assert dot.calls == ["notes"]
+
+
+def test_the_dot_opens_other_windows_on_its_thread_and_survives_their_errors(dot):
+    seen = []
+    dot.do(lambda root, near: 1 / 0)
+    dot.do(lambda root, near: seen.append((root is dot._root, near == dot._window.hwnd)))
+    dot._poll()
+    assert seen == [(True, True)]
+
+
 def test_a_button_says_what_it_does_when_the_pointer_rests_on_it(dot):
     u32 = ctypes.WinDLL("user32")
     dot.HINT_MS = 100

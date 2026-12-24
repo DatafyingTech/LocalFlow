@@ -10,6 +10,9 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ### Added
 
+- **A short tour after a new install.** Speech bubbles point at the dot, the headphones, the notepad and the menu,
+  and there is a field to try dictation in. It starts by itself once, never after an update, and never over a
+  full-screen program or a call. To see it at any time: right-click the dot, **Show the tour**.
 - **A new dot.** Smooth edges, real transparency, and a mark that changes shape with what LocalFlow is
   doing: bars that move with your voice, three dots while it thinks, a tick when the text is in. Every
   state can be told apart without colour.
@@ -23,15 +26,24 @@ All notable changes to LocalFlow are documented here. The format follows
 - **The volume of the sounds can be set**: right-click the dot, **Sounds**. They are soft notes now, much
   quieter than the old beeps.
 - **The captions can be hidden and shown again** during a call, from the dot and from the menu.
+- **Work notes and an e-mail after a call.** Click the notepad beside the dot, and a small AI model on your
+  computer drafts notes for your ticket and, when something was solved, an e-mail to the caller. They are saved
+  beside the transcript, with the words of the call that every note rests on. The menu copies either part. The first click asks before it downloads the model (1.6 GB); after that, notes come by
+  themselves. Passwords, codes and card numbers are left out.
+- **Your name and team under these e-mails**: right-click the dot, **Call notes**. The setup for laptops asks for
+  them, and a file `team.txt` beside it presets the team.
 
 ### Changed
 
+- **Pause (free GPU)** is now called **Pause LocalFlow (frees memory)**, because it helps without a graphics card too.
 - The dot moves with quiet voices too.
 - The dot stays sharp on a scaled display, and comes back to its place on a second monitor.
 - It follows the Windows setting **Animation effects**, and draws nothing while nothing changes.
 
 ### Fixed
 
+- The phone could not reach the PC after Windows started when Tailscale was slower than LocalFlow. It keeps
+  trying now until Tailscale is there.
 - **Show captions** did nothing while the captions were already showing. It is a switch now.
 - The menu of the tray icon could be out of date and offer to start a call that was already running.
 - The dot went back to looking ready when the speech engine could not be loaded. The error stays now.

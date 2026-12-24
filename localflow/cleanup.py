@@ -108,7 +108,7 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
                            r"[ \t]+\1(?![\w'’-])", re.IGNORECASE)
 
         def once(m: re.Match) -> str:
-            if any(is_number(w) or plain(w) in ("no", "yes", "bye") for w in m.group(1).split()):
+            if any(is_number(w) or plain(w) in ("no", "yes", "bye", "know") for w in m.group(1).split()):
                 return m.group(0)  # "555, uh, 555 1234"
             if not shouted and re.search(r"\b[A-Z]{2,}\b", m.group(2)):
                 return m.group(0)  # "the ER the nurse works in"
@@ -154,18 +154,33 @@ _OPENING = re.compile(r"(?:^|[.!?]\s+)(?:(?:hi|hey|hello|dear)(?: [\w'.]+){0,3}|
                       re.IGNORECASE)
 
 
+_SENSES = re.compile(r"(?:taste|smell|sound|look|feel|felt|seem|act|sing|talk|walk|run|smelt)(?:s|ed)?$", re.IGNORECASE)
+_BE = {"is", "are", "was", "were", "am", "be", "been", "it's", "he's", "she's", "they're", "we're", "i'm", "that's"}
+_COMPARED = {"me", "you", "him", "her", "them", "us", "this", "that", "who", "what", "how", "where", "when", "why", "whom", "everything"}
+
+
 def _drop_aside(m: re.Match) -> str:
-    """Leaves one comma where the sentence needs it: before "and", "but", ... and in "fruit, like, apples"."""
-    if re.search(r"(?:^|[.!?]\s+)(?:i mean|you know|like|so,? yeah)$", m.string[: m.start()], re.IGNORECASE):
+    """"he said that, like, the parts are late" -> "he said that the parts are late", but only if the words carry nothing:
+    no comparison ("it sounded, like, thunder"), no second "know" ("you either know or, you know, you don't")."""
+    text, said = m.string, m.group(0).lower()
+    if re.search(r"(?:^|[.!?]\s+)(?:i mean|you know|like|so,? yeah)$", text[: m.start()], re.IGNORECASE):
         return m.group(0)  # both go together (rambling.py)
-    follow = re.match(r"\w+", m.string[m.end():]).group(0).lower()
-    if re.match(r",? like, you know,", m.group(0), re.IGNORECASE):
-        said = re.search(r"([\w'’]+)$", m.string[: m.start()])
-        if said and plain(said.group(1)) in PRONOUNS:
+    before = re.search(r"([\w'’]+)$", text[: m.start()])
+    before = plain(before.group(1)) if before else ""
+    follow = re.match(r"\w[\w'’]*", text[m.end():]).group(0).lower()
+    sentence = text[max(text.rfind(c, 0, m.start()) for c in ".!?\n") + 1: m.start()] + " " + re.split(r"[.!?\n]", text[m.end():])[0]
+    if "know" in said and re.search(r"\bkn[eo]w[sn]?\b", sentence, re.IGNORECASE) or follow in _COMPARED - {"you", "this", "that"}:
+        return m.group(0)
+    superlative = re.match(r"(?:really|so|super|totally|very|pretty)\b|the (?:best|worst|most|only|\w+est)\b", text[m.end():], re.IGNORECASE)
+    if re.match(r",? like, you know,", said):
+        if before in PRONOUNS:
             return m.group(0)  # "I like, you know, ..."
-        # "they look like, you know, twins" compares; "he is like, you know, the best" does not
-        if not re.match(r"(?:really|so|super|totally|very|pretty)\b|the (?:best|worst|most|only|\w+est)\b", m.string[m.end():], re.IGNORECASE):
-            return " like "
+        return " " if superlative and before in _BE else " like "  # "they look like, you know, twins"
+    if "like" in said:
+        inserted = re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
+        if (before in PRONOUNS | {"like"} or _SENSES.search(before) or follow in _COMPARED or inserted
+                or before in _BE and follow in DETERMINERS):
+            return m.group(0)
     return ", " if follow in ("but", "so", "which", "because", "and", "or", "not") else " "
 
 

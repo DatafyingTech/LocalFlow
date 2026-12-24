@@ -50,6 +50,7 @@ def _bare_app(llm_client, engine_text="send it to Sarah and cc me", tmp_path=Non
     app.cfg = copy.deepcopy(cfgmod.DEFAULTS)
     app.cfg["cleanup"]["level"] = "medium"
     app.recorder = _Rec()
+    app.tour = types.SimpleNamespace(show=None)
     app.engine = types.SimpleNamespace(name="parakeet", transcribe=lambda a: engine_text, on_gpu=lambda: True)
     app.llm = llm_client
     app.llm_mon = types.SimpleNamespace(ok=True, mark_down=lambda why="": None, check=lambda **k: True)
@@ -511,7 +512,7 @@ def _cleanup_menu(app):
     app.handsfree = app.paused = False
     app.state, app._autostart_on = "idle", False
     app.pill = types.SimpleNamespace(enabled=True)
-    app.calls = types.SimpleNamespace(active=False, unsaved=False, open_folder=None)
+    app.calls = types.SimpleNamespace(active=False, unsaved=False, open_folder=None, notes_state="")
     app._llm_off = lambda: ""
     return next(i[2] for i in app.menu_spec() if i[0] == "menu" and i[1] == "Clean up what I say")
 

@@ -9,7 +9,7 @@ pytest.importorskip("PIL")
 from localflow import dotart  # noqa: E402
 
 STATES = list(dotart.COLOURS)
-BUTTONS = ("headphones", "transcript")
+BUTTONS = ("headphones", "transcript", "notes")
 
 
 def pixels(*args, **kwargs):
@@ -55,6 +55,19 @@ def test_every_button_has_a_name_that_fits(name, scale):
     assert alpha.max() > 200 and not alpha[:, 0].any() and not alpha[:, -1].any()
 
 
+@pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 2.0])
+def test_the_notepad_cannot_be_taken_for_the_transcript(scale):
+    page, pad = (pixels("idle", 9.0, expand=1.0, items=(name,), scale=scale)[..., :3].mean(axis=2) for name in ("transcript", "notes"))
+    differs = (abs(page - pad) > 40).sum() / scale ** 2
+    assert differs > 40  # square pixels at 100% scaling; the whole page has about 60 lit ones
+
+
+@pytest.mark.parametrize("name", list(dotart.ICONS))
+def test_only_a_button_that_waits_moves(name):
+    first, later = (pixels("idle", t, expand=1.0, items=(name,)) for t in (9.0, 9.2))
+    assert (first != later).any() == (name in dotart.WAITING)
+
+
 def test_the_opening_starts_and_ends_softly():
     steps = np.diff([dotart.ease(p) for p in np.linspace(0, 1, 11)])
     assert dotart.ease(0) == 0 and dotart.ease(1) == 1 and (steps > 0).all()
@@ -75,5 +88,6 @@ def test_the_buttons_are_where_they_are_drawn(side, way, scale):
         return dotart.item_at(way * dx * scale, dy * scale, 2, side, scale)
 
     assert [item(dx) for dx in (0, 8, 25, 50, 61)] == [None, None, 0, 1, 1]
+    assert dotart.item_at(way * 75 * scale, 0, dotart.MAX_ITEMS, side, scale) == 2
     assert item(25, 14) is None and item(70) is None and item(-25) is None
     assert dotart.covers(way * 50 * scale, 0, 2, side, scale) and not dotart.covers(-way * 25 * scale, 0, 2, side, scale)

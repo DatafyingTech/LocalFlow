@@ -151,10 +151,13 @@ DEFAULTS: dict[str, Any] = {
         # withdraw the dot while a fullscreen app is in front; off by default (the dot is useful in games),
         # turn on if a game stutters with the topmost overlay present
         "hide_when_fullscreen": False,
+        # the tour starts by itself: True = at the next start, "again" = once more, it was closed in the middle.
+        # config.example.yaml has it on, so only a new install gets it
+        "show_tour": False,
     },
     "gpu": {
         # pause LocalFlow (unload Parakeet + gemma) automatically while a fullscreen app is in front,
-        # resume ~5 s after it goes away. Off by default; the tray menu has a manual "Pause (free GPU)".
+        # resume ~5 s after it goes away. Off by default; the menu has "Pause LocalFlow (frees memory)".
         "auto_pause_fullscreen": False,
         "auto_resume_delay_s": 5,
     },
@@ -166,6 +169,10 @@ DEFAULTS: dict[str, Any] = {
         "folder": "",  # where transcripts go; "" = %LOCALAPPDATA%\LocalFlow\calls
         "open_when_done": True,  # when a call ends, hide the captions and open the transcript
         "name_files": True,  # "1.35 PM - Pat Lee - Printer offline - 2026-12-23"; False = "2026-12-23 13-35 call"
+        "notes": "auto",  # work notes and an e-mail after each call: "auto" = once their AI model is set up; False = never
+        "notes_open_when_done": True,
+        "technician": "",  # first and last name under the e-mail; "" = leave it out
+        "team": "",  # the line below it
         "caption_font_size": 14,
         "caption_x": None,  # remembered when you move or resize the caption window
         "caption_y": None,

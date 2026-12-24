@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -46,10 +47,15 @@ def tidy(text: str) -> str:
 
 
 class _Cancel:
-    """What a Stop sets, passed on to a session."""
+    """What a Stop sets, passed on to a session, but only during the run that the Stop belongs to:
+    `Session.cancel()` ends whatever runs at that moment, which may be the next piece of speech."""
 
     def __init__(self, session: Any):
-        self._session = session
+        self._session, self._lock = session, threading.Lock()
+
+    def over(self) -> None:
+        with self._lock:
+            self._session = None
 
     @property
     def terminate(self) -> bool:
@@ -57,7 +63,9 @@ class _Cancel:
 
     @terminate.setter
     def terminate(self, value: bool) -> None:
-        self._session.cancel()
+        with self._lock:
+            if self._session is not None:
+                self._session.cancel()
 
 
 class CohereEngine(Engine):
@@ -129,8 +137,13 @@ class CohereEngine(Engine):
         return (time.perf_counter() - t) * 1000
 
     def wake(self) -> None:
+        from transcribe_cpp import errors
+
         if self._on_card and self._session is not None:
-            self._run(self._noise)
+            try:
+                self._run(self._noise)
+            except errors.Aborted:  # by the Stop of a piece that waits for its turn: nothing is wrong with the card
+                pass
 
     def _run(self, audio: np.ndarray) -> Timed:
         """The times of the words cost 6 ms; without them nobody could tell how much two windows overlap."""
@@ -147,14 +160,17 @@ class CohereEngine(Engine):
         seconds = audio.size / 16000
         if seconds < MIN_S or max(float(audio.max()), -float(audio.min())) < SILENT_PEAK:
             return ""
-        if stop is not None:
-            stop.attach(_Cancel(self._session))
+        cancel = _Cancel(self._session)
         try:
+            if stop is not None:
+                stop.attach(cancel)
             text = self._run(audio)
         except errors.Aborted:
             raise Stopped from None
         except errors.OutputTruncated as e:  # also when it repeats itself
             raise Unsure(type(e).__name__) from None
+        finally:
+            cancel.over()
         if stop is not None and stop.is_set():
             raise Stopped
         if too_much(text, seconds):

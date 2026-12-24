@@ -15,6 +15,8 @@ INSTALL
      If your company blocks it, ask your IT department. Do not try to get around it.
   3. A small dark dot appears near the bottom of the screen. When the blue arc in it is gone,
      you are ready. Drag it wherever you like.
+  4. A short tour starts and shows you everything. Skip it if you like. To see it again:
+     right-click the dot > Show the tour.
 
 
 USE
@@ -22,10 +24,19 @@ USE
   Longer texts       Click the dot, talk, click it again.
   Caption a call     Move the mouse over the dot and click the headphones. Click the square to
                      stop: the transcript opens. Use a headset for the best result.
+  Notes for a ticket After a call, click the notepad beside the dot. It drafts work notes and an
+                     e-mail to the caller. The first time it asks whether it may set up the AI
+                     model for that, which runs on your computer only. Check them before you use them.
+  Computer slow?     Right-click the dot > Pause LocalFlow. Resume brings it back in a few seconds.
   Everything else    Right-click the dot: microphone, volume of the sounds, start with Windows.
 
   Lists, letters and e-mails are laid out by themselves. Try:
   "Shopping list: milk, eggs, bread and paper towels."
+
+
+FOR A TEAM
+  Put a file named team.txt beside "Install LocalFlow", with the name of your team in its first
+  line. The setup then uses that name under the e-mails and does not ask for it.
 
 
 PLEASE NOTE

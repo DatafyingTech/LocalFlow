@@ -7,7 +7,7 @@ What it does:
      onnx-asr, faster-whisper with --no-deps)
   3. offers an optional AI model for rewording (Ollama, 3.3 GB); the answer defaults to no
   4. writes config.yaml (from config.example.yaml when present)
-  5. downloads the Parakeet ASR model (~2.5 GB, one time) into .\models and runs the smoke test
+  5. downloads the speech model (0.5 to 2.5 GB, one time) into .\models and runs the smoke test
   6. runs the unit tests
 
 Everything is idempotent: re-running skips work that is already done.
@@ -260,7 +260,7 @@ try { $repoDrive = Get-FreeGB $root } catch { Warn "Could not check free space o
 
 if ($repoDrive) {
     if ($repoDrive.FreeGB -lt $MIN_DISK_REPO_GB) {
-        Die "Only $($repoDrive.FreeGB) GB free on drive $($repoDrive.Drive): - LocalFlow needs about $MIN_DISK_REPO_GB GB there (.venv plus the ~2.5 GB speech model)." `
+        Die "Only $($repoDrive.FreeGB) GB free on drive $($repoDrive.Drive): - LocalFlow needs about $MIN_DISK_REPO_GB GB there (.venv plus the speech model)." `
             "Free up space on $($repoDrive.Drive): or move the LocalFlow folder to a drive that has room."
     }
     Ok "$($repoDrive.FreeGB) GB free on drive $($repoDrive.Drive): - LocalFlow folder (need ~$MIN_DISK_REPO_GB GB)"
@@ -480,12 +480,10 @@ if ($LowVram -and $FullPrecision) {
     $vramGB = [math]::Round($vramMiB / 1024, 1)
     if ($vramMiB -lt $MIN_VRAM_MIB) {
         $useInt8 = $true
-        Write-Host "    Your GPU has $vramGB GB of video memory, so LocalFlow will use its compact" -ForegroundColor Gray
-        Write-Host "    speech model: same accuracy in our tests, about a third of a second slower" -ForegroundColor Gray
-        Write-Host "    per dictation, and about 0.6 GB of video memory instead of 3.0 GB." -ForegroundColor Gray
-        Write-Host "    Change it any time: right-click the dot -> Low VRAM mode." -ForegroundColor Gray
+        Write-Host "    Your GPU has $vramGB GB of video memory. The speech model needs about 0.6 GB of it." -ForegroundColor Gray
+        Write-Host "    Should you choose Parakeet instead, its compact build is used, which needs as little." -ForegroundColor Gray
     } else {
-        Ok "$vramGB GB of video memory - the full-precision speech model fits comfortably"
+        Ok "$vramGB GB of video memory: plenty for the speech model"
     }
 }
 
@@ -805,6 +803,7 @@ Write-Host "               a dot with a turning blue arc appears near the bottom
 Write-Host "               when the arc is gone, you are ready (5-20 s, longer the first time)" -ForegroundColor Gray
 Write-Host ""
 Write-Host "   Then:       click into any text box, hold Ctrl+Win, talk, let go." -ForegroundColor White
+Write-Host "               The first time, a short tour shows you around." -ForegroundColor Gray
 Write-Host ""
 Write-Host "   Esc cancels. Right-click the dot (or the tray icon) for the menu." -ForegroundColor Gray
 if ($cpuMode) {

@@ -23,6 +23,44 @@ function Find-LocalFlow {
     $found | Where-Object { Test-LocalFlow $_ } | Select-Object -First 1
 }
 
+# The names under the e-mails after a call. They go through the app's own settings code, and as environment
+# variables, so that accents and quotes arrive as they were typed.
+function Get-Names($at) {
+    $python = "$at\.venv\Scripts\python.exe"
+    if (-not (Test-Path -LiteralPath $python) -or -not (Test-Path -LiteralPath "$at\config.yaml")) { return $null }
+    Push-Location -LiteralPath $at
+    try {
+        $json = & $python -c "import json; from localflow import config; c = config.load()['call']; print(json.dumps([str(c.get(k) or '') for k in ('technician', 'team')]))" 2>$null | Select-Object -Last 1
+        $names = ConvertFrom-Json $json
+        $names
+    } catch { } finally { Pop-Location }
+}
+function Set-Names($at, $technician, $team) {
+    $env:LOCALFLOW_TECHNICIAN = $technician
+    $env:LOCALFLOW_TEAM = $team
+    Push-Location -LiteralPath $at
+    try {
+        & "$at\.venv\Scripts\python.exe" -c "import os; from localflow import config; c = config.load(); c['call'].update({k: ' '.join(os.environ['LOCALFLOW_' + k.upper()].split()) for k in ('technician', 'team') if 'LOCALFLOW_' + k.upper() in os.environ}); config.save(c)"
+        if ($LASTEXITCODE -ne 0) { Write-Host '  Your name could not be saved. Right-click the dot > Call notes > Your name for e-mails.' -ForegroundColor Yellow }
+    } finally {
+        Pop-Location
+        $env:LOCALFLOW_TECHNICIAN = $env:LOCALFLOW_TEAM = $null
+    }
+}
+function Read-Name($question, $now) {
+    $hint = if ($now) { "Enter keeps ""$now""" } else { 'Enter skips it' }
+    $answer = (Read-Host "  $question ($hint)").Trim()
+    if ($answer) { $answer } else { $now }
+}
+function Get-TeamFile {
+    $file = Join-Path $PSScriptRoot 'team.txt'
+    if (-not (Test-Path -LiteralPath $file)) { return '' }
+    $bytes = [IO.File]::ReadAllBytes($file)
+    try { $text = (New-Object Text.UTF8Encoding($false, $true)).GetString($bytes) }  # fails for a file in another encoding
+    catch { $text = [Text.Encoding]::Default.GetString($bytes) }
+    "$(@($text.TrimStart([char]0xFEFF) -split '\r?\n')[0])".Trim()
+}
+
 Write-Host ''
 Write-Host "  LocalFlow $(Get-LocalFlowVersion $program) for computers without an NVIDIA graphics card" -ForegroundColor White
 Write-Host '  Dictation and call captions that stay on your computer.' -ForegroundColor Gray
@@ -34,7 +72,8 @@ $memory = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
 if ($memory -lt 7.5) { Write-Host ('  This computer has {0:n0} GB of memory. 8 GB or more is recommended.' -f $memory) -ForegroundColor Yellow }
 
 $to = if ($Folder) { $Folder } else { Find-LocalFlow }
-if ($to -and (Test-LocalFlow $to)) {
+$update = [bool]($to -and (Test-LocalFlow $to))
+if ($update) {
     $to = (Resolve-Path -LiteralPath $to).Path
     if (Test-Path -LiteralPath "$to\.git") {
         Write-Host "  $to is a git checkout. Update it with git pull." -ForegroundColor Yellow
@@ -52,6 +91,15 @@ if (-not $Yes) {
     if ((Read-Host '  Continue? (y/n)') -notmatch '^[yY]') { exit 1 }
     if (-not $NoAutostart) { $NoAutostart = (Read-Host '  Start LocalFlow with Windows? (y/n)') -notmatch '^[yY]' }
 }
+$technician, $team = @(Get-Names $to)
+$preset = Get-TeamFile
+if (-not $Yes) {
+    Write-Host ''
+    Write-Host '  LocalFlow can write an e-mail to the caller after a support call. Who signs it?'
+    $technician = Read-Name 'Your first and last name' $technician
+    if (-not $preset) { $team = Read-Name 'Your team or company' $team }
+}
+if ($preset) { $team = $preset }
 New-Item -ItemType Directory -Path $to -Force | Out-Null
 $to = (Resolve-Path -LiteralPath $to).Path
 
@@ -76,6 +124,8 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+if ($technician -or $team) { Set-Names $to $technician $team }
+
 if (-not $NoShortcuts) {
     $shell = New-Object -ComObject WScript.Shell
     foreach ($place in 'Desktop', 'Programs') {
@@ -90,7 +140,12 @@ if (-not $NoShortcuts) {
 Write-Host ''
 Write-Host "  LocalFlow $(Get-LocalFlowVersion $to) is ready." -ForegroundColor Green
 Write-Host '  Look for the small dark dot near the bottom of your screen.'
-Write-Host '  Click into any text box, hold Ctrl+Win, talk, and let go.'
+if ($update) {
+    Write-Host '  Click into any text box, hold Ctrl+Win, talk, and let go.'
+    Write-Host '  New here? Right-click the dot > Show the tour.'
+} else {
+    Write-Host '  When it is ready, a short tour starts there and shows you everything.'
+}
 if (-not $NoStart) {
     if (-not $NoAutostart) { Start-ScheduledTask -TaskName 'LocalFlow' }
     else { Start-Process -FilePath "$to\.venv\Scripts\pythonw.exe" -ArgumentList '-m', 'localflow' -WorkingDirectory $to }

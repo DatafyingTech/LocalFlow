@@ -126,7 +126,7 @@ cleanup:
     - the steps are
     - the options are
   # Fix words the recogniser gets wrong (whole word, case-insensitive). Common IT words are corrected by
-  # themselves ("poll request" next to "branch" becomes "pull request"). A phrase in this list is left to
+  # themselves ("merge the poll request into the branch" becomes "pull request"). A phrase in this list is left to
   # it, so "poll request: poll request" switches that one correction off.
   dictionary:
     local flow: LocalFlow
@@ -210,6 +210,7 @@ ui:
   pill_x: null                  # saved automatically when you drag the dot
   pill_y: null
   hide_when_fullscreen: false   # hide the dot while a fullscreen app is in front (fixes some stutter)
+  show_tour: true               # a short tour at the next start; LocalFlow switches this off when you have seen it
 
 # ---------------------------------------------------------------- GPU sharing
 gpu:
@@ -233,6 +234,10 @@ call:
   folder: ''                    # where transcripts go; '' = %LOCALAPPDATA%\LocalFlow\calls
   open_when_done: true          # when a call ends, hide the captions and open the transcript
   name_files: true              # name transcripts by time, caller and subject; false = "2026-12-23 13-35 call"
+  notes: auto                   # work notes and an e-mail after each call: auto = once their AI model is set up; false = never
+  notes_open_when_done: true
+  technician: ''                # your first and last name, under the e-mail; '' = leave it out
+  team: ''                      # the line below it
   caption_font_size: 14
   caption_x: null               # remembered when you move or resize the caption window
   caption_y: null

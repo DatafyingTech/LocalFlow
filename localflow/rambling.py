@@ -1,30 +1,68 @@
 """Rambling speech: takes out what is certainly filler, judged by its place and the pauses around it.
 
-"like", "you know", "I mean", "kind of" and "so yeah" are also ordinary words ("I like it", "you know the
-way", "kind of blue"), so they go only where the speaker set them off or where they cannot mean anything
-("was like really tired"). When in doubt they stay.
+"like", "you know", "I mean", "kind of" and "so yeah" are also ordinary words: a clause of their own ("if you
+know, you know"), a comparison ("it was like really being there"), an answer ("I mean, I quit"), a hedge ("sort
+of dark"). So they go only where the sentence is complete without them. When in doubt they stay: a filler that
+stays costs little, a changed meaning costs a lot.
 """
 from __future__ import annotations
 
 import re
 
-from .words import CONJUNCTIONS, PRONOUNS, plain, sentences, upper_first
+from .words import AUXILIARIES, CONJUNCTIONS, DETERMINERS, PRONOUNS, plain, sentences, upper_first
 
-_SUBJECT = r"(?:i|you|he|she|it|we|they|there|that|this|the|my|our|your|his|her|their|let's|it's|that's|there's|i'm|i've|i'll|i'd|we're|we've|we'll|" \
-           r"you're|they're|he's|she's|nobody|somebody|everybody|people)"
-_CERTAIN: list[tuple[re.Pattern[str], str]] = [(re.compile(p, re.IGNORECASE), r) for p, r in (
-    # "You know, I think ...", "I mean, it's ...", "Like, I don't ...", also two of them, and after "and", "but", "so"
-    (rf"(^|[.!?]\s+)(?:(?:you know|i mean|like|so,? yeah)(?:,\s+|\s+(?=(?:you know|like|i mean),)))+(?={_SUBJECT}\b)", r"\1"),
-    (r"\b(and|but|so|because)(,?)\s+(?:you know|like|i mean),\s+(?=\w)", r"\1 "),
-    # "..., you know." and "..., so yeah." at the end; "So yeah." on its own after a sentence
-    (r",\s+(?:you know|so,? yeah)(?=\.(?:\s|$))", ""),
-    (r"(?<=[.!?])\s+So,? yeah\.(?=\s|$)", ""),
-    (r"(?<=\w),\s+(?:kind of|sort of|basically),\s+(?=\w)", " "),
-    (r"\b((?:kind|sort) of),?\s+(?:that\s+)?(?:kind|sort) of\b(?!\s*[.?!])", r"\1"),
-    # "was like really tired": before an intensifier it cannot compare anything
-    (r"\b(was|were|is|are|am|been|be|it's|he's|she's|they're|we're|i'm|got|felt)\s+like\s+(?=(?:really|so|super|totally|very|pretty|extremely|"
-     r"completely|absolutely|incredibly|way too),?\s+\w)", r"\1 "),
-)]
+# Said of a person or a thing on its own ("he was really tired"), so "like" before it compares nothing. After any
+# other word it may: "it was like really being there", "like very old wine", "like super glue".
+_ADJECTIVE = (r"(?:tired|happy|sad|angry|mad|upset|good|bad|nice|great|cold|hot|warm|hungry|thirsty|busy|late|early|slow|fast|quick|quiet|loud|"
+              r"hard|easy|difficult|simple|big|small|long|short|expensive|cheap|excited|nervous|scared|afraid|worried|surprised|confused|"
+              r"annoyed|annoying|boring|bored|interesting|funny|weird|strange|sick|ill|sore|proud|sorry|sure|careful|helpful|useful|friendly|rude|"
+              r"kind|mean|smart|stupid|dumb|crazy|dark|dirty|clean|wet|dry|full|empty|heavy|close|far|important|serious|stressed|exhausted|"
+              r"disappointed|impressed|frustrated|frustrating|relaxed|comfortable|uncomfortable|beautiful|ugly|pretty|cute|cool|awesome|awful)")
+_INTENSE = r"(?:really|so|super|totally|very|pretty|extremely|completely|absolutely|incredibly|way too)"
+_PREDICATE = rf"{_INTENSE}(?:,? {_INTENSE})* {_ADJECTIVE}(?=\s*[.,;!?]|\s*$|\s+(?:after|before|about|with|for|at|to|that|and|but|because|when|today|now|all|from|by)\b)"
+
+_SPEAKER = r"(?:i|he|she|it|we|they|there|it's|there's|i'm|i've|i'll|i'd|he's|she's|we're|we've|we'll|they're|nobody|somebody|everybody)"
+_OPENING = re.compile(rf"^(?P<fill>(?:(?:you know|i mean|like|so,? yeah)(?:,\s+|\s+(?=(?:you know|like|i mean),)))+)(?={_SPEAKER}\b|(?:my|our|the) \w)", re.IGNORECASE)
+_AFTER_AND = re.compile(rf"\b(and|but|so|because)(,?)\s+(you know|like|i mean),\s+(?={_SPEAKER}\b|we\b)", re.IGNORECASE)
+_ENDING = re.compile(r",\s+you know(?=\.$)", re.IGNORECASE)
+_LIKE_VERY = re.compile(rf"\b(was|were|is|are|am|been|be|it's|he's|she's|they're|we're|i'm)\s+like\s+(?={_PREDICATE})", re.IGNORECASE)
+_KIND_KIND = re.compile(r"(?<!\ba )(?<!\bone )(?<!\bwhat )(?<!\bthis )(?<!\bthat )\b(kind|sort) of,?\s+\1 of\b(?!\s*[.?!])", re.IGNORECASE)
+_SAYING = re.compile(r"\b(?:said|says|say|asked|asks|word|words|called|quote)\b", re.IGNORECASE)
+_PEOPLE = {"people", "everyone", "everybody", "someone", "somebody", "anyone", "anybody", "one", "ones", "friend", "friends", "person",
+           "man", "men", "woman", "women", "guy", "guys", "kids", "those", "who", "all", "folks", "neighbors", "colleagues"}
+
+
+def _certain(sentence: str, before: str, last: bool) -> str:
+    """One sentence without the fillers that nothing in it needs. `before` is the sentence before it."""
+    low = sentence.lower()
+    asked = before.rstrip().endswith("?")  # then "I mean, ..." and "So yeah" are the answer
+    if re.fullmatch(r"so,? yeah\.", low):
+        return "" if before and not asked and last else sentence
+    m = _OPENING.match(sentence)
+    if m and not asked and not _SAYING.search(sentence) and not low.endswith(("don't you?", "do you?")):
+        fill = m.group("fill").lower()
+        if not (("know" in fill and low.count("know") > fill.count("know")) or (
+                "mean" in fill and (low.count("mean") > fill.count("mean") or "mean" in before.lower()))):
+            sentence = upper_first(sentence[m.end():])
+            low = sentence.lower()
+
+    def after_and(m: re.Match[str]) -> str:
+        verb = m.group(3).lower().split()[-1]
+        return m.group(0) if verb != "like" and low.count(verb) > 1 else m.group(1) + " "
+
+    sentence = _AFTER_AND.sub(after_and, sentence)
+    sentence = _KIND_KIND.sub(r"\1 of", _LIKE_VERY.sub(r"\1 ", sentence))
+    end = _ENDING.search(sentence)
+    if end:
+        words = [plain(w) for w in sentence[: end.start()].split()]
+        # "If you know, you know.", "Ask the people, you know."; but "It was a long drive, you know."
+        statement = len(words) >= 5 and words[0] in PRONOUNS | DETERMINERS and AUXILIARIES & set(words)
+        if statement and not {"know", "knows", "knew", "as", "what", "whatever", "how"} & set(words) and not CONJUNCTIONS & set(words) - {"and", "but", "so"} \
+                and words[-1] not in _PEOPLE:
+            sentence = sentence[: end.start()] + sentence[end.end():]
+    return sentence
+
+
 _HANGING = {"the", "a", "an", "my", "your", "our", "their", "and", "because"}  # no sentence ends here
 _SEARCHING = {"don't", "think", "guess", "mean", "forget", "forgot", "know", "can't", "wonder"}  # "the, I don't know, the blue one"
 
@@ -71,12 +109,12 @@ def _full_stops(sentence: str) -> str:
 
 
 def tidy_rambling(text: str) -> str:
-    for pattern, new in _CERTAIN:
-        text = pattern.sub(new, text)
     lines = []
     for line in text.split("\n"):
         if re.match(r"\s*(?:[-*]|\d+[.)])\s", line) or not line.strip():
             lines.append(line)
             continue
-        lines.append(" ".join(_full_stops(_restarts(s)) for s in sentences(line)))
+        parts = sentences(line)
+        done = [_certain(s, parts[i - 1] if i else "", i == len(parts) - 1) for i, s in enumerate(parts)]
+        lines.append(" ".join(_full_stops(_restarts(s)) for s in done if s))
     return "\n".join(lines)

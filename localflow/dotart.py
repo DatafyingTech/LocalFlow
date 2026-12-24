@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 SIZE = 26.0  # diameter of the dot
 CELL = 25.0  # from the middle of the dot to the first button, and from button to button
 MARGIN = 6.0  # room for the shadow
-MAX_ITEMS = 2
+MAX_ITEMS = 3
 MORPH_S = 0.18  # one mark melting into the next
 FLASH_S = 0.45  # the tick arrives bright and settles
 ALERT_S = 1.4  # two slow pulses when something went wrong
@@ -77,6 +77,7 @@ def _moon(big: float, small: float, dx: float, dy: float) -> np.ndarray:
 DOT = _dots([(0, 0)], 6.4)
 TICK = np.vstack([_line((-4.9, 0.5), (-1.5, 3.9), 10, 2.3), _line((-1.5, 3.9), (5.0, -3.5), 20, 2.3)])
 ALERT = np.vstack([_line((0, -5.1), (0, 0.9), 20, np.linspace(3.6, 2.8, 21)), _dots([(0, 5.1)], 3.5)[:10]])
+PEN = np.array([(6.4, -2.6, 2.1, 1.5, 1.25, 1.25), (2.1, 1.5, 0.4, 3.2, 1.25, 0.4)])
 MOON = _moon(6.2, 5.1, 2.9, -2.5) + (0.5, -0.3, 0.5, -0.3, 0, 0)
 
 
@@ -126,6 +127,15 @@ def _transcript(x, y):
     return np.minimum(page, np.minimum(_bar(x, y, -1.6, 1.6, 0.5, 1.2), _bar(x, y, -1.6, 0.4, 2.5, 1.2)))
 
 
+def _notes(x, y, t: float = 0.0):
+    """A notepad with a pen across its corner. The pen writes while `t` runs."""
+    pad = np.abs(_box(x + 1.5, y - 1.0, 4.0, 4.5, 1.4)) - 0.7
+    for ring in (-3.5, -1.5, 0.5):
+        pad = np.minimum(pad, _box(x - ring, y + 4.0, 0.65, 2.0, 0.65))
+    pen = _distance(PEN, x - 1.1 * sin(7 * t), y - 0.3 * sin(17 * t))
+    return np.minimum(np.maximum(pad, 1.2 - pen), pen)  # with a gap around the pen
+
+
 def _stop(x, y):
     return _box(x, y, 4.0, 4.0, 1.4)
 
@@ -142,11 +152,14 @@ def _captions_off(x, y):
 
 
 ICONS = {"headphones": _headphones, "transcript": _transcript, "stop": _stop, "captions": _captions,
-         "captions_off": _captions_off}
+         "captions_off": _captions_off, "notes": _notes, "notes_new": _notes, "notes_busy": _notes, "notes_setup": _notes}
+WAITING = ("notes_busy", "notes_setup")  # faint and moving: something is being made
 
 
 HINTS = {"headphones": "Caption this call", "transcript": "Open last transcript", "stop": "Stop captions",
-         "captions": "Hide captions", "captions_off": "Show captions"}
+         "captions": "Hide captions", "captions_off": "Show captions",
+         "notes": "Open last notes", "notes_new": "Write call notes", "notes_busy": "Writing the notes",
+         "notes_setup": "Setting up call notes"}
 HINT_SIZE = (170, 32)  # room for the longest of them with its shadow
 
 
@@ -285,7 +298,8 @@ def _draw_mark(rgb, cover, x, y, state: str, before: str | None, ran: float, lev
     _shine(rgb, cover, _distance(strokes, x, y), colour, scale, bloom=bloom)
 
 
-def _draw_button(rgb, cover, x, y, name: str, glow: float, pressed: bool, shown: float, scale: float) -> None:
+def _draw_button(rgb, cover, x, y, name: str, glow: float, pressed: bool, shown: float, t: float,
+                 scale: float) -> None:
     """The pointer lights the face softly from under the icon; a press turns that light up."""
     light = CALL if name == "stop" else INK
     if glow:
@@ -293,8 +307,10 @@ def _draw_button(rgb, cover, x, y, name: str, glow: float, pressed: bool, shown:
         rgb[:] = 1 - (1 - rgb) * (1 - pool[..., None] * light ** 1.7)
     ink = INK + ((CALL if name == "stop" else WHITE) - INK) * glow
     size = 0.92 if pressed else 1.0 + 0.06 * glow
-    shape = np.clip(0.5 - ICONS[name](x / size, y / size) * size * scale, 0, 1)
-    rgb[:] = rgb + (ink - rgb) * (shape * shown * (0.78 + 0.22 * glow) * cover)[..., None]
+    waiting = name in WAITING
+    d = ICONS[name](x / size, y / size, *((t,) if waiting else ()))
+    strength = (0.45 if waiting else 0.78) + 0.22 * glow
+    rgb[:] = rgb + (ink - rgb) * (np.clip(0.5 - d * size * scale, 0, 1) * shown * strength * cover)[..., None]
 
 
 # ---------------------------------------------------------------- the picture
@@ -329,5 +345,5 @@ def draw(state: str, t: float, *, before: str | None = None, ran: float = 0.0, l
             pixel = middle + int(at * scale)
             s = np.s_[edge:-edge, max(0, pixel - tile):pixel + tile]
             _draw_button(rgb[s], cover[s], x[s] - at, y[s], name, glow[i] if i < len(glow) else 0.0, pressed == i,
-                         shown, scale)
+                         shown, t, scale)
     return Image.fromarray((np.clip(np.dstack((rgb, alpha)), 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")

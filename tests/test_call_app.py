@@ -24,6 +24,10 @@ class Calls:
 
     active = busy = False
     last_transcript = None
+    last_notes = None
+    has_email = True
+    def copy_notes(self, email=False): self.log.append(("copy", email))
+    notes_state = ""
     unsaved = ""
 
     def __init__(self, log): self.log = log
@@ -75,7 +79,7 @@ def test_menu_and_dot_start_and_stop_a_call(ready):
     assert "Hide captions" in labels(ready)
     ready.call_spec()[0][1]()
     ready.calls.last_transcript = "a file"
-    assert [b[0] for b in ready.call_spec()] == ["headphones", "transcript"]
+    assert [b[0] for b in ready.call_spec()][:2] == ["headphones", "transcript"]
     ready.call_spec()[1][1]()
     labels(ready)["Open transcripts folder"]()
     assert ready.log[2:] == ["call start", "captions", "captions", "call stop", "open last", "open folder"]
@@ -172,3 +176,110 @@ def test_which_model_names_the_transcripts(ready, change, keeps):
     ready.cfg["cleanup"].update(level=change.get("level", "medium"), handsfree_level=change.get("handsfree_level", "high"))
     ready.llm.keep_alive = 1800
     assert ready._naming_model() == (None if keeps is None else (ready.llm, keeps))
+
+
+# ---------------------------------------------------------------- notes
+@pytest.fixture
+def noted(ready, monkeypatch):
+    """A call has ended. The model is not set up; `ready.notes_setup` only says that it was started."""
+    class Setup:
+        running, done, total, problem = False, 40, 100, ""
+        def start(self): self.running = True  # noqa: E704
+        def cancel(self, wait=0.0): self.running = False  # noqa: E704
+
+    monkeypatch.setattr(lf.threading, "Thread", lambda target, **k: types.SimpleNamespace(start=target))
+    ready.calls.last_transcript, ready.calls.notes_state = "a file", "missing"
+    ready.calls.write_notes = lambda path=None: ready.log.append(("write", path))
+    ready.calls.open_last_notes = lambda: ready.log.append("open notes")
+    ready.notes_model = types.SimpleNamespace(ready=False, refresh=lambda: None)
+    ready.notes_setup = Setup()
+    ready.log.clear()
+    return ready
+
+
+def test_the_notepad_is_there_after_a_call_and_nothing_starts_without_a_click(noted):
+    assert [b[0] for b in noted.call_spec()] == ["headphones", "transcript", "notes_new"]
+    assert "Write notes for the last call" in labels(noted) and not hasattr(noted.pill, "asked_for") and not noted.tray.notes[1:]
+    noted.call_spec()[2][1]()
+    assert noted.pill.asked_for == noted._show_notes_setup and not noted.notes_setup.running and not noted.log
+
+
+def test_setting_up_shows_and_then_writes_the_notes_of_that_call(noted):
+    noted.call_notes()
+    noted._start_notes_setup()
+    assert noted.call_spec()[2][0] == "notes_setup" and "Setting up call notes (40 %)" in labels(noted)
+    noted.calls.last_transcript = "a later file"
+    noted.notes_setup.running = False
+    noted._notes_set_up("")
+    assert noted.log == [("write", "a file")]
+
+
+def test_a_failed_setup_is_told_when_its_window_is_closed(noted):
+    noted.call_notes()
+    noted._notes_set_up("There is no internet connection.")
+    assert "no internet" in noted.tray.notes[-1][1] and not noted.log and "Write notes for the last call" in labels(noted)
+    before = len(noted.tray.notes)
+    noted._notes_window = types.SimpleNamespace(seen=True)
+    noted._notes_set_up("There is no internet connection.")
+    assert len(noted.tray.notes) == before
+
+
+@pytest.mark.parametrize("state, icon, entry", [
+    ("there", "notes", "Open last call notes"), ("writing", "notes_busy", None), ("missing", "notes_new", "Write notes for the last call")])
+def test_dot_and_menu_say_the_same_about_the_notes(noted, state, icon, entry):
+    noted.notes_model.ready = True
+    noted.calls.notes_state = state
+    assert noted.call_spec()[2][0] == icon
+    wanted = {"Open last call notes", "Write notes for the last call"}
+    assert wanted & set(labels(noted)) == ({entry} if entry else set())
+    noted.call_spec()[2][1]()
+    assert noted.log == {"there": ["open notes"], "writing": [], "missing": [("write", "a file")]}[state]
+    assert ("being written" in noted.tray.notes[-1][1]) == (state == "writing") if noted.tray.notes else state != "writing"
+
+
+def test_the_menu_copies_what_goes_into_the_ticket(noted):
+    noted.calls.notes_state = "there"
+    labels(noted)["Copy work notes"]()
+    labels(noted)["Copy resolution e-mail"]()
+    assert noted.log == [("copy", False), ("copy", True)]
+    noted.calls.has_email = False
+    assert "Copy resolution e-mail" not in labels(noted) and "Copy work notes" in labels(noted)
+    noted.calls.notes_state = "missing"
+    assert "Copy work notes" not in labels(noted)
+
+
+def notes_menu(app):  # noqa: F811
+    items = next(i[2] for i in app.menu_spec() if i[1:2] == ("Call notes",))()
+    return {i[1]: i for i in items if len(i) > 1}
+
+
+def test_the_settings_offer_only_what_can_work(noted):
+    assert list(notes_menu(noted)) == ["Set up call notes...", "Your name for e-mails..."]
+    noted.notes_model.ready = True
+    menu = notes_menu(noted)
+    assert list(menu) == ["Write notes after each call", "Open them when they are ready", "Your name for e-mails..."]
+    _, _, on, toggle = menu["Write notes after each call"]
+    assert on()
+    toggle()
+    assert not on() and lf.config.load(noted.cfg_path)["call"]["notes"] is False
+    toggle()
+    assert on() and lf.config.load(noted.cfg_path)["call"]["notes"] == "auto"
+
+
+def test_the_model_can_be_removed_but_not_while_it_writes(noted):
+    folder = lf.notesmodel.folder()
+    folder.mkdir(parents=True)
+    (folder / "weights.gguf").write_bytes(bytes(100))
+    (name,) = [n for n in notes_menu(noted) if n.startswith("Remove")]
+    noted.calls.notes_state = "writing"
+    notes_menu(noted)[name][2]()
+    assert folder.exists()
+    noted.calls.notes_state = "there"
+    notes_menu(noted)[name][2]()
+    assert not folder.exists() and not [n for n in notes_menu(noted) if n.startswith("Remove")]
+
+
+def test_quitting_stops_the_setup(noted):
+    noted.notes_setup.running = True
+    noted.quit()
+    assert not noted.notes_setup.running
