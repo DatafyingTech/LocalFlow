@@ -107,7 +107,7 @@ class Secrets:
 
 
     def _read_back(self, words: list[tuple[int, int, str]]) -> tuple[int, int] | None:
-        """A word of a secret together with other parts of it, as when it is repeated in other words."""
+        """A word of a secret together with digits of it, as when it is repeated in other words."""
         for parts in self._parts:
             run: list[tuple[int, int, str]] = []
             for word in [*words, (0, 0, "?")]:
@@ -115,7 +115,7 @@ class Secrets:
                     run.append(word)
                     continue
                 said = [w[2] for w in run if w[2]]
-                if len(said) > 1 and any(len(w) > 3 and not w.isdigit() for w in said):
+                if any(len(w) > 3 and not w.isdigit() for w in said) and any(w.isdigit() for w in said):
                     return run[0][0], run[-1][1]
                 run = []
         return None
@@ -180,6 +180,8 @@ def _told(text: str, secrets: Secrets) -> str:
         told = value[: end.start()] if end else value.rstrip(" .,!?")
         filler = _FILLER.match(told)
         plain = _NO_VALUE.match(told, filler.end() if filler else 0)
+        if text[at:link.start("value")].strip() == "," and not re.match(r"\W*(?:[A-Z]|\S*\d)", told):
+            plain = True  # "I'm sending you a code, tell me when you see it"
         if plain or not told or told.startswith(REMOVED):
             # "the password is now Autumn-22": the value can still come later in the clause
             odd = _ODD.search(told) or _RUN.search(told)
@@ -203,7 +205,7 @@ def _spelled(text: str, secrets: Secrets) -> str:
     for m in _SPELLING.finditer(text):
         start = max((end.end() for end in re.finditer(r"[.?!]\s+", text[: m.start()])), default=0)
         said = re.match(r"[^.?!]*", text[start:])[0]
-        if intro := re.match(r".*?\b(?:is|it's|that's|to)\s+", said, re.IGNORECASE):
+        if intro := re.match(r".*?\b(?:is|it's|that's|to)\s+(?:(?:going to|gonna|will) be\s+)?", said, re.IGNORECASE):
             start, said = start + intro.end(), said[intro.end():]
         if REMOVED not in said:
             secrets.add(said)

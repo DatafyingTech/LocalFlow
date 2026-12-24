@@ -76,6 +76,15 @@ def test_a_pass_that_is_spelled_out():
                      "A P dash L T dash zero four four."]
 
 
+def test_the_sentences_around_a_secret_stay_whole():
+    lines, _ = hide("M:I'm also going to reset the password so we start fresh. It's going to be capital W, i, n, t, e, r, dash, 5 9 2 6, exclamation mark."
+                    "|C:Winter dash 5926 exclamation mark. Okay.|M:I'm going to send you a code, tell me when you see it.|C:It says three one eight, zero five two."
+                    "|M:Tell me when you are in. It's going to take a minute.")
+    assert lines == [f"I'm also going to reset the password so we start fresh. It's going to be {REMOVED}.", f"{REMOVED}. Okay.",
+                     "I'm going to send you a code, tell me when you see it.", f"It says {REMOVED}.",
+                     "Tell me when you are in. It's going to take a minute."]
+
+
 def test_a_long_key_is_taken_out_and_the_numbers_around_it_stay():
     lines, _ = hide("M:Can you read me the asset tag?|C:It says R T dash one one four two zero.|M:I'll read you the recovery key, it's long, forty eight digits. Ready?"
                     "|C:Ready.|M:Two four six eight one zero, five five zero one three two, one one nine nine four four.|C:So how long does it take?"
