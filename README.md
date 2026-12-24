@@ -23,17 +23,14 @@ at the [bottom](#from-your-phone).
 
 ![LocalFlow in action](docs/images/demo.gif)
 
-*Nothing here is staged. A real person speaking into a real microphone, transcribed by Parakeet on
-the GPU, cleaned up by a local gemma3:4b (now optional), and typed into the text field by the real injection code.
-The millisecond figures on screen are the actual measured times from that take. Reproduce it with
-`python -m tools.record_demo`.*
+*Watch it sharper as a [video](docs/images/demo.mp4). The dot, its buttons, the captions and the tour are drawn by the app's own code. The
+texts and the seconds are what the real models answered on a PC with an NVIDIA card. The desk around them is drawn, and
+the people and the call are made up. `python -m tools.record_demo` makes the clip again.*
 
 You hold **Ctrl+Win**, say *"send a report to Mark, no no wait, I meant to say send it to Sarah and
-CC me"*, and let go. Under half a second later, this lands in your email, chat box, or code editor:
+CC me"*, and let go. A moment later, this lands in your email, chat box, or code editor:
 
 > Send a report to Sarah and CC me.
-
-That is the second scene in the recording above, and it took 394 ms end to end.
 
 The filler words are gone. The punctuation and capitals are there. It understood that you corrected
 yourself and kept only what you meant. It never left your computer.
@@ -44,7 +41,7 @@ It works in **any** app that accepts typed text — browser, Slack, Word, VS Cod
 
 Commercial dictation apps like Wispr Flow are excellent, and this project is openly inspired by one.
 But they send your microphone audio to someone else's servers, cost around $12–15/month, and cap
-what you can dictate. LocalFlow is a like-for-like replacement that runs entirely on your GPU.
+what you can dictate. LocalFlow does the same job entirely on your own computer.
 
 |  | LocalFlow | Typical cloud dictation app |
 |---|---|---|
@@ -52,7 +49,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
 | **Word limit** | None | Often ~2,000 words/week on free tiers |
 | **Your audio** | Never leaves the machine | Uploaded to a vendor's servers |
 | **Works offline** | Yes, completely | No |
-| **Speed** | ~0.25–0.5 s (your GPU) | ~1–2 s (network round trip) |
+| **Speed** | Under 0.2 s with an NVIDIA card, about 1 s on a laptop | ~1–2 s (network round trip) |
 | **In fullscreen games** | Yes, types like a real keyboard | Usually not |
 | **Setup** | One script, 10-30 minutes | Download and sign in |
 | **Needs** | An NVIDIA GPU for full speed | Nothing but internet |
@@ -80,10 +77,9 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   dictate at a near-silent murmur in a shared room.
 - **Types into fullscreen games.** Games ignore normal paste; LocalFlow switches to real keystrokes.
   It never presses Enter for you unless you literally say *"press enter"*.
-- **Stays out of your GPU's way.** Caps its own video memory, needs no language model for dictation,
-  and has a one-click **Pause LocalFlow (frees memory)** for games or a slow computer. **Low VRAM mode** in the same menu
-  swaps in a compact speech model that uses about 0.6 GB instead of 3.0 GB — in our tests it
-  produced word-for-word identical transcripts and cost about a third of a second per dictation.
+- **Stays out of your GPU's way.** Its speech model needs about 0.6 GB of video memory, dictation needs no language model,
+  and one click on **Pause LocalFlow (frees memory)** gives everything back to a game or a slow computer.
+- **Shows you around.** The first start offers a tour of about two minutes that points at each thing and lets you try it.
 - **A dot, not a window.** A small status dot you can drag anywhere. It never steals focus from
   whatever you're typing into.
 - **Your words stay yours.** A local history file you own, and nothing else. No telemetry at all.
@@ -100,29 +96,24 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
 | **OS** | Windows 10 64-bit, version 1809 | Windows 11 |
 | **CPU** | Any 64-bit x86 CPU | 6 cores or more |
 | **RAM** | 8 GB | 16 GB |
-| **GPU** | None. It runs on the CPU, slower | NVIDIA with **6 GB VRAM**, driver 525+ |
+| **GPU** | None. It runs on the CPU, slower | NVIDIA with **4 GB VRAM** or more, driver 525+ |
 | **Disk** | 6 GB free | SSD |
 | **Python** | 3.11 | 3.12 |
 | **Internet** | Only to install | Not needed afterwards |
 
-**How much VRAM you actually need.** Measured on an RTX 4070 SUPER:
+**How much video memory it needs.** Measured on an RTX 4070 SUPER:
 
-| What | Full precision (default) | Low VRAM mode |
-|---|---|---|
-| Speech model | **about 3.0 GB**, 74 ms per dictation | **about 0.6 GB**, 429 ms per dictation |
-| AI model (gemma3:4b, optional, off by default) | about 3.8 GB while in use | about 3.8 GB while in use |
-
-Low VRAM mode is the same speech model built with int8 weights. On four real recordings the
-transcripts were word-for-word identical to full precision; it simply costs about a third of a
-second per dictation. Turn it on any time: right-click the dot → **Low VRAM mode (frees 2.4 GB,
-slower)**. The installer turns it on for you if your card has less than 6 GB.
-
-| Your GPU | What to expect |
+| What | Video memory |
 |---|---|
-| **8 GB or more** | Everything on, nothing to think about. A GTX 1660, RTX 2060, 3060, 4060 or better. |
-| **6 GB** | Works well as shipped. Turn on **Low VRAM mode** if you also want to game while LocalFlow is loaded. |
-| **4 GB** | Turn on **Low VRAM mode** (the installer does it for you). Leave the optional AI model off, or use a smaller one (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`). |
-| **No NVIDIA GPU** | Run `install.bat -CPU`. LocalFlow then uses the compact (int8) speech model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop CPU, more on a laptop. |
+| Speech model (Cohere, the default with a card) | about 0.6 GB |
+| Speech model (Parakeet, if you choose it) | about 3.0 GB, or 0.6 GB in **Low VRAM mode** |
+| AI model for clean-up (gemma3:4b, optional, off by default) | about 3.8 GB while in use |
+
+| Your computer | What to expect |
+|---|---|
+| **NVIDIA card with 8 GB or more** | Everything on, nothing to think about. |
+| **NVIDIA card with 4 or 6 GB** | Dictation, captions and call notes work well. Leave the optional AI clean-up off, or use a smaller model for it (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`). |
+| **No NVIDIA card** | Run `install.bat -CPU`. LocalFlow then uses the compact Parakeet model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop, more on a laptop. |
 
 **AI clean-up without an NVIDIA GPU.** It is off by default everywhere. If you switch it on, LocalFlow times
 the model once, as soon as you have not dictated for half a minute, and uses the built-in rules until then. If
@@ -137,8 +128,8 @@ unaffected, because they are cleaned in 400-word segments rather than in one gia
 only reason to raise `num_ctx` is if you raise `llm.segment_words`; LocalFlow logs a warning at
 startup if you set the two so that a segment can no longer fit.
 
-**Where the space goes.** About 5.3 GB sits next to LocalFlow: 2.4 GB for the speech model and 2.9 GB for the
-Python environment. The optional AI model would add 3.3 GB in `%USERPROFILE%\.ollama`, usually on your C: drive.
+**Where the space goes.** About 3.5 GB sits next to LocalFlow: 0.5 GB for the speech model (2.5 GB more if you choose
+Parakeet) and 2.9 GB for the Python environment. The optional AI model would add 3.3 GB in `%USERPROFILE%\.ollama`, usually on your C: drive.
 
 You do **not** need the CUDA toolkit or Visual Studio. The installer pulls everything through pip.
 Do not install PyTorch into this environment; it brings an incompatible cuDNN.
@@ -204,8 +195,8 @@ reacting to any script that came from the internet, not to LocalFlow. Click **Mo
 **Properties**, ticking **Unblock** at the bottom, clicking OK, and extracting after that.
 
 It checks your system, creates an isolated Python environment, writes your `config.yaml`,
-downloads the speech model (~2.5 GB, one time; ~0.7 GB with `-CPU`), and runs a self-test.
-That is about **5 GB of downloads** and **5 to 20 minutes** on a normal connection. It tells you
+downloads the speech model (about 0.5 GB, one time; 0.7 GB with `-CPU`), and runs a self-test.
+That is about **3 GB of downloads** and **5 to 20 minutes** on a normal connection. It tells you
 plainly if something is missing and what to do about it.
 
 It also offers an optional AI model (3.3 GB, needs Ollama). The answer defaults to no, and dictation does not
@@ -272,7 +263,7 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | **Throw away what you just said** | **Esc** while still holding |
 | **Paste that again** | **Shift+Alt+Z** |
 | **Extra-polished version** | Hold **Ctrl+Win+Alt** instead (slower, rewrites for clarity) |
-| **The computer is slow, or a game needs the memory** | Right-click the dot → **Pause LocalFlow (frees memory)**. **Resume LocalFlow** brings it back in a few seconds. **Low VRAM mode** hands back 2.4 GB and you keep dictating |
+| **The computer is slow, or a game needs the memory** | Right-click the dot → **Pause LocalFlow (frees memory)**. **Resume LocalFlow** brings it back in a few seconds. For a game, **Auto-pause in fullscreen apps** does it by itself |
 | **Caption a call** | Hover over the dot and click the headphones; click the square when it is over. [Details](#caption-a-call) |
 | **Transcribe a video or audio file** | Right-click the dot → **Right-click a file to transcribe** (once), then right-click the file in Explorer. [Details](#transcribe-a-file) |
 | **Update to the latest version** | Double-click `update.bat` |
@@ -456,8 +447,7 @@ Good to know:
   itself does not have to be running.
 - **It uses the speech engine you chose**, so it is English-only by default. For another language, set
   `asr.engine: whisper` and `asr.language` in `config.yaml` ([how](#making-it-yours)).
-- **It can use the faster int8 model.** Turning on **Low VRAM mode** once downloads it, and files use
-  it from then on. It needs about 1.2 GB of free memory (RAM); the full-precision model needs about 3 GB.
+- **With Parakeet, files use its faster int8 build** if it is there. Turning on **Low VRAM mode** once downloads it.
 - **You get the raw transcript.** No cleanup, summary, speaker names or timestamps. A paragraph
   break every 20 to 30 seconds marks where the audio was cut for the speech model.
 - **Only the first audio track** is transcribed.
@@ -686,11 +676,10 @@ That said: this is a tool for typing chat messages, not for automating gameplay.
 can promise how a given anti-cheat will behave, and strict kernel-level systems may simply ignore
 synthetic input. Use it for chat, and if a game's rules forbid any synthetic input, don't use it there.
 
-**Sharing the GPU with a game.** Three settings, in order of how little they cost you:
+**Sharing the GPU with a game.** The default speech model takes about 0.6 GB of video memory. To give back more:
 
-- **Low VRAM mode** (right-click the dot) swaps the speech model for its int8 build: about
-  0.6 GB of video memory instead of 3.0 GB, so you hand the game back about 2.4 GB and still
-  dictate at any time. Measured cost: about a third of a second per dictation, and the same words.
+- **Low VRAM mode** (right-click the dot, only with Parakeet as the speech model) uses its int8 build: about
+  0.6 GB instead of 3.0 GB, about a third of a second more per dictation, and the same words in our tests.
 - **Pause LocalFlow (frees memory)** unloads both models entirely. Nothing dictates until you resume.
 - **Auto-pause in fullscreen apps** does that for you whenever a game is in front, and resumes
   about five seconds after you leave it.
@@ -804,8 +793,8 @@ Never install PyTorch into this environment — it brings an incompatible cuDNN 
 
 Something else is probably using your GPU. A game or video editor competing for VRAM makes the
 cleanup model slow, and when it takes too long LocalFlow pastes the simpler rule-based version
-instead so you never lose what you said. Use **Pause LocalFlow (frees memory)** or
-**Low VRAM mode** while gaming, or choose **Built-in rules only** in the menu. A transcription that takes longer than a
+instead so you never lose what you said. Use **Pause LocalFlow (frees memory)**
+while gaming, or choose **Built-in rules only** in the menu. A transcription that takes longer than a
 second is logged as `slow transcription (N ms) — something else may be using the GPU`, so the log
 tells you which of the two is happening.
 
