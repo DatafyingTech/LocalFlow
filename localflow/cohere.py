@@ -70,6 +70,7 @@ class CohereEngine(Engine):
         self.model: Any = None
         self._session: Any = None
         self._on_card = False
+        self._noise = np.random.default_rng(0).normal(0, 1e-2, 32000).astype(np.float32)  # 2 s: less does not wake a card
 
     def load(self) -> None:
         import transcribe_cpp
@@ -124,12 +125,12 @@ class CohereEngine(Engine):
     def warmup(self) -> float:
         """The first run on a card makes the driver build its programs, which can take seconds."""
         t = time.perf_counter()
-        self._run(np.random.default_rng(0).normal(0, 1e-2, 32000).astype(np.float32))
+        self._run(self._noise)
         return (time.perf_counter() - t) * 1000
 
     def wake(self) -> None:
         if self._on_card and self._session is not None:
-            self._run(np.random.default_rng(0).normal(0, 1e-2, 8000).astype(np.float32))
+            self._run(self._noise)
 
     def _run(self, audio: np.ndarray) -> Timed:
         """The times of the words cost 6 ms; without them nobody could tell how much two windows overlap."""

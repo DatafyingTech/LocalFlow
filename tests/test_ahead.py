@@ -382,8 +382,8 @@ def test_a_failed_engine_is_loaded_again_while_the_user_speaks():
 
 def test_the_card_may_rest_when_nothing_is_said_for_long():
     woke = []
-    a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(1))
-    a.WAKE_S, a.AWAKE_S = 0.02, 0.2
+    a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(1) or 0.02)
+    a.AWAKE_S = 0.2
     a.start()
     time.sleep(0.5)
     n = len(woke)
@@ -414,8 +414,7 @@ def test_a_failure_at_the_end_does_not_lose_or_repeat_what_was_final():
 
 def test_the_card_is_kept_awake_while_recording_and_not_after():
     woke = []
-    a, audio = recording(None, wake=lambda: woke.append(time.monotonic()))
-    a.WAKE_S = 0.05
+    a, audio = recording(None, wake=lambda: woke.append(time.monotonic()) or 0.05)
     time.sleep(0.4)
     a.cancel()
     n = len(woke)

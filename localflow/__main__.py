@@ -49,6 +49,9 @@ SLOW_ASR_MS = 1000.0
 SLOW_CPU_SHARE = 0.25
 # the user is told that a dictation is still being worked on after this long
 PATIENCE_S = 4.0
+# while the user speaks, the card gets a little work this often, and without a pause while it wakes up
+WAKE_EVERY_S = 0.25
+WAKE_PUSH_S = 1.5
 
 
 # the speech models in the menu, by their name in config.yaml
@@ -121,6 +124,8 @@ class App:
     _switching = False  # the other speech model is being downloaded or loaded
     _ahead: Ahead | None = None  # transcribes the recording that is being made
     _awake: Ahead | None = None  # keeps the card awake while the phone records
+    _quick_s = float("inf")  # the shortest wake-up of the card so far
+    _pushed_s = 0.0  # work done since the card was last seen awake
     _cost_s = 0.0  # seconds of work for a second of speech, measured
 
     def __init__(self, cfg: dict, cfg_path: Path):
@@ -648,6 +653,7 @@ class App:
         with self._pause_lock:
             if not self.paused:
                 return
+            self._quick_s, self._pushed_s = float("inf"), 0.0
             self.set_state("loading")
             t = time.perf_counter()
             try:
@@ -792,6 +798,7 @@ class App:
             self.engine.load()
             ms_load = (time.perf_counter() - t) * 1000
             ms_warm = self.engine.warmup()
+            self._learn_quick()
             log.info("ASR %s ready: load %.0f ms, warmup %.0f ms, GPU=%s", self.engine.name, ms_load, ms_warm, self.engine.on_gpu())
         except CudaNotActiveError as e:
             log.error("%s", e)
@@ -1029,12 +1036,35 @@ class App:
         if awake is not None:
             awake.cancel()
 
-    def _wake_card(self) -> None:
-        if self.engine_lock().acquire(blocking=False):  # otherwise it is awake
-            try:
-                self.engine.wake()
-            finally:
-                self.engine_lock().release()
+    def _wake_card(self) -> float:
+        """Do a little work on the card while the user speaks. Returns the seconds until the next time.
+
+        A card that rests needs work without a pause for 0.3-0.4 s before its clock goes up, and rests again
+        after less than a second. Whether it is awake shows in the time: about 25 ms, or 200 asleep. On a
+        card that is busy with a game it never gets fast, and is not pushed for longer than WAKE_PUSH_S."""
+        if not self.engine.on_gpu() or not self.engine_lock().acquire(blocking=False):
+            return WAKE_EVERY_S  # the processor stands in for it, or somebody is using it
+        try:
+            t = time.perf_counter()
+            self.engine.wake()
+            took = time.perf_counter() - t
+        finally:
+            self.engine_lock().release()
+        if not self.engine.on_gpu():  # it has just been given up
+            return WAKE_EVERY_S
+        self._quick_s = min(self._quick_s, took)
+        if took < 1.7 * self._quick_s + 0.005:
+            self._pushed_s = 0.0
+            return WAKE_EVERY_S
+        self._pushed_s += took
+        return 0.0 if self._pushed_s < WAKE_PUSH_S else WAKE_EVERY_S
+
+    def _learn_quick(self) -> None:
+        """How long the wake-up takes on a card that is awake, right after the model was loaded."""
+        self._quick_s, self._pushed_s = float("inf"), 0.0
+        if self.engine.on_gpu():
+            for _ in range(8):
+                self._wake_card()
 
     def _decode_ahead(self, audio, stop: Stop | None) -> str:
         """One window of the recording being made, or its last one (without `stop`)."""
@@ -1127,6 +1157,7 @@ class App:
             gc.collect()
             self.engine = self._new_engine()
             self.engine.load()
+            self._quick_s, self._pushed_s = float("inf"), 0.0
             if warm:
                 self.engine.warmup()
 

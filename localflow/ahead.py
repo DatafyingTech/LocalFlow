@@ -232,15 +232,14 @@ class Ahead:
     `blocks(n)` gives the recorder's 20 ms blocks from the nth on. `decode(audio, stop)` transcribes;
     `free()` says whether the engine may be used now. It works when `min_s` of speech are new.
     `cost_s(seconds)` is how long a window of that length takes here, `rest` how many times as long as it worked the engine then rests. `wake()` keeps
-    a graphics card fast. `stoppable`: a transcription ends soon after it is told to. `repair()` is tried once when the engine fails, while the user still speaks.
+    a graphics card fast and returns how many seconds it may be left alone. `stoppable`: a transcription ends soon after it is told to. `repair()` is tried once when the engine fails, while the user still speaks.
     """
 
     POLL_S = 0.03
-    WAKE_S = 1.0  # the card slows down again after about this long
     AWAKE_S = 30.0  # it may rest when nothing was said for so long
 
     def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
-                 stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], None] | None = None,
+                 stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], float] | None = None,
                  repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S,
                  keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False,
                  stoppable: bool = True, rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
@@ -276,17 +275,14 @@ class Ahead:
 
     # ---------------------------------------------------------------- while recording
     def _loop(self) -> None:
-        worked = time.monotonic()
-        woke = worked - self.WAKE_S
+        worked = wake_at = time.monotonic()
         while not self._closed.is_set():
             now = time.monotonic()
             try:
                 if self._decode is not None and self.failed is None and self.step(now):
-                    worked = woke = time.monotonic()
-                elif (self._wake is not None and now - woke >= self.WAKE_S and now - worked < self.AWAKE_S
-                      and self._free()):
-                    self._wake()
-                    woke = time.monotonic()
+                    worked = wake_at = time.monotonic()
+                elif self._wake is not None and now >= wake_at and now - worked < self.AWAKE_S and self._free():
+                    wake_at = self._wake() + time.monotonic()
             except Stopped:
                 pass
             except Exception as e:  # noqa: BLE001 - at worst everything is transcribed when the recording is finished
