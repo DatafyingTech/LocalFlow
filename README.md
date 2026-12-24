@@ -467,6 +467,9 @@ modifier chords are the safe picks; a letter key is not.
 
 **Built-in rules only** is the default, and the fastest. The rules remove fillers, turn spoken punctuation into
 marks, apply clear corrections and lay out lists, letters and paragraphs. They need no model and no extra memory.
+They also take out "like", "you know" and "I mean" where these are only filler, and correct common IT words that
+speech recognition writes as everyday words ("poll request" next to "branch" becomes "pull request"). Names and
+house words belong in `cleanup.dictionary`, which always wins over the built-in list.
 
 **Rules, plus AI for messy sentences** also sends the sentences the rules cannot clean (rambling, missing
 punctuation, unusual corrections) to a small language model on your own computer. LocalFlow compares its answer

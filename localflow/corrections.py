@@ -302,6 +302,10 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
             return None
         if len(old) > 12 or (cue.strength == STRONG and not clause and same < 2 and len(old) > 6):
             return None
+        if same == 1 and len(b) > 2 and b[1].low in ("it", "them", "him", "her") and len(old) > 1 and old[1].low not in PRONOUNS:
+            # "Send the files to accounting, wait, send them to legal": what "them" stands for must stay
+            k = next((k for k in range(2, len(old)) if old[k].low in PREPOSITIONS), len(old))
+            return text[: old[k - 1].end] + text[b[1].end:]
         return join(old[0].start, b[0].start, new=b[0].start)
     if "or rather" in cue.phrases:
         return None  # "I like tea, or rather, I like the smell of it"
