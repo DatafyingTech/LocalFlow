@@ -42,7 +42,7 @@ _CLAIMS = {
     r"reimaged|reformatted": r"imag|format|wip", r"restored": r"restor|back|recover|brought",
     r"created": r"creat|mak(?:e|ing)|made|open|set\w* up|new|add", r"deleted|removed": r"delet|remov|empt|clear|take|took|bin|gone|clean|get rid|uninstall",
 }
-_DOES = r"(?:^|\b(?:caller|technician|and|then|also|was|were|has|have|had|been|successfully) )"  # "sees the updated files" claims nothing
+_DOES = r"(?:^|\b(?:i|we|you|caller|technician|and|then|also|was|were|has|have|had|been|successfully) )"  # "sees the updated files" claims nothing
 _CLAIMS = [(re.compile(rf"{_DOES}(?:{claim})\b", re.I), re.compile(rf"\b(?:{said})", re.I)) for claim, said in _CLAIMS.items()]
 _LATER = re.compile(r"\b(?:will|would|to be|should|needs?|promised|plans?|if|not|without|refused|declined|until|pending|await\w*|recommend\w*|advis\w*|suggest\w*)\b", re.I)
 

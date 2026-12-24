@@ -242,6 +242,7 @@ def test_one_call_after_the_other_and_none_twice(writer, tmp_path):
     ("C:Hi, this is Sandra Reyes.", "", "", "Sandra"),
     ("C:My name is Mr. Alvarez.", "", "", "Mr. Alvarez"),
     ("C:It is about the invoice, Jo here again.", "Jo", "", "Jo"),
+    ("C:Yes hello, Reyes here, Sandra Reyes.", "Sandra Reyes", "", "Sandra"),
     ("C:Are you there?", "Robert", "", ""),  # never said
     ("C:Thanks, Alex.", "Alex", "", ""),  # that is the technician
     ("C:So Alex told me to call.", "Alex", "Alex Example", ""),

@@ -39,9 +39,8 @@ GAVE_UP = 'The notes for the last call are not written, because the computer was
 # ---------------------------------------------------------------- the text
 def greeting(lines: list[tuple[str, str]], me: str, guess: str, technician: str) -> str:
     """Whom the e-mail is for: as they introduced themselves, or the model's guess if it was said. "" if unsure."""
-    who = callname.who_by_rules(lines, me)
-    if not who and guess and callname.said(guess, lines):
-        who = guess
+    said = bool(guess) and callname.said(guess, lines)
+    who = guess if said and len(guess.split()) > 1 else callname.who_by_rules(lines, me) or (guess if said else "")
     words = who.split()
     if not words or words[0].lower() in {*callname.owner(lines, me), *technician.lower().split()[:1]}:
         return ""
