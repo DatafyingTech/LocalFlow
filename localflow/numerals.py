@@ -1,0 +1,270 @@
+"""Numbers that the speech model wrote in words, turned into digits where a reader expects digits: phone numbers and
+codes, money, percentages, clock times, dates, years, house numbers, and any number of more than one word.
+
+"one of us", "two of them", "a hundred percent" and "a million things" are ordinary words and stay, and so does
+everything that could be read in two ways ("one or two hundred", "at one point five people ...").
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .words import MONTHS, NUMBER_SCALES, NUMBER_WORDS, ORDINALS, WEEKDAYS, plain
+
+_UNITS = {w: v for w, v in NUMBER_WORDS.items() if 1 <= v <= 9}
+_TEENS = {w: v for w, v in NUMBER_WORDS.items() if 10 <= v <= 19}
+_TENS = {w: v for w, v in NUMBER_WORDS.items() if v >= 20}
+_MONTH = "|".join(m.capitalize() for m in sorted(MONTHS))
+
+# ---------------------------------------------------------------- digit by digit: phone numbers and codes
+_DIGITS = {**{w: str(v) for w, v in _UNITS.items()}, "zero": "0", "oh": "0", "o": "0", **{str(d): str(d) for d in range(10)}}
+_DIGIT = r"(?:(?:double|triple) )?(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\d)"
+_SPELLED = re.compile(rf"(?<![\w'’.$-])(?:(?:one )?eight hundred(?:,? |-))?{_DIGIT}(?:(?:, ?| |-){_DIGIT}){{3,}}(?![\w'’%-]|[.,]\d)", re.IGNORECASE)
+_PHONE = re.compile(r"\b(?:phone|call|text|reach|cell|mobile|fax|number|landline|office|dial)\b", re.IGNORECASE)
+_CODE = re.compile(r"\b(?:code|number|pin|password|extension|id|account|zip|phone|call|dial|serial|order|combination)\b", re.IGNORECASE)
+
+
+def _spelled(m: re.Match[str]) -> str:
+    said = m.group(0).lower()
+    before = m.string[max(0, m.start() - 60): m.start()]
+    if not re.search(r"[a-z]{2}", said):
+        return m.group(0)  # the model wrote digits already
+    groups = []
+    for part in re.split(r", ?", said):
+        digits, times = "", 1
+        for w in re.split(r"[ -]", part.replace("eight hundred", "8 0 0")):
+            if w in ("double", "triple"):
+                times = 2 if w == "double" else 3
+            elif w:
+                digits, times = digits + _DIGITS[w] * times, 1
+        groups.append(digits)
+    digits = "".join(groups)
+    steps = {int(b) - int(a) for a, b in zip(digits, digits[1:])}
+    if steps in ({1}, {-1}) and not _CODE.search(before) or len(groups) == len(digits):
+        return m.group(0)  # somebody counts, or names a few numbers
+    ends = {sum(map(len, groups[:i])) for i in range(1, len(groups))}
+    n = len(digits)
+    if n == 10 and (ends and ends <= {3, 6} or _PHONE.search(before)):
+        return f"{digits[:3]}-{digits[3:6]}-{digits[6:]}"
+    if n == 11 and digits[0] == "1" and _PHONE.search(before):
+        return f"1-{digits[1:4]}-{digits[4:7]}-{digits[7:]}"
+    if n == 7 and (ends == {3} or _PHONE.search(before)):
+        return f"{digits[:3]}-{digits[3:]}"
+    return digits
+
+
+# ---------------------------------------------------------------- numbers in words
+_WORD = "|".join(sorted([*NUMBER_WORDS, *NUMBER_SCALES], key=len, reverse=True))
+_RUN = re.compile(rf"(?<![\w'’.-])(?:{_WORD})(?:(?:(?:(?<=hundred)|(?<=thousand)|(?<=million)) and|[ -]point|[ -]oh)?[ -](?:{_WORD}))*(?![\w'’-])",
+                  re.IGNORECASE)
+_AM_PM = re.compile(r" ?([ap])\.? ?m\b\.?", re.IGNORECASE)
+_STREET = re.compile(r"(?: (?:[NSEW]\.?|[A-Z][\w.']+)){1,3} (?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Boulevard|Blvd|Court|Ct|Place|Way|"
+                     r"Circle|Parkway|Highway|Terrace|Trail)\b")
+_CLOCK_BEFORE = {"at", "by", "until", "till", "around", "from", "before", "after", "to", "about"}
+_CLOCK_AFTER = re.compile(r"\s*(?:$|[.,;:!?\n]|(?:in the (?:morning|afternoon|evening)|tonight|tomorrow|today|at night|sharp|and|or|but|so|to|until|till|"
+                          rf"on|because|if|when|with|for|instead|{'|'.join(WEEKDAYS)})\b)", re.IGNORECASE)
+_YEAR_BEFORE = {"in", "since", "of", "from", "until", "till", "by", "year", "before", "after", "during", "spring", "summer", "fall", "autumn",
+                "winter", *MONTHS}
+_DATE_BEFORE = re.compile(rf"\b(?:{_MONTH}) \d{{1,2}}(?:st|nd|rd|th)?,? ?$|\d(?:st|nd|rd|th) of (?:{_MONTH}),? ?$")
+
+
+@dataclass
+class _Number:
+    start: int
+    end: int
+    new: str
+    value: float
+    changed: bool
+
+
+def _under_hundred(ws: list[str]) -> tuple[int, int] | None:
+    """(value, how many words) of a number from 1 to 99 at the start of the words."""
+    if not ws:
+        return None
+    if ws[0] in _TENS:
+        return (_TENS[ws[0]] + _UNITS[ws[1]], 2) if len(ws) > 1 and ws[1] in _UNITS else (_TENS[ws[0]], 1)
+    v = _TEENS.get(ws[0]) or _UNITS.get(ws[0])
+    return (v, 1) if v else None
+
+
+def _cardinal(ws: list[str]) -> int | None:
+    """ "two hundred and fifty thousand" -> 250000. None unless all the words make one number."""
+    total, below, i, last = 0, 10 ** 12, 0, None
+    while i < len(ws):
+        group = 0
+        if ws[i] == "and":
+            if not last:
+                return None
+            i += 1
+        part = _under_hundred(ws[i:])
+        if part:
+            group, i = part[0], i + part[1]
+        if i < len(ws) and ws[i] == "hundred":
+            group, i = (group or 1) * 100, i + 1
+            rest = i + (i < len(ws) and ws[i] == "and")
+            part = _under_hundred(ws[rest:])
+            if part:
+                group, i = group + part[0], rest + part[1]
+        if i < len(ws) and NUMBER_SCALES.get(ws[i], 0) >= 1000:
+            scale, i = NUMBER_SCALES[ws[i]], i + 1
+            group = group or 1
+        else:
+            scale = 1
+        if not group or scale >= below:
+            return None
+        total, below, last = total + group * scale, scale, scale > 1
+    return total or None
+
+
+def _value(ws: list[str]) -> tuple[float, str] | None:
+    """(value, digits) of a whole number or a decimal, with "million" and "billion" kept as words."""
+    tail = ""
+    if len(ws) > 1 and ws[-1] in ("million", "billion"):
+        ws, tail = ws[:-1], " " + ws[-1]
+    scale = NUMBER_SCALES.get(tail.strip(), 1)
+    if "point" in ws:
+        i = ws.index("point")
+        whole = 0 if ws[:i] == ["zero"] else _cardinal(ws[:i])
+        after = ws[i + 1:]
+        if whole is None or not after:
+            return None
+        if all(w in _DIGITS for w in after):
+            digits = "".join(_DIGITS[w] for w in after)
+        else:
+            part = _under_hundred(after)
+            if not part or part[1] != len(after):
+                return None
+            digits = str(part[0])
+        return float(f"{whole}.{digits}") * scale, f"{whole:,}.{digits}{tail}"
+    v = _cardinal(ws)
+    return None if v is None else (v * scale, f"{v:,}{tail}")
+
+
+def _pair(ws: list[str]) -> tuple[int, int] | None:
+    """Two numbers said one after the other: "nineteen eighty seven", "six oh five", "fourteen twenty two"."""
+    first = _under_hundred(ws)
+    if not first or first[1] == len(ws):
+        return None
+    rest = ws[first[1]:]
+    if rest[0] == "oh" and len(rest) == 2 and rest[1] in _UNITS:
+        return first[0], _UNITS[rest[1]]
+    second = _under_hundred(rest)
+    return (first[0], second[0]) if second and second[1] == len(rest) and second[0] >= 10 else None
+
+
+def _read(m: re.Match[str], text: str) -> _Number | None:
+    """What this run of number words becomes, with the unit after it when that changes too."""
+    said, start, end = m.group(0), m.start(), m.end()
+    ws = re.split(r"[ -]", said.lower())
+    before, after = text[:start], text[end:]
+    left = plain((re.search(r"(\S+)\s*$", before) or [""])[0].strip())
+    value, pair = _value(ws), _pair(ws)
+    opens = not before.strip() or before.rstrip()[-1] in ".!?\n"
+    if ws == ["nine", "one", "one"]:
+        return _Number(start, end, "911", 911, True) if left in ("call", "called", "dial", "dialed", "calling") else None
+    if ws == ["twenty", "four", "seven"]:
+        return _Number(start, end, "24/7", 24, True)
+    time = _AM_PM.match(after)
+    if time and (pair and pair[0] <= 12 and pair[1] < 60 or value and len(ws) == 1 and value[0] <= 12):
+        clock = f"{pair[0]}:{pair[1]:02d}" if pair else value[1]
+        return _Number(start, end, clock + ("" if after[0] == " " else " "), 0, True)
+    if pair:
+        h, mm = pair
+        if _STREET.match(after):
+            return _Number(start, end, f"{h}{mm:02d}", h * 100 + mm, True)
+        if left in _CLOCK_BEFORE and h <= 12 and mm < 60 and _CLOCK_AFTER.match(after):
+            return _Number(start, end, f"{h}:{mm:02d}", 0, True)
+        if 16 <= h <= 20 and (left in _YEAR_BEFORE or _DATE_BEFORE.search(before)
+                              or h < 20 and re.match(r"\s*(?:$|[.,;!?])", after)):
+            return _Number(start, end, f"{h}{mm:02d}", h * 100 + mm, True)
+        return None
+    if value is None:
+        return None
+    v, digits = value
+    article = ws[0] in NUMBER_SCALES
+    if article:  # "a hundred and fifty", but not "a few hundred"
+        if left != "a" or v in (100, 1000) and not re.match(r" dollars\b", after) or v == 101 or v >= 10 ** 6:
+            return None
+        start = before.rstrip().rfind(before.split()[-1])
+    if "point" in ws and ws[0] == "one" and left == "at":
+        return None  # "at one point five people left"
+    money = re.match(r" (dollars|cents)\b(?: and ((?:\w+[ -])?\w+) cents\b)?", after)
+    if money and money.group(1) == "dollars" and not (re.search(r"\bfeels? like\W+$", before[:start])):
+        cents = money.group(2) and _under_hundred(re.split(r"[ -]", money.group(2).lower()))
+        if cents and "." not in digits:
+            return _Number(start, end + money.end(), f"${digits}.{cents[0]:02d}", v, True)
+        return _Number(start, end + money.end(1), f"${digits}", v, True)
+    if money and money.group(1) == "cents" or re.match(r" percent\b", after):
+        if v >= 10 and v != 100 or "point" in ws or re.match(r" percent\b", after) and v < 10:
+            return _Number(start, end, digits, v, True)
+        return None
+    if _STREET.match(after) and v >= 10:
+        return _Number(start, end, digits.replace(",", ""), v, True)
+    if left in MONTHS and before.rstrip()[-len(left)].isupper() and v <= 31 and len(before.split()) > 1:
+        return _Number(start, end, digits, v, True)
+    clear = "point" in ws or len(ws) > 1 and v > 20 and v not in (100, 1000, 10 ** 6, 10 ** 9)
+    if not clear or opens or said[0].isupper():
+        return _Number(start, end, digits, v, False)
+    if 1900 <= v < 2100 and left in _YEAR_BEFORE:
+        digits = digits.replace(",", "")
+    return _Number(start, end, digits, v, True)
+
+
+_ORDINAL = "|".join(ORDINALS)
+_LATE = {"eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15, "sixteenth": 16, "seventeenth": 17,
+         "eighteenth": 18, "nineteenth": 19, "twentieth": 20, "thirtieth": 30}
+_DAY = rf"(?:(?:twenty|thirty)[ -](?:{_ORDINAL})|{'|'.join(_LATE)}|{_ORDINAL})"
+_MONTH_DAY = re.compile(rf"\b({_MONTH}) ({_DAY})(?=\s*(?:$|[.,;:!?\n]|(?:at|to|through|until|and|or|in|for|from|is|was)\b))", re.IGNORECASE)
+_DAY_OF = re.compile(rf"\b(the )({_DAY})( of (?:{_MONTH}))\b", re.IGNORECASE)
+
+
+def _day(said: str) -> int:
+    v = 0
+    for w in re.split(r"[ -]", said.lower()):
+        v += _LATE.get(w) or ORDINALS.get(w) or NUMBER_WORDS[w]
+    return v
+
+
+def _nth(n: int) -> str:
+    return f"{n}{'th' if 10 < n < 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _month_day(m: re.Match[str]) -> str:
+    n = _day(m.group(2))
+    return m.group(0) if n > 31 or not m.group(1)[0].isupper() else f"{m.group(1)} {_nth(n)}"
+
+
+def _day_of(m: re.Match[str]) -> str:
+    n = _day(m.group(2))
+    return m.group(0) if n > 31 or n < 10 else m.group(1) + _nth(n) + m.group(3)
+
+
+_BETWEEN = re.compile(r" (?:to|or|and|through) (?:a )?$")
+
+
+def in_digits(text: str) -> str:
+    """The text with its clear numbers in digits."""
+    if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):
+        return text
+    text = _SPELLED.sub(_spelled, text)
+    text = _DAY_OF.sub(_day_of, _MONTH_DAY.sub(_month_day, text))
+    found: list[_Number] = []
+    for m in _RUN.finditer(text):
+        n = _read(m, text)
+        if n and not (found and found[-1].changed and n.start < found[-1].end):  # "$19.99" took the cents as well
+            found.append(n)
+    for a, b in zip(found, found[1:]):
+        # "twenty to thirty dollars": both or none; "two or three hundred": none, the first counts hundreds as well
+        between = text[a.end: b.start]
+        if re.fullmatch(r" (?:to|or|and|through) ", between) and a.changed != b.changed:
+            if a.value < 10 <= b.value / 10 or b.changed and a.value < 10 and b.value >= 100:
+                a.changed = b.changed = False
+            else:
+                a.changed = b.changed = True
+                if b.new.startswith("$") and not a.new.startswith("$"):
+                    a.new = "$" + a.new
+    out, pos = "", 0
+    for n in found:
+        if n.changed:
+            out, pos = out + text[pos: n.start] + n.new, n.end
+    return out + text[pos:]

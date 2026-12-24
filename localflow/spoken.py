@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .words import DETERMINERS, FUNCTION_WORDS, LOOSE_DETERMINERS, MODALS, ORDINALS, PREPOSITIONS, PRONOUNS, is_abbreviation, is_number, plain
+from .words import AUXILIARIES, DETERMINERS, FUNCTION_WORDS, LOOSE_DETERMINERS, MODALS, ORDINALS, PREPOSITIONS, PRONOUNS, is_abbreviation, is_number, plain
 
 # (phrase, symbol, mode). The mode is the spacing around the symbol:
 #   punct   attach to previous word, space after      ("hello comma world" -> "hello, world")
@@ -150,7 +150,7 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     first = not before_it or before_it[-1] in ".!?\n" and not is_abbreviation(before_it, len(before_it) - 1)
     if first and nxt and h.phrase in _NEVER_FIRST and not another:
         return h.phrase == "slash" and not before_it and bool(re.fullmatch(r"[ \t]+[\w-]+\W*", rest))  # "/help"
-    if p1 and h.mode in ("punct", "spaced", "join") and text[h.start].isupper() and _before(text, h.start, 1)[0][0].isupper():
+    if p1 and not another and h.mode in ("punct", "spaced", "join") and text[h.start].isupper() and _before(text, h.start, 1)[0][0].isupper():
         return False  # "Rainbow Dash"
     if h.phrase.endswith((" sign", " symbol")) and (nxt in _SIGN_NEXT or nxt == "in" and re.match(
             r"[ \t]+in[ \t]+(?:to|with|here|now|first)\b", rest)):
@@ -181,6 +181,8 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     if h.phrase == "full stop":
         return p1 not in {"to", "a"}
     before, after = _WORD_USES.get(h.phrase, (set(), set()))
+    if h.phrase == "colon" and (p1.endswith(("'s", "s'")) or nxt in AUXILIARIES | {"looked", "looks"}):
+        return False  # "the patient's colon looked fine"
     if p1 in before or nxt in after or (before & PRONOUNS and re.search(r"'(?:d|ll)$", p1)):
         return False
     if h.phrase in ("dash", "hyphen", "at sign", "at symbol") and not nxt and not another:

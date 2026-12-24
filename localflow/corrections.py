@@ -24,7 +24,7 @@ _CONFIGURED = {
     "i mean": WEAK, "actually": WEAK,
 }
 _BUILT_IN = {
-    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "rather": WEAK, "make that": STRONG,
+    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "or actually": STRONG, "rather": WEAK, "make that": STRONG,
     "make it": WEAK, "no make that": STRONG, "no make it": STRONG, "i'm sorry": WEAK, "excuse me": WEAK, "oh": WEAK,
 }
 # everyday words that correct something only when the speaker pauses after them: "Monday, no, Tuesday" does, "no Monday
@@ -191,9 +191,13 @@ def _resolve(text: str, cue: _Cue) -> str | None:
     mark = before[-1] if before and before[-1] in ",.;:!?-\u2013\u2014" else ""
     follow = text[cue.end: after]
     set_off = bool(mark) and mark not in "?!"
-    if mark == "?" and cue.strength < ERASE:
-        return None  # a question and its answer
     a_start = _sentence_start(text, cue.start)
+    if mark == "?" and cue.strength < ERASE:
+        old, new = _tokens(text, a_start, cue.start)[-1:], _tokens(text, after, len(text))
+        if (old and new and _kind(old[0]) and _kind(old[0]) == _kind(new[0]) and {"wait", "sorry", "i mean"} & {p for q in cue.phrases for p in (q, q.split()[-1])}
+                and re.match(r"\s*(?:[.?]|$)", text[new[0].end:])):
+            return text[: old[0].start] + new[0].raw + "?" + re.sub(r"^\s*[.?]", "", text[new[0].end:])  # "On Monday? Wait, Tuesday."
+        return None  # a question and its answer
     a = _tokens(text, a_start, cue.start)
     ends = [e for e in sentence_ends(text) if e > after]
     b_end = ends[0] if ends else len(text)
@@ -266,10 +270,11 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
     if first in PREPOSITIONS or first in DETERMINERS:
         if cue.phrases == ("actually",):
             return None  # "I live in Ohio, actually in Dayton"
-        if len(old) > (8 if cue.strength == ERASE else 6) or len(chunk) > 6:
+        part = chunk[: next((k for k in range(2, len(chunk)) if chunk[k].low in PREPOSITIONS), len(chunk))]  # "to the right side of the room"
+        if len(old) > (8 if cue.strength == ERASE else 6) or len(part) > 6:
             return None
         to_whom = len(old) == len(chunk) == 2 and chunk[1].low in PRONOUNS and old[1].low in PRONOUNS  # "for me, I mean for us"
-        if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in chunk) and cue.strength < ERASE and not to_whom:
+        if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in part) and cue.strength < ERASE and not to_whom:
             return None
         # what follows the replaced phrase stays: "to Mark on Friday, no wait, to Sarah"
         cut = len(old)
@@ -286,7 +291,7 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
             if rest[0].low in [t.low for t in chunk[1:]] or rest[0].low in again[:4]:
                 rest = []  # said again as well
         if not rest:
-            if len(chunk) > len(old) + 3:
+            if len(part) > len(old) + 3:
                 return None
             return join(old[0].start, b[0].start, new=b[0].start)
         end = chunk[-1].end
@@ -304,10 +309,11 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
             return None
         if same == 1 and len(b) > 2 and b[1].low in ("it", "them", "him", "her") and len(old) > 1 and old[1].low not in PRONOUNS:
             # "Send the files to accounting, wait, send them to legal": what "them" stands for must stay
-            k = next((k for k in range(2, len(old)) if old[k].low in PREPOSITIONS), len(old))
+            # "Send it today, wait, send it tomorrow": the new time takes the place of the old one
+            k = next((k for k in range(2, len(old)) if old[k].low in PREPOSITIONS or _kind(old[k]) and _kind(old[k]) == _kind(b[2])), len(old))
             return text[: old[k - 1].end] + text[b[1].end:]
         return join(old[0].start, b[0].start, new=b[0].start)
-    if "or rather" in cue.phrases:
+    if {"or rather", "or actually"} & set(cue.phrases):
         return None  # "I like tea, or rather, I like the smell of it"
     need = 1 if cue.strength == ERASE else (2 if cue.strength == STRONG and mark != "." else 3)
     if cue.strength == STRONG and first == "let's":
@@ -332,6 +338,8 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
         new = b[skip]
     if skip == 0 or hedge is None or b[skip - 1].low not in _HEDGES or not _kind(new):
         hedge = None
+    if hedge is not None and any(t.low in PREPOSITIONS for t in a[-3:-1]) and b[0].low == "closer":
+        return None  # "at noon, actually closer to one"
     touching = not set_off and not re.search(r"\w", text[a[-1].end: cue.start])
     kind = _kind(new)
     end_of_new = new.end
@@ -399,9 +407,12 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
 def _one_word(text: str, cue: _Cue) -> str | None:
     """ "buy apples, no wait, oranges": one plain word for the last one."""
     before = text[: cue.start].rstrip()
-    if cue.strength < STRONG or not before or before[-1] != ",":
+    if not before or before[-1] != ",":
         return None
     after = re.compile(_GAP).match(text, cue.end).end()
+    weak = cue.strength < STRONG
+    if weak and "," not in text[cue.end: after]:
+        return None
     a = _tokens(text, _sentence_start(text, cue.start), cue.start)
     ends = [e for e in sentence_ends(text) if e > after]
     chunk = _chunk(_tokens(text, after, ends[0] if ends else len(text)), text)
@@ -412,6 +423,9 @@ def _one_word(text: str, cue: _Cue) -> str | None:
         return None
     if old.low.endswith("s") != new.low.endswith("s") and cue.strength < ERASE:
         return None
+    if weak and (len(a) < 2 or a[-2].low not in VERBS | DETERMINERS | {"need", "want"} or new.low in VERBS or new.low.endswith(("ed", "ing", "ly"))
+                 or old.low in VERBS or not re.match(r"\s*(?:[.,?]|$)", text[new.end:])):
+        return None  # "buy apples, no, oranges", but not "I asked for help, no, begged"
     return _joined(text, old.start, new.start, new.end, "", in_list=text[a[0].start: cue.start].count(",") >= 2, set_off=True)
 
 

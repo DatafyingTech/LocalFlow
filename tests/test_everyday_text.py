@@ -143,7 +143,6 @@ def test_typed_as_a_person_would(cfg, said, typed):
     "Yes, yes, I know.",
     "Hear, hear!",
     "I said that that's fine.",
-    "We we need it.",
     "It's a win win.",
     "My my, how you've grown.",
     "Mm-hmm, I agree.",

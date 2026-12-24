@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import re
 
-from .words import AUXILIARIES, CONJUNCTIONS, DETERMINERS, PRONOUNS, plain, sentences, upper_first
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, is_number, plain, sentences, two_clauses,
+                    upper_first)
 
 # Said of a person or a thing on its own ("he was really tired"), so "like" before it compares nothing. After any
 # other word it may: "it was like really being there", "like very old wine", "like super glue".
@@ -63,49 +64,156 @@ def _certain(sentence: str, before: str, last: bool) -> str:
     return sentence
 
 
-_HANGING = {"the", "a", "an", "my", "your", "our", "their", "and", "because"}  # no sentence ends here
+# ---------------------------------------------------------------- sentences that were started again
+_ARTICLES = {"the", "a", "an", "my", "your", "our", "their"}
+_SUBJECTS = {"i", "he", "she", "we", "they"}
+# nothing ends with one of these, so what follows a pause after them is a new start
+_HANGING = _ARTICLES | _SUBJECTS | {"and", "or", "but", "because", "if", "that", "to"}
 _SEARCHING = {"don't", "think", "guess", "mean", "forget", "forgot", "know", "can't", "wonder"}  # "the, I don't know, the blue one"
+_CALLS = {"thank", "come", "stop", "look", "hurry", "go", "wait", "bye", "knock", "no", "yes", "ha", "la", "please"}  # "come on, come on"
+_SMALL = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
+          "want", "think", "need", "know"}) - {"over"}
+_SAID = re.compile(r"[\w'\u2019]+(?:[-.,:/@&][\w'\u2019]+)*")
+_PAUSE = re.compile(r"\s*(?:,|\.\.\.|\u2026|\s[-\u2013\u2014]+(?=\s)|\u2014)\s*")
+
+
+class _Words:
+    """The words of a text, and what stands between them."""
+
+    def __init__(self, text: str):
+        found = list(_SAID.finditer(text))
+        self.text = text
+        self.start, self.end = [m.start() for m in found], [m.end() for m in found]
+        self.low = [plain(m.group(0)) for m in found]
+
+    def gap(self, i: int) -> str:
+        """What stands after word i, up to the next word."""
+        return self.text[self.end[i]: self.start[i + 1] if i + 1 < len(self.start) else len(self.text)]
+
+    def paused(self, i: int) -> bool:
+        return bool(_PAUSE.fullmatch(self.gap(i)))
+
+    def runs(self, i: int, j: int) -> bool:
+        """Do the words i to j follow each other without a mark?"""
+        return all(self.gap(k).isspace() for k in range(i, j))
+
+    def without(self, i: int, j: int) -> str:
+        """The text without the words i to j and what stands after them."""
+        rest = self.text[self.start[j + 1]:]
+        return self.text[: self.start[i]] + (upper_first(rest) if self.text[self.start[i]].isupper() else rest)
+
+
+def _is_restart(w: _Words, i: int, k: int) -> bool:
+    """The k words from i on are said twice. Was that a new start, or was it meant ("come on, come on", "if I can, I can help")?"""
+    said, last = w.low[i: i + k], w.low[i + k - 1]
+    after = i + 2 * k
+    if after >= len(w.low) or not (w.runs(i, i + k - 1) and w.runs(i + k, after - 1)):
+        return False
+    if any(is_number(x) for x in said) or said[0] in _CALLS or {"no", "yes"} & set(said):
+        return False
+    if all(w.text[w.start[x]].isupper() for x in range(i, i + k)):
+        return False  # "New York, New York is a big city"
+    hanging = last in _HANGING | {"is", "was", "are"} or said[0] in ("what", "where", "how") and last in ("you", "it")
+    if not (w.gap(after - 1).isspace() or hanging and w.paused(after - 1)):
+        return False
+    before = w.text[: w.start[i]]
+    starts = not before.strip() or before.rstrip()[-1] in ".!?\n,;:" or w.low[i - 1] in ("and", "but", "so")
+    gap = w.gap(i + k - 1)
+    if gap.isspace():
+        if two_clauses(before):
+            return False  # "if you want to do it do it now"
+        opens = not before.strip() or before.rstrip()[-1] in ".!?\n"
+        if k <= 4 and all(x in _SMALL for x in said):
+            return not (said[0] in AUXILIARIES | MODALS and not opens or said[0] in ("if", "when", "what", "how"))
+        return k >= 3 and len(set(said)) == k and starts and (k >= 4 or last in _HANGING or last in ("is", "was", "are"))
+    if gap.strip() == ".":
+        return starts and hanging
+    if not w.paused(i + k - 1):
+        return False
+    return starts or not two_clauses(before) and (hanging or last in PREPOSITIONS | AUXILIARIES | MODALS)
+
+
+def drop_repeats(text: str) -> str:
+    """ "The thing is, the thing is that we" -> "The thing is that we". The same words twice in a row, then more."""
+    w, i = _Words(text), 0
+    while i < len(w.low):
+        for k in range(min(9, (len(w.low) - i) // 2), 1, -1):
+            if w.low[i] == w.low[i + k] and w.low[i: i + k] == w.low[i + k: i + 2 * k] and _is_restart(w, i, k):
+                w = _Words(w.without(i, i + k - 1))
+                break
+        else:
+            i += 1
+    return w.text
+
+
+def _new_start(w: _Words, j: int) -> int | None:
+    """The first word of a start that was given up at the pause after word j, or None."""
+    low, last, new = w.low, w.low[j], j + 1
+    if new + 4 > len(low) or not w.runs(new, new + 2) or last not in _HANGING | PREPOSITIONS:
+        return None  # "the, I don't know, the blue one", "the man to whom I, to my shame, lied"
+    begin = j
+    while begin and w.gap(begin - 1).isspace():
+        begin -= 1
+    n = j - begin + 1
+    if any(ch.isdigit() for ch in w.text[w.start[begin]: w.end[j]]) or low[new] in _SUBJECTS and low[new + 1] in _SEARCHING:
+        return None
+    if last in _ARTICLES:  # "Can you open the, can you check the door?"
+        i = next((i for i in range(j - 1, max(begin, j - 8) - 1, -1) if low[i] == low[new]), None)
+        if i is not None and low[new] not in CONJUNCTIONS | DETERMINERS and not CONJUNCTIONS & set(low[i + 1: j]):
+            return i
+    if last in _SUBJECTS and n > 1 and low[j - 1] == low[new] and low[new] not in ("and", "or", "but", "nor", "than", "as", "to"):
+        return j - 1  # "what I, what we did"
+    if (n > 3 and last in _ARTICLES | PREPOSITIONS and low[new: new + n][-1] == last and len(low) > new + n
+            and sum(a != b for a, b in zip(low[begin: j + 1], low[new:])) == 1 and low[begin] == low[new]):
+        return begin  # "The best way to, the easiest way to get there"
+    if last in PREPOSITIONS and 3 <= n <= 7 and low[begin: begin + 2] == low[new: new + 2] and not (
+            set(low[begin + 1: j]) & (CONJUNCTIONS | _SUBJECTS | {"what", "you", "it"})):
+        return begin  # "We drove to, we drove all the way"
+    return None
 
 
 def _restarts(sentence: str) -> str:
-    """"Can you open the, can you check the door?" -> "Can you check the door?" """
-    m = re.match(r"([^,]{3,60}), (\S.*)$", sentence, re.DOTALL)
-    if not m:
-        return sentence
-    old, new = [plain(w) for w in m.group(1).split()], [plain(w) for w in m.group(2).split()]
-    if len(old) < 3 or len(old) > 7 or len(new) < 4 or old[-1] not in _HANGING or old[0] != new[0]:
-        return sentence
-    if new[0] in PRONOUNS and new[1] in _SEARCHING or CONJUNCTIONS & set(old[:-1]) or re.search(r"\d", m.group(1)):
-        return sentence
-    if new[1] != old[1] and new[0] not in PRONOUNS:
-        return sentence
-    return upper_first(m.group(2)) if sentence[0].isupper() else m.group(2)
+    """A start that was given up for another one: only what nobody could finish that way is taken out."""
+    w, j = _Words(sentence), 0
+    while j < len(w.low) - 1:
+        i = _new_start(w, j) if w.paused(j) else None
+        if i is None:
+            j += 1
+        else:
+            w, j = _Words(w.without(i, j)), i
+    return w.text
 
 
-_NEXT_CLAUSE = re.compile(
-    r"(?:,)? (?=(?:and|but|so) (?:then )?(?:i|he|she|we|they|it|there) (?!(?:and|or)\b)[a-z']+)|(?:,)? (?=and then (?:a|the|my|our) \w)")
+# ---------------------------------------------------------------- sentences without end
+_SUBJECT = (r"(?:(?:i|he|she|we|they|it|there|you|nobody|everybody)(?:'\w+)? (?!(?:and|or)\b)[a-z']+|"
+            r"(?:the|my|our|his|her|their) [a-z]+ (?:is|are|was|were|has|have|had|will|would|can|could|should|did|does|didn't|doesn't|won't|"
+            r"can't|couldn't|wasn't|isn't|aren't|weren't|[a-z]{2,}(?:ed|es)|leaves|starts|said|says|wants|needs|came|went|got|took|told|made)\b)")
+_JOINT = re.compile(rf"(?<!\band)(?<!\bbut),? (?=(?:and|but|so) (?:then |so |now |also )?{_SUBJECT})", re.IGNORECASE)
 _NEEDS_MAIN = {"if", "when", "because", "while", "although", "since", "once", "after", "before", "unless", "until", "as", "whenever",
                "where", "what", "whether"}
-_ENDLESS, _SIDE = 40, 10  # words
+_ENDLESS, _SIDE = 32, 10  # words
 
 
 def _full_stops(sentence: str) -> str:
-    """A full stop before "and then we ..." in a sentence without end. No word changes."""
+    """Full stops in a sentence that goes on and on: "... and then we ... and he ... so I ...". No word changes.
+
+    Only where a whole clause starts, and only when there are at least three of them: a long sentence with
+    one or two is a good sentence."""
     if len(sentence.split()) < _ENDLESS or plain(sentence.split()[0]) in _NEEDS_MAIN or sentence.rstrip()[-1:] == "?":
         return sentence
-    out, rest = "", sentence
-    while len(rest.split()) >= _SIDE * 2:
-        for m in _NEXT_CLAUSE.finditer(rest):
-            left, right = rest[: m.start()].split(), rest[m.end():].split()
-            # inside "he said that ... and he ..." or "if ... and we ..." the second half belongs to the first
-            open_clause = {plain(w) for w in left} & {"if", "when", "that", "whether", "because", "unless", "while"}
-            if len(left) >= _SIDE and len(right) >= _SIDE and not open_clause:
-                out += rest[: m.start()].rstrip(" ,") + ". "
-                rest = upper_first(rest[m.end():])
-                break
-        else:
-            break
-    return out + rest
+    joints = list(_JOINT.finditer(sentence))
+    if len(joints) < 3:
+        return sentence
+    out, begin, clause = "", 0, 0
+    for m in joints:
+        # in "he said that ... and he ..." or "if ... and we ..." the second half belongs to the first
+        open_words = {plain(x) for x in sentence[clause: m.start()].split()} & {"if", "when", "that", "whether", "because", "unless", "while"}
+        still_open = open_words and not (open_words == {"that"} and re.match(r"(?:and )?so\b|but\b", sentence[m.end():], re.IGNORECASE))
+        if (len(sentence[begin: m.start()].split()) >= _SIDE and len(sentence[m.end():].split()) >= _SIDE and not still_open):
+            out += upper_first(sentence[begin: m.start()]) + ". "
+            begin = m.end()
+        clause = m.end()
+    return out + upper_first(sentence[begin:]) if out else sentence
 
 
 def tidy_rambling(text: str) -> str:

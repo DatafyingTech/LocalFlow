@@ -62,7 +62,7 @@ def test_a_clear_correction_replaces_only_what_it_corrects(said, typed):
     "I said no, and I meant it.",
     "There are two problems. No, really.",
     "Actually, Tuesday works.",
-    "It was actually five dollars.",
+    "It was actually 5 dollars.",
     "I meant to call you yesterday.",
     "I'm sorry, Tuesday doesn't work.",
     "We went on Monday. Sorry, I forgot to tell you.",

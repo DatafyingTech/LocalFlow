@@ -15,8 +15,8 @@ def clean(said, **cfg):
 
 @pytest.mark.parametrize("said", [
     "It's a hundred percent, sign here please.",
-    "We are ninety percent sign the papers and we are done.",
-    "He gave me ten percent, sign it today.",
+    "We are 90 percent sign the papers and we are done.",
+    "He gave me 10 percent, sign it today.",
     "Turn left at sign number four.",
     "Meet me at sign up at noon.",
     "We stopped at sign after sign.",
