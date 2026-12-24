@@ -118,8 +118,8 @@ class Writer:
 
     `busy`: somebody dictates or is in a call. `done` gets the transcript, its notes, or None and what to
     tell the user, and the `why` of `add`. It is not called when the app closes. What it returns is called
-    when `writing` is over. `rename` may give the
-    transcript a name with what the call was about, and returns the name it has now."""
+    when `writing` is over. `rename` may give the transcript a name with what the call was about, and returns
+    the name it has now."""
 
     def __init__(self, cfg: dict[str, Any], model: Any, *, busy: Callable[[], bool],
                  done: Callable[[Path, Path | None, str, str], Callable[[], None] | None],
