@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, VERBS, is_number, plain, sentences, two_clauses,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, PREPOSITIONS, PRONOUNS, VERBS, is_number, plain, sentences, two_clauses,
                     upper_first)
 
 # Said of a person or a thing on its own ("he was really tired"), so "like" before it compares nothing. After any
@@ -69,7 +69,7 @@ _ARTICLES = {"the", "a", "an", "my", "your", "our", "their"}
 _SUBJECTS = {"i", "he", "she", "we", "they"}
 # nothing ends with one of these, so what follows a pause after them is a new start
 _HANGING = _ARTICLES | _SUBJECTS | {"and", "or", "but", "because", "if", "that", "to"}
-_OPENERS = {"and", "but", "so", "well", "then", "now", "basically", "actually", "yeah", "okay", "anyway"}
+_OPENERS = {"and", "but", "so", "well", "then", "now", "basically", "actually", "yeah", "okay", "anyway", "honestly", "maybe"}
 _INTRODUCES = {"that", "because", "if", "when", "while", "since"}  # a clause follows, so "the server, the server ..." is its subject
 _CLAUSE_STARTS = {"if", "when", "while", "because", "after", "before", "once", "what", "where", "you"}
 _SEARCHING = {"don't", "think", "guess", "mean", "forget", "forgot", "know", "can't", "wonder"}  # "the, I don't know, the blue one"
@@ -116,6 +116,7 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
     starts = opens or before.rstrip()[-1] in ",;:" or w.low[i - 1] in _OPENERS or first in DETERMINERS and w.low[i - 1] in _INTRODUCES
     hanging = (last in _HANGING | DETERMINERS | {"is", "was", "are"} or first in ("what", "where", "how") and last in ("you", "it")
                or last in ("just", "really", "probably") and first in _SUBJECTS | AUXILIARIES
+               or last.endswith("n't") and first in _SUBJECTS or first == "who" and last in AUXILIARIES | MODALS
                or last == "no" and first in ("there's", "there", "it's", "has", "have", "is"))  # "there's no, there's no sign"
     if is_number(first) or sum(map(is_number, said)) * 3 > k or "yes" in said or "no" in said and not hanging and (starts or first != "no"):
         return False
@@ -132,14 +133,14 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
             return False  # "if you want to do it do it now"
         if k <= 4 and all(x in _SMALL for x in said):
             return not (first in AUXILIARIES | MODALS and not opens or first in ("if", "when", "what", "how"))
-        return k >= 3 and len(set(said)) == k and starts and (k >= 4 or hanging)
+        return k >= 3 and len(set(said)) == k and starts and (k >= 4 or hanging or opens)
     if gap.strip() == ".":
         return opens and (hanging or k > 2)
     if not w.paused(i + k - 1):
         return False
     # "a lot better, a lot better than last year"; but "the day we met, we met twice", "that is what I said, what I said was wrong"
     clause = first in _SUBJECTS | {"it", "you", "there", "what", "who", "how", "that"} or last in ("it", "you")
-    if not (starts or hanging) and w.low[after] not in PREPOSITIONS | {"that", "who", "which", "than", "where", "when", "if", "because"}:
+    if not (starts or hanging) and (first in DETERMINERS or first not in FUNCTION_WORDS) and w.low[after] not in PREPOSITIONS | {"that", "who", "which", "than", "where", "when", "if", "because"}:
         return False  # "I'd rather have a small one, a small one is easier to clean"
     return starts or last in _ARTICLES or first in VERBS and last in PREPOSITIONS or not two_clauses(before) and (hanging or not clause)
 
@@ -176,6 +177,9 @@ def _new_start(w: _Words, j: int) -> int | None:
     you = _SUBJECTS | {"you", "it"}
     if n == 2 and old[0] in asks and last in you and low[new] in asks and low[new + 1] in you | {"this", "that", "there", "the"}:
         return begin  # "Do you, have you heard back from them?"
+    if 1 < n < 4 and w.runs(new, new + 3) and old[0] in asks and old[1] in you and last in you | {"still", "maybe", "just"} and low[new] in (
+            _SUBJECTS | {"i'd", "i'll", "i'm", "what", "when", "where", "how", "why", "do", "can", "could", "is", "are"}):
+        return begin  # "Can we, I'd like to move it", "Are we still, what time are we meeting?"
     if n == 2 and old[0] == low[new] in _SUBJECTS and (last, low[new + 1]) in _SOFTER:
         return begin  # "We can, we could always rent one"
     if n == 2 and low[new] == "let's" and old[0] in ("we'll", "we") and last == low[new + 1]:

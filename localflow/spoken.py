@@ -234,6 +234,9 @@ _JOIN = r"(?:dot|dash|hyphen|underscore|(?:forward )?slash|backslash|at(?: sign)
 _ADDRESS_RUN = re.compile(rf"(?<![\w'’@/.-])[\w]+(?:[._/-]\w+)*(?:[ \t]+{_JOIN}[ \t]+\w+(?:[._/-]\w+)*)+(?![\w'’])", re.IGNORECASE)
 
 
+_NAMED = re.compile(r"\b(?:called|named|branch|tag|repo|repository|package|check ?out|push(?: it)? to|merge|file name is|user ?name is)\s+$", re.IGNORECASE)
+
+
 def _join_address(m: re.Match[str]) -> str:
     """ "sarah dot miller at example dot com", "clean underscore up dot py": the symbols of an address or a file name.
     A run of words and symbol words is one only if it holds a domain or the ending of a file."""
@@ -248,7 +251,8 @@ def _join_address(m: re.Match[str]) -> str:
         joins.pop(0)
         parts = parts[2:]
     ends = [w for w, j in zip(words[1:], joins) if j == "dot"] + [w.rsplit(".", 1)[-1] for w in words if "." in w]
-    if not joins or joins.count("at") + joins.count("at sign") > 1 or not any(re.fullmatch(rf"(?:{_DOMAIN}|{_FILE}|net)", e, re.IGNORECASE) for e in ends):
+    named = _NAMED.search(before + lead) and "at" not in joins and not any(plain(x) in FUNCTION_WORDS - {"up", "off", "out", "down", "new", "no"} for x in words)
+    if not joins or joins.count("at") + joins.count("at sign") > 1 or not named and not any(re.fullmatch(rf"(?:{_DOMAIN}|{_FILE}|net)", e, re.IGNORECASE) for e in ends):
         return m.group(0)
     return lead + words[0] + "".join(_JOINS[j] + w for j, w in zip(joins, words[1:]))
 

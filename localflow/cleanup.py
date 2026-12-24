@@ -39,7 +39,7 @@ _STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "make", "tak
                     "like", "said", "went", "got", "please"}
 _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
 # a pause between two of these is a stutter as well ("just, just roll it back"); "in, in his socks" may be meant
-_ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until"}
+_ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until", "honestly", "basically", "anyway"}
 _GOES_ON = PRONOUNS | DETERMINERS | AUXILIARIES | {"yeah", "so", "what", "how", "when", "where", "did", "do", "can", "could", "would", "here's"}
 _BEFORE_SUBJECT = {"that", "because", "if", "when", "and", "but", "so", "while", "since"}
 _SMALL_WORDS = _NEVER_TWICE | _SELDOM_TWICE | PRONOUNS | DETERMINERS | PREPOSITIONS
@@ -115,7 +115,8 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
                 return m.group(0)  # "555, uh, 555 1234"
             if not shouted and re.search(r"\b[A-Z]{2,}\b", m.group(2)):
                 return m.group(0)  # "the ER the nurse works in"
-            if plain(m.group(1).split()[0]) in AUXILIARIES | {"did", "do", "does"} and two_clauses(m.string[: m.start()]):
+            clause = re.split(r"[.!?\n]", m.string[: m.start()])[-1]
+            if plain(m.group(1).split()[0]) in AUXILIARIES | {"did", "do", "does"} and re.search(r"(?i)\b(?:what|who|which|whatever|where|how)\b", clause):
                 return m.group(0)  # "what he did, uh, did not help"
             return m.group(1)
 
@@ -211,7 +212,7 @@ def collapse_repeats(text: str) -> str:
             return m.group(0)
         if "'" in w and w in AUXILIARIES and not w.endswith("n't"):
             return m.group(1)  # "it's, it's not that I don't care": no clause ends with one of these
-        if not before or before[-1] in ".!?\n":
+        if not before or before[-1] in ".!?\n" or w == "so" and before[-1] == ",":
             follow = (re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1].lower()
             if w in ("so", "okay", "ok", "hey") and follow in _GOES_ON:
                 return m.group(1)  # "So so the thing is", but "So, so many people"
@@ -247,6 +248,7 @@ def collapse_repeats(text: str) -> str:
         small = w in _SELDOM_TWICE and not paused and not two_clauses(m.string[: m.start()])
         return m.group(1) if small else m.group(0)
 
+    text = re.sub(r"\b([A-Za-z])-(?:\1-)+(?=\1\w)", lambda m: "", text, flags=re.IGNORECASE)  # "w-w-we have"
     text = drop_repeats(text)
     text = re.sub(r"\bI(?:,?[ \t]+I\b)+(?=[ \t]+[a-z'’]+(?![\w'’]*,))", "I", text)
     text = re.sub(r"\b([A-Za-z']{1,})(?:,?[ \t]+(\1)\b)+(?=[ \t]+\w)", one, text, flags=re.IGNORECASE)

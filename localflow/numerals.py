@@ -68,7 +68,7 @@ _STREET = re.compile(r"(?: (?:[NSEW]\.?|[A-Z][\w.']+)){1,3} (?:Street|St|Avenue|
 _CLOCK_BEFORE = {"at", "by", "until", "till", "around", "from", "before", "after", "to", "about"}
 _CLOCK_AFTER = re.compile(r"\s*(?:$|[.,;:!?\n]|(?:in the (?:morning|afternoon|evening)|tonight|tomorrow|today|at night|sharp|and|or|but|so|to|until|till|"
                           rf"on|because|if|when|with|for|instead|{'|'.join(WEEKDAYS)})\b)", re.IGNORECASE)
-_YEAR_BEFORE = {"in", "since", "of", "from", "until", "till", "by", "year", "before", "after", "during", "spring", "summer", "fall", "autumn",
+_YEAR_BEFORE = {"between", "in", "since", "of", "from", "until", "till", "by", "year", "before", "after", "during", "spring", "summer", "fall", "autumn",
                 "winter", *MONTHS}
 _DATE_BEFORE = re.compile(rf"\b(?:{_MONTH}) \d{{1,2}}(?:st|nd|rd|th)?,? ?$|\d(?:st|nd|rd|th) of (?:{_MONTH}),? ?$")
 
@@ -245,14 +245,13 @@ def _day_of(m: re.Match[str]) -> str:
 
 
 _LETTER_AND = re.compile(rf"\b((?:gate|room|seat|section|building|apartment|unit|bay|dock|terminal|exit|form|suite|aisle|level) [A-Z]) ((?:{_WORD})(?:[ -](?:{_WORD}))?)\b", re.IGNORECASE)
-_MEASURE = re.compile(r" (?:minutes?|hours?|days?|weeks?|months?|degrees|miles|feet|inches|yards|pounds|ounces|grams|kilos|gallons|people|percent)\b")
 
 
 def _digits_near(text: str, n: "_Number", found: "list[_Number]") -> bool:
-    """Is another number of the same sentence written in digits?"""
+    """Has another number of the same sentence been turned into digits?"""
     begin = max(text.rfind(c, 0, n.start) for c in ".!?\n") + 1
     end = min((e for e in (text.find(c, n.end) for c in ".!?\n") if e >= 0), default=len(text))
-    return bool(re.search(r"\d\d", text[begin: end])) or any(o.changed and o is not n and begin <= o.start < end for o in found)
+    return any(o.changed and o is not n and begin <= o.start < end for o in found)
 
 
 def _letter_and(m: re.Match[str]) -> str:
@@ -294,6 +293,8 @@ def in_digits(text: str) -> str:
     for a, b in zip(found, found[1:]):
         # "twenty to thirty dollars": both or none; "two or three hundred": none, the first counts hundreds as well
         between = text[a.end: b.start]
+        if a.changed and re.fullmatch(r"1[5-9]\d\d|20\d\d", a.new) and 1900 <= b.value < 2100 and len(between) < 6:
+            b.new, b.changed = b.new.replace(",", ""), True  # "between 1995 and 2004"
         if re.fullmatch(r" (?:to|or|and|through) ", between) and a.changed != b.changed:
             if a.value < 10 <= b.value / 10 or b.changed and a.value < 10 and b.value >= 100:
                 a.changed = b.changed = False
@@ -304,7 +305,7 @@ def in_digits(text: str) -> str:
     if found:
         for n in found:  # "bake it at 375 degrees for forty minutes": one way of writing them
             n.changed = n.changed or n.value >= 10 and n.value not in (100, 1000) and text[n.start].islower() and bool(
-                _MEASURE.match(text[n.end:])) and _digits_near(text, n, found)
+                re.match(r" [a-z]", text[n.end:])) and _digits_near(text, n, found)
     out, pos = "", 0
     for n in found:
         if n.changed:

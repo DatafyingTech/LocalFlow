@@ -291,6 +291,9 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
         if len(old) > (8 if cue.strength == ERASE else 6) or len(part) > 6:
             return None
         to_whom = len(old) == len(chunk) == 2 and chunk[1].low in PRONOUNS and old[1].low in PRONOUNS  # "for me, I mean for us"
+        if len(old) == 2 and i == 0 and len(chunk) > 3 and old[1].low != "bad" and first in DETERMINERS and chunk[1].low not in FUNCTION_WORDS and (
+                chunk[2].low in AUXILIARIES | MODALS):
+            return join(old[0].start, b[0].start, new=b[0].start)  # "My aunt, sorry, my cousin is watching the baby"
         if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in part) and cue.strength < ERASE and not to_whom:
             return None
         # what follows the replaced phrase stays: "to Mark on Friday, no wait, to Sarah"

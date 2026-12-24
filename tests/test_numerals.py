@@ -45,6 +45,8 @@ def clean(said):
     ("Ship it to two hundred and eighteen Maple Avenue.", "Ship it to 218 Maple Avenue."),
     ("There were three hundred and forty people.", "There were 340 people."),
     ("The rent goes up to one thousand three hundred and fifty dollars.", "The rent goes up to $1,350."),
+    ("Between nineteen ninety five and two thousand and four we lived in Ohio.", "Between 1995 and 2004 we lived in Ohio."),
+    ("We need two hundred and fifty feet of cable and twelve boxes.", "We need 250 feet of cable and 12 boxes."),
     ("Bake it at three hundred seventy five degrees for forty minutes.", "Bake it at 375 degrees for 40 minutes."),
 ])
 def test_clear_numbers_become_digits(said, wanted):
@@ -76,6 +78,7 @@ def test_clear_numbers_become_digits(said, wanted):
     "The stock closed at 9.30.",
     "Inflation is at 3.25 percent.",
     "Those are my two cents.",
+    "The meeting is at 9:15 and rarely takes longer than ten minutes.",
     "A few hundred dollars would help.",
     "Call 555-0123 or 555 555 0144.",
 ])
