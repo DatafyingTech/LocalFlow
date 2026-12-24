@@ -75,7 +75,19 @@ _ABOUT_THE_WORD = {"word", "words", "say", "says", "saying", "letter", "symbol",
 _THING_AFTER = {"key", "keys", "button", "symbol", "symbols", "character", "characters", "separator", "separators", "escapes"}
 _ADJECTIVES = {"long", "short", "brief", "same", "entire", "whole", "certain", "specific", "given", "initial", "early", "late",
                "longer", "shorter", "difficult", "busy", "quiet", "dry", "first", "second", "third", "last", "next", "previous",
-               "other", "final", "only", "single", "limited", "extended", "new", "old", "little", "small", "big", "red", "thin"}
+               "other", "final", "only", "single", "limited", "extended", "new", "old", "little", "small", "big", "red", "thin",
+               "rough", "tough", "hard", "good", "bad", "great", "dark", "slow", "fast", "free", "strange", "weird", "crazy", "heavy", "light",
+               "happy", "sad", "lean", "warm", "cold", "hot", "mild", "wild", "calm", "tense", "lonely", "scary", "easy", "healthy", "swollen",
+               "deep", "wide", "narrow", "sharp", "tiny", "huge", "nice", "simple", "sudden", "modern", "ancient", "recent", "rainy", "stormy",
+               "sunny", "chaotic", "hectic", "romantic", "classic", "historic", "intense", "stable", "bleak", "golden", "awkward", "uncertain",
+               "decent", "fine", "perfect", "boring", "exciting", "trying", "challenging", "frustrating", "confusing", "amazing", "interesting",
+               "wavy", "crooked", "stray", "missing", "wrong", "right", "mad", "worst", "best", "better", "worse", "similar", "particular", "different", "common", "popular", "unique", "special", "important", "clear", "plain", "random", "funny", "ugly"}
+_HOW_MUCH = {"very", "really", "pretty", "quite", "rather", "so", "such", "most", "more", "extremely", "truly", "fairly", "incredibly"}
+_LIKE_ADJECTIVES = re.compile(r"\w{2,}(?:ful|ous|less|ish)|\w{3,}(?:[nitr]al|tive|sive)|\w{4,}ed", re.IGNORECASE)
+_BUT_NOUNS = {"hospital", "animal", "terminal", "manual", "journal", "material", "capital", "rental", "festival", "arrival", "trial", "tutorial",
+              "memorial", "referral", "approval", "removal", "signal", "handful", "spoonful", "mouthful", "detective", "executive", "representative",
+              "relative", "native", "motive", "hundred", "finish", "publish", "rubbish", "radish", "fetal", "metal", "petal", "portal", "total",
+              "initiative", "alternative", "perspective", "incentive", "adhesive", "original", "criminal", "professional", "final", "canal"}
 _PERIOD_OF = {"trial", "grace", "notice", "waiting", "pay", "rental", "billing", "probation", "probationary", "transition",
               "holiday", "loan", "cooling", "cooldown", "payback", "warranty", "growth", "reporting", "incubation", "blackout",
               "vesting", "retention", "contract", "enrollment", "refund", "return", "booking", "accounting", "time", "class",
@@ -135,6 +147,20 @@ def _before(text: str, pos: int, n: int = 4) -> list[str]:
     return out
 
 
+def _is_adjective(word: str) -> bool:
+    return word in _ADJECTIVES or bool(_LIKE_ADJECTIVES.fullmatch(word)) and word not in _BUT_NOUNS
+
+
+def _in_noun_phrase(prev: list[str]) -> bool:
+    """ "a very rough", nearest word first: an article, and nothing but adjectives since. Not "the dog was scared"."""
+    for w in prev[1:4]:
+        if w in DETERMINERS:
+            return True
+        if not (_is_adjective(w) or w in _HOW_MUCH):
+            return False
+    return False
+
+
 def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | None) -> bool:
     prev = [plain(w) for w in _before(text, h.start)]
     p1, p2 = (prev + ["", ""])[:2]
@@ -150,7 +176,7 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     first = not before_it or before_it[-1] in ".!?\n" and not is_abbreviation(before_it, len(before_it) - 1)
     if first and nxt and h.phrase in _NEVER_FIRST and not another:
         return h.phrase == "slash" and not before_it and bool(re.fullmatch(r"[ \t]+[\w-]+\W*", rest))  # "/help"
-    if p1 and not another and h.mode in ("punct", "spaced", "join") and text[h.start].isupper() and _before(text, h.start, 1)[0][0].isupper():
+    if p1 and not another and h.phrase not in ("colon", "comma", "semicolon") and h.mode in ("punct", "spaced", "join") and text[h.start].isupper() and _before(text, h.start, 1)[0][0].isupper():
         return False  # "Rainbow Dash"
     if h.phrase.endswith((" sign", " symbol")) and (nxt in _SIGN_NEXT or nxt == "in" and re.match(
             r"[ \t]+in[ \t]+(?:to|with|here|now|first)\b", rest)):
@@ -172,8 +198,10 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
         return p1 in LOOSE_DETERMINERS and ends_here and p2 not in PREPOSITIONS and h.mode != "newline"
     if p1 == "no" and p2:
         return ends_here and p2 not in {"is", "was", "with", "has", "have", "are", "there's", "had"}
-    if p1 in _ADJECTIVES and any(p in DETERMINERS for p in prev[1:4]) and not another and (h.phrase != "period" or p1 != "final"):
-        return False
+    if _is_adjective(p1) and _in_noun_phrase(prev) and (h.phrase != "period" or p1 != "final"):
+        # nothing ends with "a rough", but "I like the red" may, when the speech model starts a new sentence after it
+        if p2 in ("a", "an") and p1 not in ("little", "second", "third") or not another and not nxt_raw[:1].isupper():
+            return False
     if h.mode == "newline":
         return nxt not in _LINE_NEXT and p1 not in {"to", "of"}
     if h.phrase == "period":

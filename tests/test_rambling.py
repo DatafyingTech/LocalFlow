@@ -60,6 +60,18 @@ def clean(said, **cfg):
     "It was a hard period for all of us.",
     "Our billing period starts on the first.",
     "Period costumes are expensive.",
+    "We went through a stressful period last spring.",
+    "It was a strange period, and I don't miss it.",
+    "We studied the colonial period today.",
+    "What a wonderful period that was.",
+    "My free period next semester is on Tuesdays.",
+    "She had a really heavy period last month.",
+    "He had a swollen colon last fall.",
+    "A healthy colon absorbs water.",
+    "There is a deep slash across the seat.",
+    "Use a different hashtag next time.",
+    "He put a crooked underscore in the name.",
+    "There was a mad dash this morning.",
     "The pound sign means number here.",
     "The dollar signs in his eyes were clear.",
     "I see a plus sign on the test.",
@@ -372,3 +384,19 @@ def test_an_endless_sentence_gets_full_stops_and_keeps_every_word():
 def test_it_can_be_switched_off():
     said = "I mean, he was like really tired."
     assert clean(said, remove_fillers=False) == said
+
+
+@pytest.mark.parametrize("said, wanted", [
+    ("I fed the dog period Then I went to work period", "I fed the dog. Then I went to work."),
+    ("She bought a car Period, It is blue Period.", "She bought a car. It is blue."),
+    ("We ate the cake period this morning it was gone.", "We ate the cake. This morning it was gone."),
+    ("I went to the hospital period this morning they called.", "I went to the hospital. This morning they called."),
+    ("The meeting was long period last week was harder period", "The meeting was long. Last week was harder."),
+    ("It was a rough period period", "It was a rough period."),
+    ("It was a rough period new paragraph We moved.", "It was a rough period.\n\nWe moved."),
+    ("The dog was scared comma so we left.", "The dog was scared, so we left."),
+    ("Reminder Colon, the pool is closed.", "Reminder: the pool is closed."),
+    ("The room dash the small one dash is free.", "The room - the small one - is free."),
+])
+def test_spoken_marks_after_words_that_look_like_adjectives(said, wanted):
+    assert clean(said) == wanted
