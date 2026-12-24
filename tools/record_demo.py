@@ -101,9 +101,9 @@ def listen() -> None:
     lines = [("Caller" if c["kind"] == "caller" else "Me", c["text"]) for c in said["call"]]
     hidden, secrets = callsecrets.hide(lines)
     with model._asking(lambda: False) as ask:
-        draft = callnotes.checked(notes_draft.draft(hidden, "Me", "Caller", ask), secrets)
+        draft = callnotes.checked(notes_draft.draft(hidden, "Me", ask), secrets)
     greet = callnotes.greeting(hidden, "Me", draft.greet, "")
-    said["notes"], said["email"], said["greet"] = [n.text for n in draft.notes], draft.email, greet
+    said["notes"], said["email"], said["greet"] = draft.notes, draft.email, greet
     SAID.write_text(json.dumps(said, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(SAID.read_text(encoding="utf-8"))
 
@@ -348,7 +348,7 @@ def notes(said: dict, saved: Image.Image) -> Scene:
     shown = press + 0.6
 
     def draw(f: Frame, t: float) -> None:
-        f.heading("After the call: notes for the ticket", "The transcript is saved. A small AI model on your computer drafts the rest, and you check it.", t / 0.5)
+        f.heading("After the call: a draft for your ticket", "The transcript is saved. As a trial, an AI model on your computer can draft notes. You check them.", t / 0.5)
         p = soft((t - shown) / 0.35)
         f.put(saved, (W - saved.width) // 2, 250, 1 - p)
         if p > 0:
