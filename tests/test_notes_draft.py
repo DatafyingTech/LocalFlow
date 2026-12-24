@@ -11,7 +11,7 @@ CALL = [("Me", "Service desk, this is Alex, how can I help?"),
         ("Me", "Please turn the printer off and on again."),
         ("Caller", "Done. It is starting up."),
         ("Me", "I just sent a test page. Is it there?"),
-        ("Caller", "Yes, it came out fine. Thank you!"),
+        ("Caller", "Yes, it came out fine. The printer works again. Thank you!"),
         ("Me", "If it comes back, we could replace the network cable. Bye, Sandra.")]
 
 ANSWER = """support: yes
@@ -20,14 +20,15 @@ problem: The printer showed error 49.
 did: Restarted the print spooler.
 caller did: Turned the printer off and on again.
 did: Sent a test page.
-result: The test page came out fine.
+result: The printer works again.
 {more}
-solved: yes"""
+solved: yes
+call: support"""
 
 
 def draft(more="", lines=CALL):
     asked = []
-    return notes_draft.draft(lines, "Me", "Caller", lambda messages, most: asked.append(messages) or ANSWER.format(more=more)), asked
+    return notes_draft.draft(lines, "Me", "Caller", lambda messages, most, penalty=1.0: asked.append(messages) or ANSWER.format(more=more)), asked
 
 
 def test_what_was_said_is_kept_and_the_email_says_no_more():
@@ -51,7 +52,7 @@ def test_what_nobody_said_is_dropped(more):
 @pytest.mark.parametrize("answer", ["", "I am sorry, I cannot help with that.", "{}", "did " * 400])
 def test_an_answer_without_facts_never_becomes_an_email(answer):
     with contextlib.suppress(ValueError):
-        assert notes_draft.draft(CALL, "Me", "Caller", lambda messages, most: answer).email == ""
+        assert notes_draft.draft(CALL, "Me", "Caller", lambda messages, most, penalty=1.0: answer).email == ""
 
 
 def test_a_private_call_gets_no_notes():
@@ -65,7 +66,7 @@ def test_the_app_passes_labels_and_interruptions_through(monkeypatch):
 
     @contextlib.contextmanager
     def asking(busy):
-        def ask(messages, most):
+        def ask(messages, most, penalty=1.0):
             assert "Agent:" not in str(messages[1:])
             if busy():
                 raise notesmodel.callname.Interrupted

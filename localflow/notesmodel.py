@@ -54,7 +54,8 @@ MEMORY_TEXT = "about 1.7 GB of free memory, only while it writes; with less it w
 TIME_TEXT = "about 1 to 2 minutes per call on a laptop, in the background; it makes way when you dictate"
 CONTEXT = 3072
 THREADS = 2
-NOT_AGAIN = {"repeat_penalty": 1.1, "repeat_last_n": 96}  # small models like to repeat themselves
+# small models like to repeat themselves
+NOT_AGAIN = {"dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 8, "dry_penalty_last_n": 160, "repeat_last_n": 96}
 
 SERVER = "llama-server.exe"
 START_S = 180.0
@@ -230,7 +231,7 @@ def _end_with_us(process: subprocess.Popen) -> Any:
     return lambda: k32.CloseHandle(ctypes.c_void_p(job))
 
 
-Ask = Callable[[list, int], str]  # (messages, most tokens) -> the answer
+Ask = Callable[[list, int, float], str]  # (messages, most tokens, repeat penalty) -> the answer
 
 
 def _start(port: int) -> list[str]:
@@ -276,9 +277,9 @@ def _own_server(busy: Callable[[], bool]) -> Iterator[Ask]:
     release = _end_with_us(process)
     address = f"http://127.0.0.1:{port}"
 
-    def ask(messages: list, max_tokens: int) -> str:
+    def ask(messages: list, max_tokens: int, penalty: float = 1.0) -> str:
         body = {"messages": messages, "stream": True, "temperature": 0, "top_k": 1, "max_tokens": max_tokens, "cache_prompt": True,
-                "chat_template_kwargs": {"enable_thinking": False}, **NOT_AGAIN}
+                "chat_template_kwargs": {"enable_thinking": False}, "repeat_penalty": penalty, **NOT_AGAIN}
         return callname.post(f"{address}/v1/chat/completions", body, busy, SILENT_S, {"Authorization": f"Bearer {key}"}, _read)
 
     try:
@@ -369,9 +370,9 @@ class NotesModel:
         shared = model == self._llm.get("model") and gpu.nvidia_present() and str(self._cleanup.get("level", "none")).lower() != "none"
         keep = self._llm.get("keep_alive", 0) if shared else 0
 
-        def ask(messages: list, max_tokens: int) -> str:
+        def ask(messages: list, max_tokens: int, penalty: float = 1.0) -> str:
             body = {"model": model, "messages": messages, "stream": True, "keep_alive": keep,
-                    "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT, **NOT_AGAIN}}
+                    "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT, "repeat_penalty": penalty, **NOT_AGAIN}}
             return callname.post(f"{self._host}/api/chat", body, busy, SILENT_S, read=_read)
 
         return ask
