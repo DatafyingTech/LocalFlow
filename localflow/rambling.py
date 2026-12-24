@@ -140,7 +140,8 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
         return False
     # "a lot better, a lot better than last year"; but "the day we met, we met twice", "that is what I said, what I said was wrong"
     clause = first in _SUBJECTS | {"it", "you", "there", "what", "who", "how", "that"} or last in ("it", "you")
-    if not (starts or hanging) and (first in DETERMINERS or first not in FUNCTION_WORDS) and w.low[after] not in PREPOSITIONS | {"that", "who", "which", "than", "where", "when", "if", "because"}:
+    if not (starts or hanging) and (first in DETERMINERS or first not in FUNCTION_WORDS) and w.low[after] not in (
+            PREPOSITIONS | {"that", "who", "which", "than", "where", "when", "if", "because"}):
         return False  # "I'd rather have a small one, a small one is easier to clean"
     return starts or last in _ARTICLES or first in VERBS and last in PREPOSITIONS or not two_clauses(before) and (hanging or not clause)
 

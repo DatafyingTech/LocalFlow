@@ -20,8 +20,9 @@ _MONTH = "|".join(m.capitalize() for m in sorted(MONTHS))
 _DIGITS = {**{w: str(v) for w, v in _UNITS.items()}, "zero": "0", "oh": "0", "o": "0", **{str(d): str(d) for d in range(10)}}
 _DIGIT = r"(?:(?:double|triple) )?(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\d)"
 _SPELLED = re.compile(rf"(?<![\w'’.$-])(?:(?:one )?eight hundred(?:,? |-))?{_DIGIT}(?:(?:, ?| - | |-){_DIGIT}){{3,}}(?![\w'’%-]|[.,]\d)", re.IGNORECASE)
-_AFTER_CUE = re.compile(r"(?i)\b((?:extension|ext\.?|code|pin|room|suite|unit|apartment|gate|bus|flight|route) (?:is )?)"
-                        r"((?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?: (?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){1,2})\b(?![ -](?:hundred|thousand|or|to|of)\b)")
+_ONE = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+_AFTER_CUE = re.compile(rf"(?i)\b((?:extension|ext\.?|code|pin|room|suite|unit|apartment|gate|bus|flight|route) (?:is )?)"
+                        rf"({_ONE}(?: {_ONE}){{1,2}})\b(?![ -](?:hundred|thousand|or|to|of)\b)")
 _PHONE = re.compile(r"\b(?:phone|call|text|reach|cell|mobile|fax|number|landline|office|dial)\b", re.IGNORECASE)
 _CODE = re.compile(r"\b(?:code|number|pin|password|extension|id|account|zip|phone|call|dial|serial|order|combination)\b", re.IGNORECASE)
 
@@ -271,7 +272,8 @@ _PRICED = {"valued", "priced", "rated", "sold", "trading", "traded", "sell", "se
 
 def _dotted_time(m: re.Match[str]) -> str:
     after, sentence = m.string[m.end():], re.split(r"[!?\n]|\.\s", m.string[: m.start("at")])[-1]
-    sure = _PART_OF_DAY.match(after) or (m.group("at").lower() in ("at", "until", "till") and _CLOCK_AFTER.match(after) and _APPOINTMENT.search(sentence) and not re.search(r"(?i)\b(?:stocks?|shares?|price)\b", sentence)
+    sure = _PART_OF_DAY.match(after) or (m.group("at").lower() in ("at", "until", "till") and _CLOCK_AFTER.match(after)
+                                         and _APPOINTMENT.search(sentence) and not re.search(r"(?i)\b(?:stocks?|shares?|price)\b", sentence)
                                          and plain(m.group("before") or "") not in _PRICED)
     return m.group(0)[: m.start("h") - m.start()] + f"{m.group('h')}:{m.group('m')}" if sure else m.group(0)
 

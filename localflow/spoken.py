@@ -252,7 +252,8 @@ def _join_address(m: re.Match[str]) -> str:
         parts = parts[2:]
     ends = [w for w, j in zip(words[1:], joins) if j == "dot"] + [w.rsplit(".", 1)[-1] for w in words if "." in w]
     named = _NAMED.search(before + lead) and "at" not in joins and not any(plain(x) in FUNCTION_WORDS - {"up", "off", "out", "down", "new", "no"} for x in words)
-    if not joins or joins.count("at") + joins.count("at sign") > 1 or not named and not any(re.fullmatch(rf"(?:{_DOMAIN}|{_FILE}|net)", e, re.IGNORECASE) for e in ends):
+    if not joins or joins.count("at") + joins.count("at sign") > 1 or not named and not any(
+            re.fullmatch(rf"(?:{_DOMAIN}|{_FILE}|net)", e, re.IGNORECASE) for e in ends):
         return m.group(0)
     return lead + words[0] + "".join(_JOINS[j] + w for j, w in zip(joins, words[1:]))
 
@@ -261,7 +262,8 @@ def _is_mailbox(word: str, before: str) -> bool:
     """Is a single word before "at example dot com" the name of a mailbox ("write to support at ...")?"""
     if re.search(r"[._\d-]", word):
         return not word.isdigit()
-    return bool(re.search(r"\b(?:write|send|sent|mail|e-?mail|reply|replied|forward|cc)\b[^.!?\n]* to $", before, re.IGNORECASE)) and plain(word) not in FUNCTION_WORDS | VERBS | {"home", "work", "school", "someone"}
+    sent = re.search(r"\b(?:write|send|sent|mail|e-?mail|reply|replied|forward|cc)\b[^.!?\n]* to $", before, re.IGNORECASE)
+    return bool(sent) and plain(word) not in FUNCTION_WORDS | VERBS | {"home", "work", "school", "someone"}
 
 
 def spoken_punctuation(text: str) -> str:
