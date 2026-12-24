@@ -19,7 +19,7 @@ _MONTH = "|".join(m.capitalize() for m in sorted(MONTHS))
 # ---------------------------------------------------------------- digit by digit: phone numbers and codes
 _DIGITS = {**{w: str(v) for w, v in _UNITS.items()}, "zero": "0", "oh": "0", "o": "0", **{str(d): str(d) for d in range(10)}}
 _DIGIT = r"(?:(?:double|triple) )?(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\d)"
-_SPELLED = re.compile(rf"(?<![\w'’.$-])(?:(?:one )?eight hundred(?:,? |-))?{_DIGIT}(?:(?:, ?| |-){_DIGIT}){{3,}}(?![\w'’%-]|[.,]\d)", re.IGNORECASE)
+_SPELLED = re.compile(rf"(?<![\w'’.$-])(?:(?:one )?eight hundred(?:,? |-))?{_DIGIT}(?:(?:, ?| - | |-){_DIGIT}){{3,}}(?![\w'’%-]|[.,]\d)", re.IGNORECASE)
 _AFTER_CUE = re.compile(r"(?i)\b((?:extension|ext\.?|code|pin|room|suite|unit|apartment|gate|bus|flight|route) (?:is )?)"
                         r"((?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?: (?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){1,2})\b(?![ -](?:hundred|thousand|or|to|of)\b)")
 _PHONE = re.compile(r"\b(?:phone|call|text|reach|cell|mobile|fax|number|landline|office|dial)\b", re.IGNORECASE)
@@ -32,7 +32,8 @@ def _spelled(m: re.Match[str]) -> str:
     if not re.search(r"[a-z]{2}", said):
         return m.group(0)  # the model wrote digits already
     groups = []
-    for part in re.split(r", ?", said):
+    dashed = " - " in said
+    for part in re.split(r", ?| - ", said):
         digits, times = "", 1
         for w in re.split(r"[ -]", part.replace("eight hundred", "8 0 0")):
             if w in ("double", "triple"):
@@ -44,6 +45,8 @@ def _spelled(m: re.Match[str]) -> str:
     steps = {int(b) - int(a) for a, b in zip(digits, digits[1:])}
     if steps in ({1}, {-1}) and not _CODE.search(before) or len(groups) == len(digits):
         return m.group(0)  # somebody counts, or names a few numbers
+    if dashed:
+        return "-".join(groups)
     ends = {sum(map(len, groups[:i])) for i in range(1, len(groups))}
     n = len(digits)
     if n == 10 and (ends and ends <= {3, 6} or _PHONE.search(before)):

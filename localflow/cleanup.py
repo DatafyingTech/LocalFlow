@@ -38,6 +38,8 @@ _SELDOM_TWICE = ({"to", "of", "for", "with", "from", "about", "into", "he", "she
 _STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let",
                     "like", "said", "went", "got", "please"}
 _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
+# a pause between two of these is a stutter as well ("just, just roll it back"); "in, in his socks" may be meant
+_ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until"}
 _BEFORE_SUBJECT = {"that", "because", "if", "when", "and", "but", "so", "while", "since"}
 _SMALL_WORDS = _NEVER_TWICE | _SELDOM_TWICE | PRONOUNS | DETERMINERS | PREPOSITIONS
 
@@ -112,7 +114,7 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
                 return m.group(0)  # "555, uh, 555 1234"
             if not shouted and re.search(r"\b[A-Z]{2,}\b", m.group(2)):
                 return m.group(0)  # "the ER the nurse works in"
-            if plain(m.group(1).split()[0]) in AUXILIARIES | MODALS and two_clauses(m.string[: m.start()]):
+            if plain(m.group(1).split()[0]) in AUXILIARIES | {"did", "do", "does"} and two_clauses(m.string[: m.start()]):
                 return m.group(0)  # "what he did, uh, did not help"
             return m.group(1)
 
@@ -178,7 +180,7 @@ def _drop_aside(m: re.Match) -> str:
             return m.group(0)  # "I like, you know, ..."
         return " " if superlative and before in _BE else " like "  # "they look like, you know, twins"
     if "like" in said:
-        inserted = before not in _BE and re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
+        inserted = before not in _BE | PREPOSITIONS and re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
         verb = follow in MODALS | AUXILIARIES | {"just", "totally", "literally", "really", "completely", "actually"}  # "so I, like, couldn't hear"
         if (before in PRONOUNS and not verb or before == "like" or _SENSES.search(before) or follow in _COMPARED or inserted
                 or before in _BE and follow in DETERMINERS and not re.search(r"\b(?:it|he|she|they|this|that) \w+$|'s$", text[: m.start()])):
@@ -219,7 +221,9 @@ def collapse_repeats(text: str) -> str:
             asks = (not before or before[-1] in ".!?,;:\n") and re.match(r"[ \t]+(?:you|we|i|he|she|they|it)\b", m.string[m.end():], re.IGNORECASE)
             if w == "may" or not asks and not (subject and plain(subject.group(1)) in _SUBJECTS and m.group(1).islower()):
                 return m.group(0)
-        if w in _NEVER_TWICE:
+        if w.endswith("body") and re.match(r"[ \t]+(?:at|but|in|on|from|with)\b", m.string[m.end():]):
+            return m.group(0)  # "nobody, nobody at all"
+        if w in _NEVER_TWICE or w in _ALWAYS_STUTTER:
             return m.group(1)
         last = plain((re.search(r"([\w'’]+)$", before) or [""])[0])
         if w == "who":  # "this guy who, who kept calling"

@@ -23,7 +23,7 @@ _INTENSE = r"(?:really|so|super|totally|very|pretty|extremely|completely|absolut
 _PREDICATE = rf"{_INTENSE}(?:,? {_INTENSE})* {_ADJECTIVE}(?=\s*[.,;!?]|\s*$|\s+(?:after|before|about|with|for|at|to|that|and|but|because|when|today|now|all|from|by)\b)"
 
 _SPEAKER = r"(?:i|he|she|it|we|they|there|it's|there's|i'm|i've|i'll|i'd|he's|she's|we're|we've|we'll|they're|nobody|somebody|everybody)"
-_OPENING = re.compile(rf"^(?P<fill>(?:(?:you know|i mean|(?:so )?like|so,? yeah)(?:,\s+|\s+(?=(?:you know|like|i mean),)))+)(?={_SPEAKER}\b|(?:my|our|the) \w)", re.IGNORECASE)
+_OPENING = re.compile(rf"^(?P<fill>(?:(?:you know|i mean|(?:so )?like|(?:so, )?so,? yeah)(?:,\s+|\s+(?=(?:you know|like|i mean),)))+)(?={_SPEAKER}\b|(?:my|our|the) \w)", re.IGNORECASE)
 _AFTER_AND = re.compile(rf"\b(and|but|so|because)(,?)\s+(you know|like|i mean),\s+(?={_SPEAKER}\b|we\b)", re.IGNORECASE)
 _ENDING = re.compile(r",\s+you know(?=\.$)", re.IGNORECASE)
 _LIKE_VERY = re.compile(rf"\b(was|were|is|are|am|been|be|it's|he's|she's|they're|we're|i'm)\s+like\s+(?={_PREDICATE})", re.IGNORECASE)
@@ -69,10 +69,12 @@ _ARTICLES = {"the", "a", "an", "my", "your", "our", "their"}
 _SUBJECTS = {"i", "he", "she", "we", "they"}
 # nothing ends with one of these, so what follows a pause after them is a new start
 _HANGING = _ARTICLES | _SUBJECTS | {"and", "or", "but", "because", "if", "that", "to"}
+_OPENERS = {"and", "but", "so", "well", "then", "now", "basically", "actually", "yeah", "okay", "anyway"}
+_INTRODUCES = {"that", "because", "if", "when", "while", "since"}  # a clause follows, so "the server, the server ..." is its subject
 _SEARCHING = {"don't", "think", "guess", "mean", "forget", "forgot", "know", "can't", "wonder"}  # "the, I don't know, the blue one"
 _CALLS = {"thank", "come", "stop", "look", "hurry", "go", "wait", "bye", "knock", "ha", "la"}  # "come on, come on"
 _SMALL = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
-          "want", "think", "need", "know"}) - {"over"}
+          "want", "think", "need", "know", "maybe", "just"}) - {"over"}
 _SAID = re.compile(r"[\w'\u2019]+(?:[-.,:/@&][\w'\u2019]+)*")
 _PAUSE = re.compile(r"\s*(?:,|\.\.\.|\u2026|\s[-\u2013\u2014]+(?=\s)|\u2014)\s*")
 
@@ -109,17 +111,20 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
     after = i + 2 * k
     if after >= len(w.low) or not (w.runs(i, i + k - 1) and w.runs(i + k, after - 1)):
         return False
-    if is_number(said[0]) or sum(map(is_number, said)) * 3 > k or {"no", "yes"} & set(said):
+    nothing = said[-1] == "no" and said[0] in ("there's", "there", "it's", "has", "have", "is")  # "there's no, there's no sign"
+    if is_number(said[0]) or sum(map(is_number, said)) * 3 > k or {"no", "yes"} & set(said) and not nothing:
         return False
     if " ".join(said) in ("i told you", "i love you", "i swear") or all(w.text[w.start[x]].isupper() for x in range(i, i + k)):
         return False  # said twice on purpose; "New York, New York is a big city"
-    hanging = last in _HANGING | {"is", "was", "are"} or said[0] in ("what", "where", "how") and last in ("you", "it")
+    hanging = nothing or last in _HANGING | {"just", "really", "probably"} and said[0] in _SUBJECTS | AUXILIARIES or last in _HANGING | {"is", "was", "are"} or said[0] in ("what", "where", "how") and last in ("you", "it")
     if said[0] in _CALLS and not hanging and last not in PREPOSITIONS:
         return False
     if not (w.gap(after - 1).isspace() or hanging and w.paused(after - 1)):
         return False
     before = w.text[: w.start[i]]
-    starts = not before.strip() or before.rstrip()[-1] in ".!?\n,;:" or w.low[i - 1] in ("and", "but", "so")
+    subject = said[0] in DETERMINERS and i > 1  # "a red one and the blue one, the blue one with ..."
+    starts = not before.strip() or before.rstrip()[-1] in ".!?\n,;:" or w.low[i - 1] in _OPENERS and not (
+        subject and w.low[i - 1] == "and" and w.gap(i - 2).isspace()) or subject and w.low[i - 1] in _INTRODUCES
     gap = w.gap(i + k - 1)
     if gap.isspace():
         if two_clauses(before):
@@ -153,7 +158,7 @@ def drop_repeats(text: str) -> str:
 def _new_start(w: _Words, j: int) -> int | None:
     """The first word of a start that was given up at the pause after word j, or None."""
     low, last, new = w.low, w.low[j], j + 1
-    if new + 4 > len(low) or not w.runs(new, new + 2) or last not in _HANGING | PREPOSITIONS:
+    if new + 4 > len(low) or not w.runs(new, new + 2) or last not in _HANGING | PREPOSITIONS | {"you", "it"}:
         return None  # "the, I don't know, the blue one", "the man to whom I, to my shame, lied"
     begin = j
     while begin and w.gap(begin - 1).isspace():
@@ -161,6 +166,9 @@ def _new_start(w: _Words, j: int) -> int | None:
     n = j - begin + 1
     if any(ch.isdigit() for ch in w.text[w.start[begin]: w.end[j]]) or low[new] in _SUBJECTS and low[new + 1] in _SEARCHING:
         return None
+    asks = AUXILIARIES | MODALS
+    if n == 2 and low[begin] in asks and low[j] in _SUBJECTS | {"you", "it"} and low[new] in asks and low[new + 1] in _SUBJECTS | {"you", "it"}:
+        return begin  # "Do you, have you heard back from them?"
     if last in _ARTICLES:  # "Can you open the, can you check the door?"
         i = next((i for i in range(j - 1, max(begin, j - 8) - 1, -1) if low[i] == low[new]), None)
         if i == begin == j - 1 and low[new] in ("so", "and", "but"):
