@@ -402,7 +402,8 @@ if you saved some. The rest of the file helps you check it: what was not clear e
   memory is free again.
 - **They are drafts, so check them before you use them.** Every line is checked against the transcript, and what
   cannot be confirmed is left out or stands under **NOT SURE**. Still, a small model can miss something or get it wrong.
-  Suggestions are marked **Advised**, and what is still open **Next**. The e-mail is only written when something was solved.
+  Suggestions are marked **Advised**, and what is still open **Next**. There is an e-mail only when something
+  was clearly solved; often you will have to write it yourself.
 - **Passwords, codes and card numbers** said on the call are taken out before the model reads it, and looked for
   again in what it wrote. They are still in the transcript.
 - **You do not wait for it.** It takes about 1 to 2 minutes per call on a laptop, and about 1.7 GB of free memory while
