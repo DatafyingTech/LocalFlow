@@ -112,7 +112,7 @@ def test_spoken_punctuation_disabled(cfg):
 # ------------------------------------------------------------------ repeats
 def test_collapse_repeats(cfg):
     assert clean("the the report is is ready", cfg).text == "The report is is ready"  # 'is' allowed to repeat
-    assert clean("we we we should go", cfg).text == "We we we should go"  # short function words untouched
+    assert clean("we we we should go", cfg).text == "We should go"
     assert clean("send send it", cfg).text == "Send it"
 
 

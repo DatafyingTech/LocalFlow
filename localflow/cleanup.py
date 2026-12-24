@@ -22,7 +22,8 @@ from typing import Any, Iterable
 
 from . import corrections, layout
 from .jargon import correct_jargon
-from .rambling import tidy_rambling
+from .numerals import in_digits
+from .rambling import drop_repeats, tidy_rambling
 from .spoken import spoken_punctuation
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, TITLES, is_abbreviation,
                     is_number, plain, sentence_ends, two_clauses, upper_first)
@@ -31,15 +32,17 @@ from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS
 _NEVER_TWICE = {"the", "a", "an", "my", "your", "our", "their", "its", "his", "and", "or", "but", "because"}
 # These may also end one clause and open the next, so the sentence decides (words.two_clauses). Any other repeated
 # word may be meant ("a long, long day", "555 555 1234", "Duran Duran", "had had", "that that").
-_SELDOM_TWICE = ({"to", "of", "for", "with", "from", "about", "into", "he", "she", "they", "please"} | MODALS | AUXILIARIES
+_SELDOM_TWICE = ({"to", "of", "for", "with", "from", "about", "into", "he", "she", "we", "they", "please"} | MODALS | AUXILIARIES
                  | {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let", "like",
-                    "said", "went", "got"}) - {"had", "is", "do", "were", "never", "not", "it's", "that's"}
+                    "said", "went", "got"}) - {"had", "is", "do", "were", "never", "not"}
 _STUTTERED_VERBS = {"want", "need", "think", "send", "get", "know", "make", "take", "tell", "call", "put", "see", "give", "let",
                     "like", "said", "went", "got", "please"}
 _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
+# a pause between two of these is a stutter as well ("just, just roll it back"); "in, in his socks" may be meant
+_ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until", "honestly", "basically", "anyway"}
+_GOES_ON = PRONOUNS | DETERMINERS | AUXILIARIES | {"yeah", "so", "what", "how", "when", "where", "did", "do", "can", "could", "would", "here's"}
+_BEFORE_SUBJECT = {"that", "because", "if", "when", "and", "but", "so", "while", "since"}
 _SMALL_WORDS = _NEVER_TWICE | _SELDOM_TWICE | PRONOUNS | DETERMINERS | PREPOSITIONS
-_PHRASE_WORDS = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
-                 "want", "think", "need", "know"}) - {"over"}
 
 
 @dataclass
@@ -104,7 +107,7 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
         pat = re.compile(rf"(,[ \t]*)?(?<![\w'’(-])({alt})(?:(?<=[umUM])(?<![eE][rR])(?=\d)|(?![\w'’-])([,.!?]?))[ \t]*", re.IGNORECASE)
         shouted = text.isupper()
         # said again after a filler: "schedule, uh, schedule a call", "on the, um, on the table"
-        again = re.compile(rf"(?<![\w'’-])([\w'’-]+(?:[ \t]+[\w'’-]+){{0,3}})((?:,?[ \t]+(?:{alt}),?|,[ \t]+(?:like|you know),)+)"
+        again = re.compile(rf"(?<![\w'’-])([\w'’-]+(?:[ \t]+[\w'’-]+){{0,3}})((?:,?[ \t]+(?:{alt}),?|,[ \t]+(?:like|you know|i mean),)+)"
                            r"[ \t]+\1(?![\w'’-])", re.IGNORECASE)
 
         def once(m: re.Match) -> str:
@@ -112,7 +115,8 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
                 return m.group(0)  # "555, uh, 555 1234"
             if not shouted and re.search(r"\b[A-Z]{2,}\b", m.group(2)):
                 return m.group(0)  # "the ER the nurse works in"
-            if plain(m.group(1).split()[0]) in AUXILIARIES | MODALS and two_clauses(m.string[: m.start()]):
+            clause = re.split(r"[.!?\n]", m.string[: m.start()])[-1]
+            if plain(m.group(1).split()[0]) in AUXILIARIES | {"did", "do", "does"} and re.search(r"(?i)\b(?:what|who|which|whatever|where|how)\b", clause):
                 return m.group(0)  # "what he did, uh, did not help"
             return m.group(1)
 
@@ -169,7 +173,8 @@ def _drop_aside(m: re.Match) -> str:
     before = plain(before.group(1)) if before else ""
     follow = re.match(r"\w[\w'’]*", text[m.end():]).group(0).lower()
     sentence = text[max(text.rfind(c, 0, m.start()) for c in ".!?\n") + 1: m.start()] + " " + re.split(r"[.!?\n]", text[m.end():])[0]
-    if "know" in said and re.search(r"\bkn[eo]w[sn]?\b", sentence, re.IGNORECASE) or follow in _COMPARED - {"you", "this", "that"}:
+    others = re.sub(r"(?:^\s*|, )you know,", " ", sentence, flags=re.IGNORECASE)
+    if "know" in said and re.search(r"\bkn[eo]w[sn]?\b", others, re.IGNORECASE) or follow in _COMPARED - {"you", "this", "that"}:
         return m.group(0)
     superlative = re.match(r"(?:really|so|super|totally|very|pretty)\b|the (?:best|worst|most|only|\w+est)\b", text[m.end():], re.IGNORECASE)
     if re.match(r",? like, you know,", said):
@@ -177,18 +182,19 @@ def _drop_aside(m: re.Match) -> str:
             return m.group(0)  # "I like, you know, ..."
         return " " if superlative and before in _BE else " like "  # "they look like, you know, twins"
     if "like" in said:
-        inserted = re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
-        if (before in PRONOUNS | {"like"} or _SENSES.search(before) or follow in _COMPARED or inserted
-                or before in _BE and follow in DETERMINERS):
+        inserted = before not in _BE | PREPOSITIONS and re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
+        verb = follow in MODALS | AUXILIARIES | {"just", "totally", "literally", "really", "completely", "actually"}  # "so I, like, couldn't hear"
+        if (before in PRONOUNS and not verb or before == "like" or _SENSES.search(before) or follow in _COMPARED or inserted
+                or before in _BE and follow in DETERMINERS and not re.search(r"\b(?:it|he|she|they|this|that) \w+$|'s$", text[: m.start()])):
             return m.group(0)
-    return ", " if follow in ("but", "so", "which", "because", "and", "or", "not") else " "
+    return ", " if follow in ("but", "so", "which", "because", "and", "or") or follow == "not" and before not in _BE else " "
 
 
 def _between_items(text: str, start: int, end: int) -> bool:
     """Is a filler at start..end between two items of a list ("milk, um, eggs, uh, and bread")?"""
     after = re.match(r"(?:and |or )?([\w' -]{1,30})(?:[,.]| and | or |$)", text[end:])
     before = re.search(r"([\w'-]+)$", text[:start])
-    if not after or not before or plain(before.group(1)) in _SMALL_WORDS:
+    if not after or not before or plain(before.group(1)) in _SMALL_WORDS or re.search(r"ing$|^(?:is|are|was|were)$", before.group(1)):
         return False
     words = [plain(w) for w in after.group(1).split()]
     if any(w in PRONOUNS | AUXILIARIES | MODALS | CONJUNCTIONS for w in words):
@@ -202,8 +208,23 @@ def collapse_repeats(text: str) -> str:
     def one(m: re.Match) -> str:
         w = m.group(1).lower()
         before = m.string[: m.start()].rstrip()
-        if m.group(2).isupper() or m.group(2)[0].isupper():
+        if m.group(2)[0].isupper() and not w.startswith("i'"):
             return m.group(0)
+        if "'" in w and w in AUXILIARIES and not w.endswith("n't"):
+            return m.group(1)  # "it's, it's not that I don't care": no clause ends with one of these
+        if not before or before[-1] in ".!?\n" or w == "so" and before[-1] == ",":
+            follow = (re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1].lower()
+            if w in ("so", "okay", "ok", "hey") and follow in _GOES_ON:
+                return m.group(1)  # "So so the thing is", but "So, so many people"
+        if w in ("when", "where", "that") and "," in m.group(0) and re.match(r"[ \t]+(?:i|he|she|we|they|you|it)\b", m.string[m.end():]):
+            return m.group(1)  # "it trips when, when she runs the dryer"
+        if w in ("on", "at", "in") and re.search(r"\d$", before):
+            return m.group(1)  # "we open at 7 on, on weekdays"
+        if w in ("is", "was", "are") and "," in m.group(0):  # "the door is, is open", but "my question is, is it open?"
+            follow = re.match(r"[ \t]+([\w'’]+)[^.!?\n]*(\??)", m.string[m.end():])
+            fine = follow and not follow.group(2) and follow.group(1).islower() and follow.group(1) not in PRONOUNS | DETERMINERS
+            happened = before.endswith(("ed", " want", " wants", " need", " needs"))  # "what happened was, was the truck ..."
+            return m.group(1) if fine and not two_clauses(before) or happened and not (follow and follow.group(2)) else m.group(0)
         if w in MODALS | AUXILIARIES | _STUTTERED_VERBS:
             # a stutter follows its subject ("we can can go") or opens a question ("can can you ..."). Everything else may be
             # a name or a thing: "Will will be there", "the will will be read", "Rose rose to her feet"
@@ -211,27 +232,28 @@ def collapse_repeats(text: str) -> str:
             asks = (not before or before[-1] in ".!?,;:\n") and re.match(r"[ \t]+(?:you|we|i|he|she|they|it)\b", m.string[m.end():], re.IGNORECASE)
             if w == "may" or not asks and not (subject and plain(subject.group(1)) in _SUBJECTS and m.group(1).islower()):
                 return m.group(0)
-        if w in _NEVER_TWICE:
+        if w.endswith("body") and re.match(r"[ \t]+(?:at|but|in|on|from|with)\b", m.string[m.end():]):
+            return m.group(0)  # "nobody, nobody at all"
+        if w in _NEVER_TWICE or w in _ALWAYS_STUTTER:
             return m.group(1)
+        last = plain((re.search(r"([\w'’]+)$", before) or [""])[0])
+        if w == "who":  # "this guy who, who kept calling"
+            follow = plain((re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1])
+            return m.group(1) if "," in m.group(0) and before[-1:].isalnum() and follow not in AUXILIARIES | PRONOUNS | {"else"} else m.group(0)
+        if w == "it":  # "that it, it only starts", but "if you do it, it works"
+            return m.group(1) if last in _BEFORE_SUBJECT else m.group(0)
         # "I did, did I?", "we should, should it rain, stay home"
-        paused = "," in m.group(0) and w not in ("to", "of", "for", "with", "from", "about", "into")
+        paused = "," in m.group(0) and w not in ("to", "of", "for", "with", "from", "about", "into") and (
+            w not in ("he", "she", "we", "they") or last in _BE)  # "it was he, he alone"
         small = w in _SELDOM_TWICE and not paused and not two_clauses(m.string[: m.start()])
         return m.group(1) if small else m.group(0)
 
-    text = re.sub(r"\bI(?:,?[ \t]+I\b)+(?=[ \t]+[a-z])", "I", text)
+    text = re.sub(r"\b([A-Za-z])-(?:\1-)+(?=\1\w)", lambda m: "", text, flags=re.IGNORECASE)  # "w-w-we have"
+    text = drop_repeats(text)
+    text = re.sub(r"\bI(?:,?[ \t]+I\b)+(?=[ \t]+[a-z'’]+(?![\w'’]*,))", "I", text)
     text = re.sub(r"\b([A-Za-z']{1,})(?:,?[ \t]+(\1)\b)+(?=[ \t]+\w)", one, text, flags=re.IGNORECASE)
 
-    def phrase(m: re.Match) -> str:
-        words = [plain(w) for w in m.group(1).split()]
-        before = m.string[: m.start()]
-        starts = not before.strip() or before.rstrip()[-1] in ".!?\n"
-        if (not all(w in _PHRASE_WORDS for w in words) or {"no", "yes"} & set(words) or two_clauses(before)
-                or (words[0] in AUXILIARIES | MODALS and not starts) or words[0] in ("if", "when", "what", "how")):
-            return m.group(0)  # "if you want to do it do it now", "if I can I can help"
-        return m.group(1)
-
-    # said twice and then continued: "I don't, I don't really"
-    return re.sub(r"\b([\w']+(?:[ \t]+[\w']+){1,3}),?[ \t]+\1(?=[ \t]+\w)", phrase, text, flags=re.IGNORECASE)
+    return drop_repeats(text)
 
 
 def apply_dictionary(text: str, mapping: dict[str, str] | None) -> str:
@@ -332,6 +354,7 @@ def clean(text: str, cfg: dict[str, Any] | None = None, *, arrange: bool = True,
         text, n_bt = corrections.correct(text, ["scratch that"] if strong is None else strong, cfg.get("backtrack_weak") or [])
     if cfg.get("remove_fillers", True):
         text = tidy_rambling(text)  # after the corrections: "Monday. I mean, Tuesday."
+    text = in_digits(text)
     text = correct_jargon(text, cfg.get("dictionary") or ())  # the user's own dictionary comes last and wins
     text = apply_dictionary(text, cfg.get("dictionary"))
     text, fired = apply_snippets(text, cfg.get("snippets"))

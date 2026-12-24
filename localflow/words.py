@@ -35,6 +35,16 @@ reply reset restart restore return review rinse run save schedule select sell se
 sort stand start stay stir stop store submit sweep take talk tell test text throw tie tighten try turn type unplug update
 upload use vacuum visit wait walk wash watch water weigh wipe work wrap write
 """)
+# what a step or a task may start with as well; elsewhere many of these are things ("the log", "a brush")
+ORDERS = VERBS | _set("""
+beat blend boil brew brush bend chop click combine confirm configure connect contact cool cover crack dig dip disable disconnect dissolve
+drag drain drill dry dust email enable erase exit fill flip flush fold freeze fry glue grate grease grill grind hammer hire inform insert
+knead label lay learn line locate log login logout mark marinate mash melt mount mow navigate notify paint park peel pet pick polish post power practice
+prepare prime print proofread rake refill register release remember repot research reserve return rewire rinse roast roll rub sand scan
+schedule scoop scrape screw scroll scrub seal season secure separate sew shut sift simmer slice slide soak spray spread sprinkle squeeze
+steam strain stretch study stuff swap swipe switch tap tape taste tell tidy tie toast toss touch transfer trim twist unfold uninstall
+unlock unmount unpack unscrew untie verify warm wax weed whisk wind zip
+""")
 WEEKDAYS = _set("monday tuesday wednesday thursday friday saturday sunday")
 MONTHS = _set("january february march april may june july august september october november december")
 NUMBER_WORDS = {w: i for i, w in enumerate(
@@ -67,6 +77,22 @@ KINDS: dict[str, frozenset[str]] = {
     "unit": _set("inches feet yards miles meters centimeters kilometers pounds ounces grams kilos cups tablespoons "
                  "teaspoons minutes hours days weeks months years seconds dollars cents euros"),
 }
+
+# Groceries that are often said without a pause between them ("milk eggs bread and orange juice"). Words that join
+# with the one before them (soup, sauce, juice, oil) are only here together with it.
+GOODS = frozenset("""
+milk|eggs|egg|bread|butter|cheese|yogurt|rice|pasta|spaghetti|noodles|flour|sugar|salt|pepper|honey|jam|cereal|oatmeal|coffee|tea|water|
+beer|wine|soda|bacon|ham|sausage|sausages|chicken|beef|pork|turkey|fish|salmon|tuna|shrimp|apples|bananas|oranges|grapes|strawberries|
+blueberries|lemons|limes|pears|peaches|avocados|tomatoes|potatoes|onions|garlic|carrots|celery|lettuce|spinach|broccoli|cucumbers|
+mushrooms|peppers|corn|beans|peas|cabbage|zucchini|ginger|basil|parsley|cilantro|ketchup|mustard|mayonnaise|mayo|vinegar|pickles|olives|
+nuts|almonds|crackers|cookies|chocolate|popcorn|bagels|tortillas|buns|napkins|detergent|soap|shampoo|conditioner|toothpaste|deodorant|
+batteries|sponges|bleach|diapers|wipes|tissues|matches|candles|charcoal|ice|orange juice|apple juice|tomato sauce|soy sauce|hot sauce|
+olive oil|vegetable oil|peanut butter|cream cheese|sour cream|ice cream|whipped cream|cottage cheese|ground beef|ground turkey|
+chicken breast|chicken breasts|chicken thighs|potato chips|tortilla chips|hot dogs|hot dog buns|hamburger buns|green onions|red onions|
+green beans|black beans|sweet potatoes|bell peppers|baby spinach|baking soda|baking powder|brown sugar|maple syrup|almond milk|oat milk|
+soy milk|toilet paper|paper towels|paper plates|dish soap|hand soap|laundry detergent|trash bags|garbage bags|light bulbs|dog food|cat food|
+cat litter|coffee filters|squash|pretzels|popsicles|eggplant|cauliflower|asparagus|watermelon|pineapple|mangoes|raspberries|kale|lentils|chips|aluminum foil|plastic wrap
+""".replace("\n", "").split("|"))
 
 TITLES = _set("mr mrs ms miss dr prof professor sir madam father sister pastor judge captain coach uncle aunt")
 _ABBREVIATIONS = _set("mr mrs ms dr prof st jr sr vs etc inc ltd corp co dept approx ave blvd rd apt e.g i.e a.m p.m ph.d")
