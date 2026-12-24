@@ -186,6 +186,9 @@ def test_a_two_sided_call_becomes_a_transcript(rig, tmp_path, caplog):
     lines = [ln.split("] ", 1)[1] for ln in rig.text().splitlines()[3:]]
     assert lines == ["Caller: Hi, this is Ann.", "Me: Hello Ann.", "Caller: Can you hear me?", "Me: Yes, clearly."]
     assert [r[2] for r in sorted(rig.captions.rows.values(), key=lambda r: r[1])] == list(TEXTS.values())
+    deadline = time.time() + 5
+    while not rig.captions.messages and time.time() < deadline:  # it comes a moment after the file
+        time.sleep(0.01)
     assert rig.captions.messages == [(True, "Saved")] and rig.active == [True, False] and tape.closed
     rig.manager.open_last()
     assert rig.opened == [str(next(tmp_path.glob("*.txt")))]
