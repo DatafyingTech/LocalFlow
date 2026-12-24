@@ -248,6 +248,37 @@ def test_stopping(package, tmp_path):
         e.transcribe(SPEECH, late)
 
 
+def test_a_stop_does_not_reach_the_run_after_its_own(package, tmp_path):
+    e, stop = CohereEngine(cfg(tmp_path)), asr.Stop()
+    e.load()
+    assert e.transcribe(SPEECH, stop) == "Hello there."
+    seen = []
+
+    def during(session):
+        stop.set()  # Escape, when the last piece is long done
+        seen.append(session.cancelled)
+
+    package.during = during
+    e.wake()
+    assert e.transcribe(SPEECH, asr.Stop()) == "Hello there."
+    assert seen == [False, False]
+
+
+def test_escape_during_a_wake_up_run_does_not_cost_the_card_its_place(package, tmp_path):
+    processor = Other("From the processor.")
+    e = WithSpare(CohereEngine(cfg(tmp_path)), lambda: processor, lambda: 8000, 650)
+    e.load()
+
+    def during(session):
+        raise Aborted
+
+    package.during = during
+    e.wake()
+    package.during = None
+    assert e.transcribe(SPEECH) == "Hello there."
+    assert e.on_gpu() and not processor.loaded
+
+
 @pytest.mark.parametrize("said, want", [
     ("Meet me at 4.30 p.m. today.", "Meet me at 4:30 p.m. today."),
     ("at 11.05 AM", "at 11:05 AM"), ("It costs 4.30 per item.", "It costs 4.30 per item."),
