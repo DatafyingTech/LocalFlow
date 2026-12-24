@@ -494,11 +494,12 @@ the menu (**Speech model**) lets you choose another:
 
 | `asr.engine` | Model | Good for |
 |---|---|---|
-| `cohere` | Cohere Transcribe 2.0 Nano | English with the fewest mistakes. What `auto` means with an NVIDIA card: it needs about 0.6 GB of video memory |
+| `cohere` | Cohere Transcribe 2.0 Nano | English, best with everyday dictation. What `auto` means with an NVIDIA card: it needs about 0.6 GB of video memory |
 | `parakeet` | Parakeet TDT 0.6B v2 | English. What `auto` means without a card, where it is the faster one |
 | `whisper` | Whisper large-v3-turbo | About 99 languages |
 
-On 151 real dictations by 71 people, Cohere got 2.5 % of the words wrong and Parakeet 4.4 to 4.9 %. If Cohere
+On 151 real dictations by 71 people, Cohere got 2.5 % of the words wrong and Parakeet 4.4 to 4.9 %. On clear,
+read-aloud text the two are level (2.4 and 2.1 %), and in loud noise Parakeet is a little better (5.0 and 4.0 %). If Cohere
 cannot run on your computer, or its model is not downloaded yet, LocalFlow uses Parakeet by itself.
 
 Whisper is the multilingual option — it is not the fast one. Measured on an RTX 4070

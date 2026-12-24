@@ -47,7 +47,7 @@ audio:
 asr:
   engine: auto                  # auto     = the best one for this computer: cohere with an NVIDIA
                                 #   card, parakeet without
-                                # cohere   = Cohere Transcribe 2.0 Nano: fewest mistakes, English,
+                                # cohere   = Cohere Transcribe 2.0 Nano: best with dictation, English,
                                 #   0.6 GB of video memory
                                 # parakeet = Parakeet TDT 0.6B v2: English, fastest without a card
                                 # whisper  = many languages
