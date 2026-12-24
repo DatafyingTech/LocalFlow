@@ -16,6 +16,7 @@ import threading
 import time
 from ctypes import wintypes
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 from PIL import Image
@@ -30,7 +31,7 @@ TITLE = "LocalFlow tour"
 SAMPLE = "“Shopping list: milk, eggs and bread.”"
 STEPS = ("welcome", "dictate", "longer", "calls", "notes", "pause", "ready")
 POINTS_AT = {"calls": "headphones", "notes": "notes"}  # and all others at the dot
-MOVE_S, FRAME_MS = 0.28, 17
+MOVE_S, FRAME_S = 0.28, 1 / 60
 PULSES, PULSE_S = 2, 1.5  # of the ring around what the bubble points at
 CALM_S, PATIENCE_S = 1.5, 600  # how long the start waits at least, and for a quiet moment at most
 SHORT_CALL_S = 600  # after a longer call the tour does not come back by itself
@@ -38,6 +39,7 @@ AFTER_CALL_MS = 2500
 ESC_S = 0.6  # Esc within this time of a recording belongs to the recording
 MENU_CLASS, MN_GETHMENU = "#32768", 0x01E1
 WS_EX_TRANSPARENT = 0x20  # lets the mouse through
+VK_LBUTTON = 1
 KEY_NAMES = {"win": "Win", "ctrl": "Ctrl", "esc": "Esc", "caps_lock": "Caps Lock"}
 ACTIVE = ("listening", "handsfree", "processing")
 
@@ -46,6 +48,8 @@ if hasattr(ctypes, "WinDLL"):
     for _f, _args, _result in (
         (_u32.GetForegroundWindow, [], wintypes.HWND),
         (_u32.SetForegroundWindow, [wintypes.HWND], wintypes.BOOL),
+        (_u32.GetAsyncKeyState, [ctypes.c_int], wintypes.SHORT),
+        (_u32.GetParent, [wintypes.HWND], wintypes.HWND),
         (_u32.GetWindowLongW, [wintypes.HWND, ctypes.c_int], wintypes.LONG),
         (_u32.SetWindowLongW, [wintypes.HWND, ctypes.c_int, wintypes.LONG], wintypes.LONG),
         (_u32.SetWindowPos, [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT], wintypes.BOOL),
@@ -260,8 +264,8 @@ class Tour:
         self._win = tk.Toplevel(root)
         self._win.title(TITLE)
         self._window = ui.FlowBar._layered(self._win, 8, 8)
-        ring = tk.Toplevel(root)
-        self._ring = ui.FlowBar._layered(ring, 8, 8)
+        self._ring_win = tk.Toplevel(root)
+        self._ring = ui.FlowBar._layered(self._ring_win, 8, 8)
         _u32.SetWindowLongW(self._ring.hwnd, ui.GWL_EXSTYLE, _u32.GetWindowLongW(self._ring.hwnd, ui.GWL_EXSTYLE) | WS_EX_TRANSPARENT)
         self._field_win = tk.Toplevel(root, bg=tourart.FIELD)
         self._field_win.withdraw()
@@ -284,6 +288,7 @@ class Tour:
             self._win.bind(key, lambda _ev: self._act(self._focus or "next", by_key=True))
         self._win.bind("<Right>", lambda _ev: self._act("next", by_key=True))
         self._win.bind("<Left>", lambda _ev: self._act("back", by_key=True))
+        self._win.bind("<FocusIn>", lambda _ev: self._root.after(1, self._settle_keyboard))
         self._win.bind("<FocusOut>", lambda _ev: self._set_focus(""))
         self._win.bind("<Motion>", self._point)
         self._win.bind("<Leave>", lambda _ev: self._light(""))
@@ -291,14 +296,15 @@ class Tour:
         self._win.bind("<ButtonRelease-1>", self._release)
 
     # ------------------------------------------------------------------ from step to step
-    def _go(self, name: str) -> None:
+    def _go(self, name: str, by_key: bool = False) -> None:
         self._round += 1
         self._name, self._status, self._then, self._menu = name, ("", "", ""), None, None
         self._lit = ""
         practice = page(self._app, name).practice
-        by_keyboard = _u32.GetForegroundWindow() == self._window.hwnd
-        if self._in_field:  # the keyboard has to stay with the tour while the field is on its way
+        if practice and self._has_keyboard():  # the keyboard has to stay with the tour while the field is on its way
             self._win.focus_force()
+        elif not practice and not by_key:
+            self._give_back_focus()  # while the field still has it: Windows picks another window when that is hidden
         self._field_away()
         if practice:
             self._status = self._trouble()
@@ -306,10 +312,8 @@ class Tour:
         self._point_dot()
         self._begins = True
         self._render(moving=True)
-        if by_keyboard:
+        if by_key and not practice:
             self._set_focus("next")
-        elif not practice:
-            self._give_back_focus()
 
     def _point_dot(self) -> None:
         """Open the dot for the step that is about one of its buttons."""
@@ -334,7 +338,7 @@ class Tour:
             names = steps(self._app)
             to = names.index(self._name) + {"next": 1, "back": -1}.get(what, len(names))
             if to >= 0:
-                self._leave(lambda: self._go(names[to]) if to < len(names) else self.close())
+                self._leave(lambda: self._go(names[to], by_key) if to < len(names) else self.close())
         return "break"
 
     def _leave(self, then: Any) -> None:
@@ -432,9 +436,7 @@ class Tour:
         self._field.focus_set()
 
     def _take_keyboard(self, win: Any) -> None:
-        now = _u32.GetForegroundWindow()
-        if winfocus.window_pid(now) != ctypes.windll.kernel32.GetCurrentProcessId():
-            self._before = now
+        self._note_front()
         win.focus_force()
 
     def _show_field(self) -> None:
@@ -454,13 +456,31 @@ class Tour:
         if self.open and self._layout is not None and self._layout.practice and focus != self._in_field:
             self._in_field = focus
             self._paint()
+            if not focus:
+                self._root.after(1, self._settle_keyboard)
+
+    def _settle_keyboard(self) -> None:
+        """Once the tour had the keyboard, Windows gives it to the bubble or the dot when they are clicked. It
+        belongs in the field then, or back in the program it came from. `_focus`: somebody works with the keys."""
+        if not self.open or self._in_field or self._focus or self._pill.in_menu or not self._has_keyboard():
+            return
+        if not self._layout.practice:
+            self._give_back_focus()
+        elif self._field_shown:
+            self._take_field()
+
+    def _note_front(self) -> None:
+        now = _u32.GetForegroundWindow()
+        if winfocus.window_pid(now) != ctypes.windll.kernel32.GetCurrentProcessId():
+            self._before = now
+
+    def _has_keyboard(self) -> bool:
+        return _u32.GetForegroundWindow() in (self._window.hwnd, self._pill._window.hwnd, _u32.GetParent(self._field_win.winfo_id()))
 
     def _give_back_focus(self) -> None:
         """The program somebody was working in gets the keyboard back, if the tour still has it."""
-        ours = _u32.GetForegroundWindow()
-        before, self._before = self._before, 0
-        if before and winfocus.window_pid(ours) == ctypes.windll.kernel32.GetCurrentProcessId() and _u32.IsWindowVisible(before):
-            _u32.SetForegroundWindow(before)
+        if self._has_keyboard() and self._before and _u32.IsWindowVisible(self._before):
+            _u32.SetForegroundWindow(self._before)
 
     # ------------------------------------------------------------------ making way
     def _keep_away(self, why: str, on: bool) -> None:
@@ -513,6 +533,7 @@ class Tour:
                 self._show_field()
 
     def menu_opened(self) -> None:
+        self._note_front()
         if self.open and self._name == "pause" and not self._app.paused and not self._away:
             now = self._round
             for ms in (40, 150, 400):  # until Windows has put it on the screen
@@ -530,9 +551,15 @@ class Tour:
             self._render(moving=True)
 
     def menu_closed(self) -> None:
+        self._root.after(50, self._settle_keyboard)
         if self.open and self._menu is not None:
+            x, y = self._root.winfo_pointerxy()
+            pressed = self._under(SimpleNamespace(x_root=x, y_root=y)) if _u32.GetAsyncKeyState(VK_LBUTTON) & 0x8000 else ""
             self._menu = None
-            self._render(moving=True)
+            if pressed:  # the click closed the menu, and Windows does not pass it on
+                self._act(pressed)
+            else:
+                self._render(moving=True)
 
     # ------------------------------------------------------------------ mouse and keyboard
     def _hit(self, name: str) -> tourart.Rect:
@@ -557,6 +584,7 @@ class Tour:
             self._paint()
 
     def _press(self, ev: Any) -> None:
+        self._note_front()
         self._pressed = self._under(ev)
 
     def _release(self, ev: Any) -> None:
@@ -679,16 +707,22 @@ class Tour:
         began = time.monotonic()
 
         def frame() -> None:
-            done = (time.monotonic() - began) / MOVE_S
+            now = time.monotonic()
+            done = (now - began) / MOVE_S
             if done >= 1:
                 self._arrive()
                 return
             k = dotart.ease(done)
             self._window.paint(Image.blend(before, after, k), round(left + dx * k), round(top + dy * k))
-            self._job = self._root.after(FRAME_MS, frame)
+            self._job = self._root.after(self._rest(now), frame)
 
         frame()
         self._window.show()
+
+    @staticmethod
+    def _rest(began: float) -> int:
+        """Milliseconds from the end of a frame to the next one. Drawing it took a part of its time."""
+        return max(1, int((began + FRAME_S - time.monotonic()) * 1000))
 
     def _put_ring(self, pulses: int = PULSES) -> None:
         """A ring around what the bubble points at. It swells a few times to be seen, and then stands still."""
@@ -709,9 +743,10 @@ class Tour:
             still = done >= pulses or not animations_wanted()
             swell = 0.0 if still else 0.5 - 0.5 * math.cos(2 * math.pi * done)
             self._ring.paint(tourart.ring(width, height, corner, s, swell), target[0] - room, target[1] - room)
-            self._ring_job = None if still else self._root.after(2 * FRAME_MS, frame)
+            self._ring_job = None if still else self._root.after(ui.FlowBar.STATE_FRAME_MS, frame)
 
         frame()
+        ui.no_activate(self._pill._root)  # the dot may be on the taskbar, which can have come in front of it
         self._ring.show()
         _u32.SetWindowPos(self._ring.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # above the menu too; NOSIZE|NOMOVE|NOACTIVATE
 
@@ -738,13 +773,14 @@ class Tour:
         self._window.resize(*picture.size)
 
         def frame() -> None:
-            done = (time.monotonic() - began) / (MOVE_S / 2)
+            now = time.monotonic()
+            done = (now - began) / (MOVE_S / 2)
             if done >= 1 or self.open:
                 self._job = None
                 if not self.open:
                     self._window.hide()
                 return
             self._window.paint(Image.blend(picture, nothing, done), *at)
-            self._job = self._root.after(FRAME_MS, frame)
+            self._job = self._root.after(self._rest(now), frame)
 
         frame()

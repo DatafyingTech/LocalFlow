@@ -24,7 +24,7 @@ RING, RING_ROOM = 3.5, 14  # how far the ring is from what it surrounds, and the
 EDGE = 8  # least distance from the edge of the screen
 LINE = 21
 FIELD_LINES, FIELD_PAD = 4, 8
-FIELD_LINE = 19
+FIELD_LINE = 20
 
 TOP, BOTTOM = _rgb("#2b3544"), _rgb("#1a2230")
 INK, SOFT = "#eef2f7", "#a9b4c4"

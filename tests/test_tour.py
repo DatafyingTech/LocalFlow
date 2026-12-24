@@ -549,3 +549,37 @@ def test_the_keyboard_goes_round_all_buttons(show, monkeypatch):
         t._tab(1)
         went.append("field" if t._in_field else t._focus)
     assert went == ["next", "back", "skip", "field"]
+
+
+def test_a_click_on_the_dot_or_the_bubble_does_not_keep_the_keyboard(show, app, monkeypatch):  # noqa: F811
+    """Windows gives it to them when they are clicked, once the tour has had it."""
+    t, back = show("longer"), []
+    monkeypatch.setattr(t, "_has_keyboard", lambda: True)
+    monkeypatch.setattr(t, "_give_back_focus", lambda: back.append(1))
+    app.took.clear()
+    app.pill.in_menu = True
+    t._field_has(False)
+    show.run()
+    assert not app.took  # it would close the menu
+    app.pill.in_menu = False
+    t._settle_keyboard()
+    assert app.took == ["longer"] and t._in_field and not back
+    t._go("calls")
+    back.clear()
+    t._settle_keyboard()
+    assert back == [1]
+    t._set_focus("next")  # somebody works with the keys
+    t._settle_keyboard()
+    assert back == [1]
+
+
+@pytest.mark.parametrize("down, then", [(-0x8000, "ready"), (0, "pause")])
+def test_a_click_beside_the_menu_closes_it_and_counts(show, monkeypatch, down, then):
+    t = show("pause")
+    t._menu = (AWAY - 300, AWAY - 200, AWAY - 100, AWAY - 180), (AWAY - 300, AWAY - 400, AWAY - 100, AWAY)
+    t._render()
+    left, top, right, bottom = t._hit("next")
+    monkeypatch.setattr(t._root, "winfo_pointerxy", lambda: ((left + right) // 2, (top + bottom) // 2))
+    monkeypatch.setattr(tour._u32, "GetAsyncKeyState", lambda key: down)
+    t.menu_closed()
+    assert t._name == then and t._menu is None

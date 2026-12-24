@@ -191,6 +191,7 @@ class FlowBar:
         self._frame_job = None
         self._frame_at = 0.0
         self._left_at = 0.0  # when the pointer was last seen on the dot
+        self.in_menu = False
         self.guide = None  # the tour while it is open: it shows the dot, and wants to know when it moves
         self._held: list | None = None  # what the tour shows beside the dot, which stays open for it ...
         self.pointed: int | None = None  # ... and the button it points at
@@ -574,6 +575,7 @@ class FlowBar:
             menu = self._build_menu(tk.Menu(self._root, tearoff=0), items or self.menu_spec())
             if self.guide and not items:
                 self.guide.menu_opened()
+            self.in_menu = True
             menu.tk_popup(x, y)
         except Exception:
             log.exception("popup menu failed")
@@ -582,6 +584,7 @@ class FlowBar:
                 menu.grab_release()
             except Exception:
                 pass
+            self.in_menu = False
             if self.guide:
                 self.guide.menu_closed()
             if self._held:
