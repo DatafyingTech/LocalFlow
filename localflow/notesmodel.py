@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple
 from urllib.parse import urlsplit
 
-from . import callname, gpu, notes_draft
+from . import callname, cpu, gpu, notes_draft
 from .llm import host_is_local
 
 log = logging.getLogger("localflow.notesmodel")
@@ -46,16 +46,14 @@ class Download(NamedTuple):
 
 RUNTIME = Download("https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-cpu-x64.zip",
                    27446602, "6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f")  # the build of v1.2.0
-WEIGHTS = Download("https://huggingface.co/openbmb/MiniCPM5-2B-GGUF/resolve/8ad02b786ab81e33d465e1c80562640c55ab2877/MiniCPM5-2B-Q4_K_M.gguf",
-                   1561318368, "ec2d5801640099e97d8d7e8003ad4d81f336e757811f03a26173dddf386602fd")
+WEIGHTS = Download("https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+                   2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4")
 GOOD_IN_OLLAMA: tuple[str, ...] = ()  # models that passed the same test calls; none has been tried yet
-MEMORY_GB = 2.0  # this much must be free
-MEMORY_TEXT = "about 1.7 GB of free memory, only while it writes; with less it waits"
-TIME_TEXT = "about 1 to 2 minutes per call on a laptop, in the background; it makes way when you dictate"
-CONTEXT = 3072
-THREADS = 2
-# small models like to repeat themselves
-NOT_AGAIN = {"dry_multiplier": 0.8, "dry_base": 1.75, "dry_allowed_length": 8, "dry_penalty_last_n": 160, "repeat_last_n": 96}
+MEMORY_GB = 3.8  # this much must be free; it takes 3.4
+MEMORY_TEXT = "about 3.8 GB of free memory, only while it writes; with less it waits"
+TIME_TEXT = "one to several minutes per call, in the background; it makes way when you dictate"
+CONTEXT = 8192
+MOST_THREADS = 4
 
 SERVER = "llama-server.exe"
 START_S = 180.0
@@ -231,13 +229,13 @@ def _end_with_us(process: subprocess.Popen) -> Any:
     return lambda: k32.CloseHandle(ctypes.c_void_p(job))
 
 
-Ask = Callable[[list, int, float], str]  # (messages, most tokens, repeat penalty) -> the answer
+Ask = Callable[[list, int], str]  # (messages, most tokens) -> the answer
 
 
 def _start(port: int) -> list[str]:
-    at = folder()
+    at, threads = folder(), str(cpu.threads(MOST_THREADS))
     return [str(at / "runtime" / SERVER), "--model", str(at / WEIGHTS.name), "--host", "127.0.0.1", "--port", str(port),
-            "--ctx-size", str(CONTEXT), "--threads", str(THREADS), "--threads-batch", str(THREADS), "--parallel", "1", "--cache-ram", "0",
+            "--ctx-size", str(CONTEXT), "--threads", threads, "--threads-batch", threads, "--parallel", "1", "--cache-ram", "0",
             "-lm", "none",  # loaded, not mapped: a third less memory
             "--jinja", "--reasoning-budget", "0", "--offline", "--no-webui", "--log-disable"]
 
@@ -277,9 +275,9 @@ def _own_server(busy: Callable[[], bool]) -> Iterator[Ask]:
     release = _end_with_us(process)
     address = f"http://127.0.0.1:{port}"
 
-    def ask(messages: list, max_tokens: int, penalty: float = 1.0) -> str:
+    def ask(messages: list, max_tokens: int) -> str:
         body = {"messages": messages, "stream": True, "temperature": 0, "top_k": 1, "max_tokens": max_tokens, "cache_prompt": True,
-                "chat_template_kwargs": {"enable_thinking": False}, "repeat_penalty": penalty, **NOT_AGAIN}
+                "chat_template_kwargs": {"enable_thinking": False}}
         return callname.post(f"{address}/v1/chat/completions", body, busy, SILENT_S, {"Authorization": f"Bearer {key}"}, _read)
 
     try:
@@ -349,10 +347,10 @@ class NotesModel:
             found = next((name for name in GOOD_IN_OLLAMA if name in have), "")
         self._in_ollama = found
 
-    def write(self, lines: list[tuple[str, str]], me: str, caller: str, busy: Callable[[], bool]) -> notes_draft.Draft:
+    def write(self, lines: list[tuple[str, str]], me: str, busy: Callable[[], bool]) -> notes_draft.Draft:
         """Raises Problem, callname.Interrupted, OSError or ValueError."""
         with self._asking(busy) as ask:
-            return notes_draft.draft(lines, me, caller, ask)
+            return notes_draft.draft(lines, me, ask)
 
     @contextlib.contextmanager
     def _asking(self, busy: Callable[[], bool]) -> Iterator[Ask]:
@@ -370,9 +368,9 @@ class NotesModel:
         shared = model == self._llm.get("model") and gpu.nvidia_present() and str(self._cleanup.get("level", "none")).lower() != "none"
         keep = self._llm.get("keep_alive", 0) if shared else 0
 
-        def ask(messages: list, max_tokens: int, penalty: float = 1.0) -> str:
+        def ask(messages: list, max_tokens: int) -> str:
             body = {"model": model, "messages": messages, "stream": True, "keep_alive": keep,
-                    "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT, "repeat_penalty": penalty, **NOT_AGAIN}}
+                    "options": {"temperature": 0, "num_predict": max_tokens, "num_ctx": CONTEXT}}
             return callname.post(f"{self._host}/api/chat", body, busy, SILENT_S, read=_read)
 
         return ask

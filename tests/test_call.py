@@ -11,7 +11,7 @@ np = pytest.importorskip("numpy")
 from localflow import call as call_mod  # noqa: E402
 from localflow import callname, callnotes, calltranscript, config  # noqa: E402
 from localflow.callaudio import RATE, energy_detector  # noqa: E402
-from localflow.notes_draft import Draft, Note  # noqa: E402
+from localflow.notes_draft import Draft  # noqa: E402
 
 # the fake engine knows who said what by how loud it is
 TEXTS = {0.05: "Hi, this is Ann.", 0.1: "Hello Ann.", 0.15: "Can you hear me?", 0.2: "Yes, clearly."}
@@ -101,13 +101,13 @@ class NotesModel:
     """`gate`: the model is still writing. It gives way as soon as somebody needs the computer."""
 
     def __init__(self):
-        self.ready, self.asked, self.draft = True, 0, Draft([Note("Answered a question.", 1, "")], "", "", [])
+        self.ready, self.asked, self.draft = True, 0, Draft(["Answered a question."], "", "", [])
         self.gate = threading.Event()
         self.gate.set()
 
     def refresh(self): pass
 
-    def write(self, lines, me, caller, busy):
+    def write(self, lines, me, busy):
         self.asked += 1
         while not self.gate.wait(0.01):
             if busy():
@@ -278,7 +278,7 @@ def test_notes_that_are_off_or_not_set_up_are_only_written_when_asked_for(rig, c
 
 
 def test_a_transcript_that_is_not_open_gets_its_subject_from_the_notes(rig):
-    rig.model.ready, rig.model.draft = True, Draft([Note("Caller reported that the printer was offline.", 0, "")], "", "", [])
+    rig.model.ready, rig.model.draft = True, Draft(["Caller reported that the printer was offline."], "", "", [])
     rig.cfg["call"].update(name_files=True, open_when_done=False)
     rig.play(track(12, *ME, seed=1), track(12, *CALLER))
     until(lambda: rig.opened)
@@ -293,7 +293,7 @@ def test_a_transcript_that_is_not_open_gets_its_subject_from_the_notes(rig):
 def test_the_parts_of_the_notes_can_be_copied(rig, monkeypatch):
     copied = []
     monkeypatch.setattr(call_mod.pyperclip, "copy", copied.append)
-    rig.model.ready, rig.model.draft = True, Draft([Note("Answered a question.", 1, "")], "Ann", "Your question was answered.", [])
+    rig.model.ready, rig.model.draft = True, Draft(["Answered a question."], "Ann", "Your question was answered.", [])
     rig.play(track(12, *ME, seed=1), track(12, *CALLER))
     until(lambda: rig.manager.last_notes)
     assert rig.manager.has_email
@@ -349,7 +349,7 @@ def test_notes_that_failed_are_told_once_and_can_be_asked_for_again(rig):
     assert rig.notes == [callnotes.FAILED]
     rig.manager.write_notes()
     until(lambda: len(rig.notes) == 2)
-    rig.model.draft = Draft([Note("Answered a question.", 1, "")], "", "", [])
+    rig.model.draft = Draft(["Answered a question."], "", "", [])
     rig.manager.write_notes()
     until(lambda: rig.opened)
 

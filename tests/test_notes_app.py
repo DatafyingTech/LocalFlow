@@ -18,12 +18,10 @@ CALL = """Call transcript
 [13:05:09] Me: Okay Quillon, let me connect to your computer. The password is Zanzibar77, right? I'm restarting the print spooler now. Okay, that's done.
 [13:05:20] Caller: Yes, that is right. The printer works again. Thank you so much for the quick help.
 """
-ANSWER = """caller: Quillon
-problem: The printer showed error 49.
-did: Restarted the print spooler.
-result: The printer works again.
-solved: yes
-call: support"""
+ANSWER = """- Quillon from the front desk called because the printer showed error 49.
+- The technician restarted the print spooler.
+- The printer works again.
+STATUS: solved"""
 SAID = ("quillon", "zanzibar", "spooler", "error 49", "front desk")
 
 
@@ -41,7 +39,7 @@ def noted(app, monkeypatch, tmp_path):  # noqa: F811
 
     @contextlib.contextmanager
     def asking(busy):
-        def ask(messages, most, penalty=1.0):
+        def ask(messages, most):
             app.asked.append(str(messages))
             while not app.answers:
                 if busy():
@@ -91,7 +89,7 @@ def test_a_dictation_interrupts_the_notes_at_once_and_is_not_slower(noted):
     assert len(noted.asked) == 1
     noted.set_state("idle")
     until(lambda: noted.opened)
-    assert noted.opened == [str(noted.calls.last_notes)] and len(noted.asked) == 2
+    assert noted.opened == [str(noted.calls.last_notes)] and len(noted.asked) == 3  # the notes twice, and the e-mail
 
 
 def test_a_dictation_from_the_phone_interrupts_them_too(noted):
@@ -109,7 +107,7 @@ def test_nothing_that_was_said_is_logged_or_shown(noted, caplog, monkeypatch, tr
     caplog.set_level(logging.DEBUG)
     if trouble == "nonsense":
         monkeypatch.setattr("localflow.notes_draft.enough", lambda text: False)
-        monkeypatch.setitem(globals(), "ANSWER", "Quillon said Zanzibar77 at the front desk")
+        monkeypatch.setitem(globals(), "ANSWER", "Quillon:")
     elif trouble == "crash":
         monkeypatch.setattr(callnotes, "render", lambda *a: {}["Quillon spooler"])
     elif trouble == "interrupted":

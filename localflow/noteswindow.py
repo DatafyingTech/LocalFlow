@@ -129,7 +129,7 @@ class SetupWindow(_Window):
     def _ask(self) -> None:
         self._text("Notes after a call", points=13, bold=True)
         self._text("LocalFlow can write a draft of the work notes for your ticket after a call, and of an e-mail to the "
-                   "caller when something was solved. They can contain mistakes, so check them before you use them.")
+                   "caller when the problem was solved. This is a trial: the drafts contain mistakes, so read every line before you use it.")
         self._text("This needs an AI model. It runs only on this computer, and nothing from your calls leaves it.")
         table = self._tk.Frame(self.body, bg=BG)
         table.pack(fill="x", pady=(self._px(2), self._px(8)))

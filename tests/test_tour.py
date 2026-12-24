@@ -23,17 +23,22 @@ from .test_load_failure import app  # noqa: E402, F401 - a real App without hard
 SCALES = (1.0, 1.25, 1.5, 2.0)
 
 
+@pytest.fixture(autouse=True)
+def _with_notes(app):  # noqa: F811
+    app.cfg["call"]["notes"] = "click"
+
+
 def everything(page):
     return " ".join([page.title, page.text, page.say, page.status, page.warning, page.note, page.link, *(w for row in page.rows for w in row)])
 
 
 def told(app):  # noqa: F811
-    return " ".join(everything(tour.full_page(app, name)) for name in tour.STEPS)
+    return " ".join(everything(tour.full_page(app, name)) for name in tour.steps(app))
 
 
 # ---------------------------------------------------------------- the words
 def test_every_step_is_short_and_numbered(app):  # noqa: F811
-    names = tour.STEPS
+    names = tour.steps(app)
     pages = [tour.full_page(app, name) for name in names]
     assert [p.count for p in pages] == [f"{n} of {len(names)}" for n in range(1, len(names) + 1)]
     for p in pages:
@@ -58,6 +63,13 @@ def test_the_words_of_the_menu_are_the_ones_in_the_menu(app):  # noqa: F811
     assert "**Resume LocalFlow**" in everything(tour.page(app, "pause"))
 
 
+def test_the_notes_are_part_of_it_only_when_they_are_switched_on(app):  # noqa: F811
+    assert "notes" in tour.steps(app) and "of 7" in tour.full_page(app, "welcome").count
+    app.cfg["call"]["notes"] = False
+    assert "notes" not in tour.steps(app) and "of 6" in tour.full_page(app, "welcome").count
+    assert "of 7" in tour.full_page(app, "notes").count  # switched off while the tour is there
+
+
 def test_consent_drafts_and_the_download_are_mentioned(app, monkeypatch):  # noqa: F811
     assert "consent" in tour.page(app, "calls").warning
     notes = everything(tour.page(app, "notes"))
@@ -69,7 +81,7 @@ def test_consent_drafts_and_the_download_are_mentioned(app, monkeypatch):  # noq
 # ---------------------------------------------------------------- the pictures
 @pytest.mark.parametrize("scale", SCALES)
 def test_everything_fits_into_its_bubble(app, scale):  # noqa: F811
-    for name in tour.STEPS:
+    for name in tour.steps(app):
         lay = tourart.lay_out(tour.full_page(app, name), scale)
         boxes = list(lay.hits.values())
         assert all(0 < left < right < lay.width and 0 < top < bottom < lay.height for left, top, right, bottom in boxes)

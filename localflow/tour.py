@@ -70,6 +70,11 @@ def keys(cfg: dict[str, Any], name: str) -> str:
     return "[" + "+".join(KEY_NAMES.get(n, n.capitalize()) for n in names) + "]" if names else ""
 
 
+def steps(app: Any, now: str = "") -> list[str]:
+    """The steps that make sense for these settings, and the one it is at `now`: settings can change meanwhile."""
+    return [name for name in STEPS if name != "notes" or name == now or app.notes_on()]
+
+
 def _entry(app: Any, *callbacks: Any) -> tuple[int, str]:
     """(position, words) of an entry in the menu of the dot, so that the tour says what is really there."""
     return next((i, it[1]) for i, it in enumerate(app.menu_spec()) if it[0] in ("cmd", "check") and it[-1] in callbacks)
@@ -95,7 +100,7 @@ def page(app: Any, name: str, *, in_menu: bool = False) -> Page:
                     warning="Tell everyone on the call first, and get their consent.")
     if name == "notes":
         first = "" if app.notes_model.ready else f" The first click asks before it downloads the AI model ({app.notes_setup.total / 1e9:.1f} GB)."
-        return Page("Notes after a call", "After a call, a notepad is there too, beside the headphones. It drafts your work notes, and an e-mail to the caller.",
+        return Page("Notes after a call", "After a call, a notepad is beside the headphones. It drafts your work notes, and an e-mail to the caller.",
                     note=f"Check the drafts before you use them.{first}")
     if name == "pause":
         label = _entry(app, app.pause, app.resume)[1]
@@ -121,8 +126,9 @@ def buttons(first: bool, last: bool) -> tuple[tuple[str, str], ...]:
 
 def full_page(app: Any, name: str, **kw: Any) -> Page:
     """With its number and its buttons."""
-    at = STEPS.index(name)
-    return replace(page(app, name, **kw), count=f"{at + 1} of {len(STEPS)}", buttons=buttons(at == 0, at == len(STEPS) - 1))
+    names = steps(app, name)
+    at = names.index(name)
+    return replace(page(app, name, **kw), count=f"{at + 1} of {len(names)}", buttons=buttons(at == 0, at == len(names) - 1))
 
 
 # ---------------------------------------------------------------- the tour
@@ -326,9 +332,10 @@ class Tour:
         elif what == "field":
             self._take_field()
         elif what in ("next", "back", "skip"):
-            to = STEPS.index(self._name) + {"next": 1, "back": -1}.get(what, len(STEPS))
+            names = steps(self._app, self._name)
+            to = names.index(self._name) + {"next": 1, "back": -1}.get(what, len(names))
             if to >= 0:
-                self._leave(lambda: self._go(STEPS[to], by_key) if to < len(STEPS) else self.close())
+                self._leave(lambda: self._go(names[to], by_key) if to < len(names) else self.close())
         return "break"
 
     def _leave(self, then: Any) -> None:
@@ -507,7 +514,7 @@ class Tour:
         if self._app.calls.busy:
             self._root.after(AFTER_CALL_MS, self._after_call)
             return
-        if self._name == "calls":
+        if self._name == "calls" and "notes" in steps(self._app):
             self._name = "notes"  # they have just seen what this step is about
         self._keep_away("call", False)
 

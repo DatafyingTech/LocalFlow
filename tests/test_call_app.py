@@ -193,8 +193,20 @@ def noted(ready, monkeypatch):
     ready.calls.open_last_notes = lambda: ready.log.append("open notes")
     ready.notes_model = types.SimpleNamespace(ready=False, refresh=lambda: None)
     ready.notes_setup = Setup()
+    ready.cfg["call"]["notes"] = "click"
     ready.log.clear()
     return ready
+
+
+def test_nothing_is_offered_until_somebody_wants_to_try_notes(noted):
+    noted.cfg["call"]["notes"] = lf.config.DEFAULTS["call"]["notes"]
+    assert [b[0] for b in noted.call_spec()] == ["headphones", "transcript"] and "Write notes for the last call" not in labels(noted)
+    ((name, entry),) = notes_menu(noted).items()
+    assert "mistakes" in name and not entry[2]()
+    entry[3]()
+    assert entry[2]() and lf.config.load(noted.cfg_path)["call"]["notes"] == "click" and noted.pill.asked_for == noted._show_notes_setup
+    entry[3]()
+    assert not entry[2]() and lf.config.load(noted.cfg_path)["call"]["notes"] is False
 
 
 def test_the_notepad_is_there_after_a_call_and_nothing_starts_without_a_click(noted):
@@ -254,10 +266,11 @@ def notes_menu(app):  # noqa: F811
 
 
 def test_the_settings_offer_only_what_can_work(noted):
-    assert list(notes_menu(noted)) == ["Set up call notes...", "Your name for e-mails..."]
+    trial = "Try call notes (they can contain mistakes)"
+    assert list(notes_menu(noted)) == [trial, "Set up call notes...", "Your name for e-mails..."]
     noted.notes_model.ready = True
     menu = notes_menu(noted)
-    assert list(menu) == ["Write notes after every call", "Open them when they are ready", "Your name for e-mails..."]
+    assert list(menu) == [trial, "Write notes after every call", "Open them when they are ready", "Your name for e-mails..."]
     _, _, on, toggle = menu["Write notes after every call"]
     assert not on()
     toggle()

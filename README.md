@@ -71,7 +71,7 @@ what you can dictate. LocalFlow does the same job entirely on your own computer.
   **Transcribe with LocalFlow**, and get a `.txt` next to it. [How it works](#transcribe-a-file).
 - **Captions your calls.** Hover over the dot and click the headphones to see what both sides say as they
   say it, and get a transcript when you stop. [How it works](#caption-a-call).
-- **Writes the notes for your ticket.** After a support call, a small AI model on your own computer turns the
+- **Drafts the notes for your ticket (a trial, off by default).** After a support call, an AI model on your own computer turns the
   transcript into work notes and an e-mail to the caller. [How it works](#notes-for-your-ticket).
 - **Whisper-quiet input works.** Every clip is volume-normalized before transcription, so you can
   dictate at a near-silent murmur in a shared room.
@@ -112,7 +112,7 @@ what you can dictate. LocalFlow does the same job entirely on your own computer.
 | Your computer | What to expect |
 |---|---|
 | **NVIDIA card with 8 GB or more** | Everything on, nothing to think about. |
-| **NVIDIA card with 4 or 6 GB** | Dictation, captions and call notes work well. Leave the optional AI clean-up off, or use a smaller model for it (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`). |
+| **NVIDIA card with 4 or 6 GB** | Dictation and captions work well. Leave the optional AI clean-up off, or use a smaller model for it (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`). |
 | **No NVIDIA card** | Run `install.bat -CPU`. LocalFlow then uses the compact Parakeet model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop, more on a laptop. |
 
 **AI clean-up without an NVIDIA GPU.** It is off by default everywhere. If you switch it on, LocalFlow times
@@ -355,54 +355,49 @@ each finished phrase is then corrected by the main speech model.
 
 ### Notes for your ticket
 
-After a support call, LocalFlow can write a draft of the work notes and of a short e-mail to the caller. Hover over the dot and
-click the notepad beside the transcript, or choose **Write notes for the last call** in the menu. The notes are
-saved beside the transcript, with the same name plus ` - notes`, and open when they are ready:
+**This is a trial, and it is off.** It can save typing after a support call, but the AI model makes mistakes: in our tests with made-up
+calls about one line in twenty was wrong, mostly about who did a step. Read every line before it goes into a ticket.
+
+Switch it on with a right-click on the dot, **Call notes > Try call notes**. After a call, a notepad is then beside the dot. Click it, and
+LocalFlow writes a draft of the work notes and, when the problem was solved, of a short e-mail to the caller. The notes are saved beside
+the transcript, with the same name plus ` - notes`, and open when they are ready:
 
 ```
 Draft, please check before you use it.
 
 WORK NOTES
-- Caller reported that the printer at the front desk was offline.
-- Remoted in and restarted the print spooler.
-- Verified that a test page printed.
+- Sandra from Lakeside Dental called because the printer at the front desk was offline.
+- Restarted the print spooler.
+- Caller printed a test page, and it came out fine.
+
+NOT SURE, PLEASE CHECK
+- Replaced the network cable.
 
 RESOLUTION EMAIL
 Hi Sandra,
 
-You reported that the printer at the front desk was offline. I restarted the print spooler. The test page
-printed. If it comes back, please contact us again.
+Your printer was offline. I restarted the print spooler, and your test page came out fine. If it happens again, please
+call us.
 
 Thank you,
 Alex Example
 Example Support Team
-
-NOT SURE, PLEASE CHECK
-- Checked the network cable.
-
-FROM THE CALL
-- Remoted in and restarted the print spooler.
-  13:05:20 Me: "Okay, I'm on your computer. I'm restarting the print spooler now"
 ```
 
 **Copy work notes** and **Copy resolution e-mail** in the menu put just that part on the clipboard, with your corrections
-if you saved some. The rest of the file helps you check it: what was not clear enough, and when every note was said.
+if you saved some. Under **NOT SURE** stands what has a number, a name or a step in it that nobody spoke of. There is no e-mail then.
 
-- **It needs an AI model, and asks before it downloads one.** The first click opens a window that says how big it
-  is and what it needs. **Set it up** does the rest, without administrator rights: about 1.6 GB from the publishers'
-  pages, checked against a known SHA-256, kept in `%LOCALAPPDATA%\LocalFlow\notes-model`. The model is
-  [MiniCPM5-2B](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF), run by
+- **It needs an AI model, and asks before it downloads one.** A window says how big it is and what it needs. **Set it up**
+  does the rest, without administrator rights: about 2.8 GB from the publishers' pages, checked against a known SHA-256, kept in
+  `%LOCALAPPDATA%\LocalFlow\notes-model`. The model is [Qwen3.5-4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF), run by
   [llama.cpp](https://github.com/ggml-org/llama.cpp). It does not need Ollama.
+- **It needs about 3.8 GB of free memory (RAM)** while it writes, so better 16 GB in the computer. With less it waits.
 - **Everything stays on your computer.** The model runs there, and only while it writes. Then it is closed and its
   memory is free again.
-- **They are drafts, so check them before you use them.** Every line is checked against the transcript, and what
-  cannot be confirmed is left out or stands under **NOT SURE**. Still, a small model can miss something or get it wrong.
-  Suggestions are marked **Advised**, and what is still open **Next**. There is an e-mail only when it was
-  clearly solved and nothing is left to do; often you will have to write it yourself.
 - **Passwords, codes and card numbers** said on the call are taken out before the model reads it, and looked for
   again in what it wrote. They are still in the transcript.
-- **You do not wait for it.** It takes about 1 to 2 minutes per call on a laptop, and about 1.7 GB of free memory while
-  it writes. With less it waits. It stops at once when you dictate or start the next call, and goes on later.
+- **You do not wait for it.** It works in the background, for one to several minutes depending on the computer and the call. It
+  stops at once when you dictate or start the next call, and goes on later.
 - **Only the calls you choose.** Notes are written when you click the notepad. If all your calls are support calls,
   tick **Call notes > Write notes after every call** in the menu (`call.notes: always`). `call.notes_open_when_done: false`
   saves them without opening them.
@@ -983,7 +978,7 @@ Built on [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe
 NVIDIA, [onnx-asr](https://github.com/istupakov/onnx-asr),
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [Ollama](https://ollama.com),
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
-[llama.cpp](https://github.com/ggml-org/llama.cpp), [MiniCPM](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF), and
+[llama.cpp](https://github.com/ggml-org/llama.cpp), [Qwen](https://huggingface.co/Qwen/Qwen3.5-4B), and
 [pynput](https://github.com/moses-palmer/pynput).
 
 The idea came from using [Wispr Flow](https://wisprflow.ai) and wanting the same convenience without
@@ -1007,7 +1002,7 @@ them from third parties, and their terms are yours to follow:
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (speech recognition) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | Free for commercial use. Credit NVIDIA if you redistribute the model or build a product on it. |
 | [FastConformer streaming, English](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) (live captions without an NVIDIA GPU) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | The same. LocalFlow downloads the sherpa-onnx int8 conversion of NVIDIA's model. |
 | [gemma3:4b](https://ollama.com/library/gemma3) (AI clean-up, optional, not installed by default) | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | **Not an open-source license.** Google's [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy) applies, and you must pass the same restrictions on to anyone you give it to. |
-| [MiniCPM5-2B](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF) (call notes, only if you set them up) | Apache-2.0 | No restrictions. It runs in [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). |
+| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (call notes, only if you set them up) | Apache-2.0 | No restrictions. LocalFlow downloads the [GGUF conversion](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) by Unsloth. It runs in [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (optional fallback) | MIT | No restrictions. |
 
 If the Gemma terms do not work for you, stay with the built-in rules, or point

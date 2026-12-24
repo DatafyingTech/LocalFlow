@@ -234,7 +234,7 @@ call:
   folder: ''                    # where transcripts go; '' = %LOCALAPPDATA%\LocalFlow\calls
   open_when_done: true          # when a call ends, hide the captions and open the transcript
   name_files: true              # name transcripts by time, caller and subject; false = "2026-12-23 13-35 call"
-  notes: click                  # work notes and an e-mail: click = when the notepad is clicked, always = after every call
+  notes: false                  # a trial: work notes and an e-mail. click = when the notepad is clicked, always = after every call
   notes_open_when_done: true
   technician: ''                # your first and last name, under the e-mail; '' = leave it out
   team: ''                      # the line below it

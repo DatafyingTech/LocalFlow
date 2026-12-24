@@ -443,6 +443,7 @@ class App:
         items = [("headphones", self.start_call)]
         if self.calls.last_transcript is not None:
             items.append(("transcript", self.open_last_call))
+        if self.calls.last_transcript is not None and self.notes_on():
             notes = {"there": "notes", "writing": "notes_busy"}.get(self.calls.notes_state, "notes_new")
             items.append(("notes_setup" if self.notes_setup.running and notes == "notes_new" else notes, self.call_notes))
         return items
@@ -467,9 +468,19 @@ class App:
         self.calls.open_last()
 
     # ------------------------------------------------------------------ call notes
+    def notes_on(self) -> bool:
+        return self.cfg["call"].get("notes") in ("click", "always")
+
+    def try_notes(self) -> None:
+        self.cfg["call"]["notes"] = False if self.notes_on() else "click"
+        self.save_cfg()
+        self.pill.refresh()
+        if self.notes_on() and not self.notes_model.ready:
+            self.set_up_notes()
+
     def _notes_entry(self) -> list:
         """The same as the button beside the dot."""
-        state = self.calls.notes_state
+        state = self.calls.notes_state if self.notes_on() else ""
         if not state:
             return []
         if state == "there":
@@ -487,12 +498,16 @@ class App:
 
     def _notes_items(self) -> list:
         ccfg = self.cfg["call"]
-        if self.notes_model.ready:
-            items = [("check", "Write notes after every call", lambda: ccfg.get("notes") == "always", self.toggle_notes),
+        items = [("check", "Try call notes (they can contain mistakes)", self.notes_on, self.try_notes)]
+        if not self.notes_on():
+            pass
+        elif self.notes_model.ready:
+            items += [("check", "Write notes after every call", lambda: ccfg.get("notes") == "always", self.toggle_notes),
                      ("check", "Open them when they are ready", lambda: bool(ccfg.get("notes_open_when_done")), self.toggle_notes_open)]
         else:
-            items = [self._setup_item()]
-        items.append(("cmd", "Your name for e-mails...", self.ask_names))
+            items.append(self._setup_item())
+        if self.notes_on():
+            items.append(("cmd", "Your name for e-mails...", self.ask_names))
         size = notesmodel.on_disk()
         if size and not self.notes_setup.running:
             items += [("sep",), ("cmd", f"Remove the AI model for notes ({size / 1e9:.1f} GB)", self.remove_notes_model)]

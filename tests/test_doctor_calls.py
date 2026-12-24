@@ -84,8 +84,9 @@ def test_what_the_report_says_about_notes(monkeypatch, own, says):
 
     monkeypatch.setattr(notesmodel, "installed", lambda: own)
     monkeypatch.setattr(notesmodel, "_ollama_models", lambda host: [])
-    cfg = {**DEFAULTS, "call": {**DEFAULTS["call"], "technician": "Alex Example"}}
+    cfg = {**DEFAULTS, "call": {**DEFAULTS["call"], "technician": "Alex Example", "notes": "click"}}
     text = doctor._c_call_notes(cfg)[1]
+    assert "trial" in doctor._c_call_notes(DEFAULTS)[1]
     assert says in text and "Alex" not in text
 
 

@@ -95,7 +95,7 @@ $technician, $team = @(Get-Names $to)
 $preset = Get-TeamFile
 if (-not $Yes) {
     Write-Host ''
-    Write-Host '  LocalFlow can write an e-mail to the caller after a support call. Who signs it?'
+    Write-Host '  A trial feature drafts an e-mail to the caller after a support call. Who would sign it?'
     $technician = Read-Name 'Your first and last name' $technician
     if (-not $preset) { $team = Read-Name 'Your team or company' $team }
 }

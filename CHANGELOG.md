@@ -16,7 +16,7 @@ All notable changes to LocalFlow are documented here. The format follows
   chose yourself stays.
 - **A setup for laptops without an NVIDIA card**, made for work computers: one ZIP, no administrator rights.
 - **Common IT words are written right**, in dictation and in call transcripts, when the words around them are clearly about IT.
-- **A short tour after a new install.** Speech bubbles point at the dot, the headphones, the notepad and the menu,
+- **A short tour after a new install.** Speech bubbles point at the dot, the headphones and the menu,
   and there is a field to try dictation in. It starts by itself once, never after an update, and never over a
   full-screen program or a call. To see it at any time: right-click the dot, **Show the tour**.
 - **A new dot.** Smooth edges, real transparency, and a mark that changes shape with what LocalFlow is
@@ -32,11 +32,10 @@ All notable changes to LocalFlow are documented here. The format follows
 - **The volume of the sounds can be set**: right-click the dot, **Sounds**. They are soft notes now, much
   quieter than the old beeps.
 - **The captions can be hidden and shown again** during a call, from the dot and from the menu.
-- **Work notes and an e-mail after a call.** Click the notepad beside the dot, and a small AI model on your
-  computer drafts notes for your ticket and, when something was solved, an e-mail to the caller. They are saved
-  beside the transcript, with the words of the call that every note rests on. The menu copies either part. The first click asks before it downloads the model (1.6 GB). Passwords, codes and card numbers are left out.
-- **Your name and team under these e-mails**: right-click the dot, **Call notes**. The setup for laptops asks for
-  them, and a file `team.txt` beside it presets the team.
+- **A trial, off by default: work notes and an e-mail after a call.** Right-click the dot, **Call notes > Try call notes**. A notepad
+  beside the dot then lets an AI model on your computer draft notes for your ticket and, when the problem was solved, an e-mail to
+  the caller. The drafts contain mistakes, so every line has to be read. It asks before it downloads the model (2.8 GB) and needs about
+  3.8 GB of free memory while it writes. Passwords, codes and card numbers are left out.
 
 ### Changed
 

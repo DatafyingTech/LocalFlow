@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from . import callname, callsecrets, notesmodel
 from .calltranscript import write_checked
-from .notes_draft import Draft, Note
+from .notes_draft import Draft
 
 log = logging.getLogger("localflow.callnotes")
 
@@ -28,7 +28,7 @@ MEMORY_WAIT_S = 60.0  # until it looks again whether enough memory is free
 LIMIT_S = 1800.0  # a model that takes longer than this for one call is stuck
 
 DRAFT = "Draft, please check before you use it."
-WORK, EMAIL, UNSURE, CALL = "WORK NOTES", "RESOLUTION EMAIL", "NOT SURE, PLEASE CHECK", "FROM THE CALL"  # the parts of the file
+WORK, EMAIL, UNSURE = "WORK NOTES", "RESOLUTION EMAIL", "NOT SURE, PLEASE CHECK"  # the parts of the file
 
 FAILED = "The notes for the last call could not be written. The transcript is saved."
 TOO_SHORT = "The last call is too short for notes."
@@ -51,35 +51,26 @@ def greeting(lines: list[tuple[str, str]], me: str, guess: str, technician: str)
 
 def subject(first_note: str) -> str:
     """What the call was about, for the name of its transcript: the first thing that was reported."""
-    told = re.match(r"(?:the )?caller (?:reported|said)(?: that|:)? (.+)", first_note, re.IGNORECASE)
+    told = re.search(r"\b(?:called (?:in )?(?:because|about|(?:to report|reporting)(?: that)?)|report(?:ed|ing)(?: that)?:?) (.+)", first_note, re.IGNORECASE)
     return re.sub(r"^(?:the|a|an|his|her|their|my) ", "", told[1].strip(" \"“”."), flags=re.IGNORECASE) if told else ""
 
 
-def render(draft: Draft, greet: str, technician: str, team: str, proofs: list[str]) -> str:
+def render(draft: Draft, greet: str, technician: str, team: str) -> str:
     """The file: first what is to be copied, then what helps to check it."""
-    lines = [DRAFT, "", WORK, *(f"- {note.text}" for note in draft.notes)]
+    lines = [DRAFT]
+    if draft.notes:
+        lines += ["", WORK, *(f"- {note}" for note in draft.notes)]
+    if draft.unsure:
+        lines += ["", UNSURE, *(f"- {note}" for note in draft.unsure)]
     if draft.email:
         signature = [line for line in (technician, team) if line]
         lines += ["", EMAIL, f"Hi {greet}," if greet else "Hello,", "", draft.email, "", "Thank you,", *signature]
-    if draft.unsure:
-        lines += ["", UNSURE, *(f"- {note.text}" for note in draft.unsure)]
-    if proofs:
-        lines += ["", CALL, *proofs]
     return "\n".join(lines) + "\n"
-
-
-def proofs(draft: Draft, lines: list[tuple[str, str]], times: list[str]) -> list[str]:
-    """For every note, when and with which words it was said."""
-    out = []
-    for note in [*draft.notes, *draft.unsure]:
-        if note.words and 1 <= note.line <= len(lines):
-            out += [f"- {note.text}", f'  {times[note.line - 1]} {lines[note.line - 1][0]}: "{note.words}"']
-    return out
 
 
 def part(notes: Path, name: str) -> str:
     """One part of a notes file, as it is now: somebody may have corrected it. "" when it has none."""
-    heads = "|".join(map(re.escape, (WORK, EMAIL, UNSURE, CALL)))
+    heads = "|".join(map(re.escape, (WORK, EMAIL, UNSURE)))
     try:
         text = notes.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
@@ -89,18 +80,12 @@ def part(notes: Path, name: str) -> str:
 
 
 def checked(draft: Draft, secrets: callsecrets.Secrets) -> Draft:
-    """The draft as plain lines, without what must not leave the call."""
-    def plain(rows: list[Note]) -> list[Note]:
-        found: dict[str, Note] = {}
-        for note in rows:
-            text = callsecrets.clean(re.sub(r"^[\s•*–—-]+", "", " ".join(note.text.split())), secrets)
-            if text:
-                found.setdefault(text, note._replace(text=text, words=secrets.without(" ".join(note.words.split()))))
-        return list(found.values())
+    """The draft without what must not leave the call."""
+    def plain(rows: list[str]) -> list[str]:
+        return list(dict.fromkeys(filter(None, (callsecrets.clean(" ".join(row.split()), secrets) for row in rows))))
 
-    notes = plain(draft.notes)
-    return Draft(notes, callsecrets.clean(draft.greet, secrets) and draft.greet,
-                 callsecrets.clean(" ".join(draft.email.split()), secrets) if notes else "", plain(draft.unsure))
+    return Draft(plain(draft.notes), callsecrets.clean(draft.greet, secrets) and draft.greet,
+                 callsecrets.clean(draft.email, secrets), plain(draft.unsure))
 
 
 def find(transcript: Path) -> Path | None:
@@ -162,10 +147,10 @@ class Writer:
                 lines, secrets = callsecrets.hide(callname.read(call))
                 draft, problem = self._ask(lines, secrets, asked=why == "asked")
                 if draft is not None:
-                    transcript = self._rename(transcript, subject(draft.notes[0].text))
+                    transcript = self._rename(transcript, subject((draft.notes or draft.unsure)[0]))
                     technician, team = (" ".join(str(self._cfg["call"].get(k) or "").split()) for k in ("technician", "team"))
                     greet = greeting(lines, str(self._cfg["call"]["my_name"]), draft.greet, technician)
-                    text = render(draft, greet, technician, team, proofs(draft, lines, callname.times(call)))
+                    text = render(draft, greet, technician, team)
                     notes = write_checked(transcript.parent, transcript.stem + SUFFIX, text)
         except notesmodel.Problem as e:
             log.warning("the call notes could not be written: %s", e)
@@ -183,14 +168,14 @@ class Writer:
         """The checked draft, or what to tell the user."""
         if sum(len(text.split()) for _, text in lines) < MIN_WORDS:
             return None, TOO_SHORT
-        me, caller = str(self._cfg["call"]["my_name"]), str(self._cfg["call"]["caller_name"])
+        me = str(self._cfg["call"]["my_name"])
         for n in range(TRIES):
             if not self._wait_until_quiet(min(self._quiet_s * 2 ** n, QUIET_MAX_S)):
                 return None, ""
             began = time.monotonic()
             self._until = began + LIMIT_S
             try:
-                draft = checked(self._model.write(lines, me, caller, self._busy), secrets)
+                draft = checked(self._model.write(lines, me, self._busy), secrets)
             except callname.Interrupted:
                 if time.monotonic() > self._until:
                     raise TimeoutError from None
@@ -202,7 +187,7 @@ class Writer:
                 self._closing.wait(MEMORY_WAIT_S)
             else:
                 log.info("call notes written in %.0f s", time.monotonic() - began)
-                return (draft, "") if draft.notes else (None, NOTHING)
+                return (draft, "") if draft.notes or draft.unsure else (None, NOTHING)
         return None, GAVE_UP
 
     def _wait_until_quiet(self, seconds: float) -> bool:
