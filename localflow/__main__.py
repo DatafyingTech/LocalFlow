@@ -29,7 +29,7 @@ from . import audio as audiomod
 from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, oldconfig, sounds, winfocus
 from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
-from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, model_is_cached,
+from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, engine_name, model_is_cached,
                   parakeet_quantization)
 from . import notesmodel
 from .call import CallManager
@@ -50,6 +50,19 @@ SLOW_ASR_MS = 1000.0
 SLOW_CPU_SHARE = 0.25
 # the user is told that a dictation is still being worked on after this long
 PATIENCE_S = 4.0
+# A card that is busy with a game does not get faster by being kept awake: after so many seconds of work
+# in vain it is left alone for this long each time.
+WAKE_PUSH_S = 1.5
+WAKE_SELDOM_S = 0.25
+
+
+# the speech models in the menu, by their name in config.yaml
+ENGINE_LABELS = {
+    "auto": "Best for this computer",
+    "cohere": "Cohere Transcribe 2.0 Nano (English)",
+    "parakeet": "Parakeet TDT 0.6B v2 (English)",
+    "whisper": "Whisper large-v3-turbo (many languages)",
+}
 
 
 class ASRError(RuntimeError):
@@ -119,6 +132,8 @@ class App:
     _switching = False  # the other speech model is being downloaded or loaded
     _ahead: Ahead | None = None  # transcribes the recording that is being made
     _awake: Ahead | None = None  # keeps the card awake while the phone records
+    _quick_s = float("inf")  # the shortest wake-up of the card so far
+    _pushed_s = 0.0  # work done since the card was last seen awake
     _cost_s = 0.0  # seconds of work for a second of speech, measured
 
     def __init__(self, cfg: dict, cfg_path: Path):
@@ -354,8 +369,8 @@ class App:
             *([("sep",), ("label", f"To have AI improve your wording, hold {polish}")] if polish else []),
         ]
         engines = [
-            ("radio", "Parakeet TDT 0.6B v2 (CUDA)", lambda: self.cfg["asr"]["engine"] == "parakeet", lambda: self.set_engine("parakeet")),
-            ("radio", "Whisper large-v3-turbo (CUDA)", lambda: self.cfg["asr"]["engine"] == "whisper", lambda: self.set_engine("whisper")),
+            ("radio", label, (lambda n=name: self.cfg["asr"]["engine"] == n), (lambda n=name: self.set_engine(n)))
+            for name, label in ENGINE_LABELS.items()
         ]
 
         def mics():
@@ -390,10 +405,11 @@ class App:
             ("sep",),
             ("menu", "Clean up what I say", cleanup_items),
             *([("label", f"AI cleanup is off: {self._llm_off()}")] if self._llm_off() else []),
-            ("menu", "ASR engine (restart to apply)", engines),
+            ("menu", "Speech model (restart to apply)", engines),
             ("menu", "Microphone", mics),
-            ("check", "Low VRAM mode (frees 2.4 GB, slower)" if gpu.speech_on_nvidia() else "Compact speech model (less memory)",
-             self.low_vram_on, self.toggle_low_vram),
+            *([("check", "Low VRAM mode (frees 2.4 GB, slower)" if gpu.speech_on_nvidia() else
+                "Compact speech model (less memory)", self.low_vram_on, self.toggle_low_vram)]
+              if engine_name(self.cfg) == "parakeet" else []),
             ("check", "Force keystroke typing", lambda: bool(self.cfg["inject"].get("force_scancode", False)), self.toggle_force_scancode),
             ("check", "Hide dot in fullscreen apps", lambda: bool(self.cfg["ui"].get("hide_when_fullscreen", False)), self.toggle_hide_fullscreen),
             ("check", "Auto-pause in fullscreen apps", lambda: bool(self.cfg["gpu"].get("auto_pause_fullscreen", False)), self.toggle_auto_pause),
@@ -608,7 +624,7 @@ class App:
             return
         self.cfg["asr"]["engine"] = name
         self.save_cfg()
-        self.tray.notify(f"ASR engine set to {name}. Restart LocalFlow to apply.")
+        self.tray.notify(f"Speech model: {ENGINE_LABELS.get(name, name)}. Restart LocalFlow to use it.")
 
     def set_mic(self, name: str) -> None:
         self.cfg["audio"]["device"] = name
@@ -706,7 +722,7 @@ class App:
         recordings. So this trades about a third of a second for about 2.4 GB of VRAM. On a CPU
         int8 is the faster one too, and the default (asr.parakeet_quantization).
         """
-        if (self.cfg["asr"].get("engine") or "parakeet").lower() != "parakeet":
+        if engine_name(self.cfg) != "parakeet":
             self.tray.notify("Low VRAM mode applies to the Parakeet speech engine only.", "LocalFlow")
             return
         if self.busy():
@@ -851,12 +867,13 @@ class App:
         with self._pause_lock:
             if not self.paused:
                 return
+            self._quick_s, self._pushed_s = float("inf"), 0.0
             self.set_state("loading")
             t = time.perf_counter()
             try:
                 with self.engine_lock():
                     if self.engine is None:
-                        self.engine = create_engine(self.cfg)
+                        self.engine = self._new_engine()
                     self.engine.load()
                     self.engine.warmup()
             except Exception as e:
@@ -922,12 +939,12 @@ class App:
     # remedy below is appended to all of them, because it is the same in every case.
     LOAD_REMEDY = (
         "LocalFlow is running but cannot transcribe. Right-click the dot → Restart LocalFlow to "
-        "try again, or pick a different engine under \"ASR engine\"."
+        "try again, or pick another one under \"Speech model\"."
     )
 
     def _load_failure_reason(self, e: Exception) -> str:
         """One plain sentence naming the real cause of a failed engine load."""
-        engine = (self.cfg["asr"].get("engine") or "parakeet").lower()
+        engine = engine_name(self.cfg)
         label = "Whisper" if engine == "whisper" else "speech"
         detail = str(e).strip().splitlines()[0][:200] or type(e).__name__
         text = f"{type(e).__name__} {e}".lower()
@@ -991,10 +1008,11 @@ class App:
                 self.tray.set_state("loading", "LocalFlow — downloading speech model (one time)…")
                 self.tray.notify(msg, "LocalFlow: first-run download")
             t = time.perf_counter()
-            self.engine = create_engine(self.cfg)
+            self.engine = self._new_engine()
             self.engine.load()
             ms_load = (time.perf_counter() - t) * 1000
             ms_warm = self.engine.warmup()
+            self._learn_quick()
             log.info("ASR %s ready: load %.0f ms, warmup %.0f ms, GPU=%s", self.engine.name, ms_load, ms_warm, self.engine.on_gpu())
         except CudaNotActiveError as e:
             log.error("%s", e)
@@ -1042,7 +1060,30 @@ class App:
         if self.startup_notice:
             self.tray.notify(self.startup_notice, "LocalFlow: clean-up")
         self.calls.recover()
-        threading.Thread(target=modelfetch.fetch_missing, args=(self.cfg,), name="model-fetch", daemon=True).start()
+        threading.Thread(target=self._fetch_models, name="model-fetch", daemon=True).start()
+
+    def _fetch_models(self) -> None:
+        """Get what is missing in the background. The wanted speech model replaces its stand-in as soon as
+        nobody is using that."""
+        if not modelfetch.fetch_missing(self.cfg) or engine_name(self.cfg) == getattr(self.engine, "name", ""):
+            return
+        while self.busy() or self.paused or self.calls.busy or self._queue.unfinished_tasks:
+            time.sleep(5)
+        with self._pipe_lock:
+            try:
+                self.replace_engine(warm=True)
+                log.info("the speech model is now %s", self.engine.name)
+            except Exception:  # noqa: BLE001 - the next dictation loads it again
+                log.exception("switching to the new speech model failed")
+
+    def _new_engine(self):
+        engine = create_engine(self.cfg)
+        if hasattr(engine, "on_drop"):
+            engine.on_drop = self._tell_dropped
+        return engine
+
+    def _tell_dropped(self) -> None:
+        self.tray.notify("A part of your speech could not be made out and was left out. Please read the text again.", "LocalFlow")
 
     # ------------------------------------------------------------------ recording
     def start_recording(self, polish: bool = False) -> None:
@@ -1193,7 +1234,7 @@ class App:
             lambda first: self.recorder.blocks(first, number), self._decode_ahead if pieces else None,
             stop=Stop, free=self._engine_idle, wake=self._wake_card if on_card else None,
             repair=lambda: self.replace_engine(failed=engine), sr=self.recorder.sr, max_s=self._window_s(),
-            cost_s=lambda seconds: self._cost_s * seconds, **pace).start()
+            stoppable=getattr(engine, "stops_soon", True), cost_s=lambda seconds: self._cost_s * seconds, **pace).start()
 
     def _engine_idle(self) -> bool:
         """Nobody else needs the speech engine now."""
@@ -1214,12 +1255,36 @@ class App:
         if awake is not None:
             awake.cancel()
 
-    def _wake_card(self) -> None:
-        if self.engine_lock().acquire(blocking=False):  # otherwise it is awake
-            try:
-                self.engine.wake()
-            finally:
-                self.engine_lock().release()
+    def _wake_card(self) -> float:
+        """Do a little work on the card while the user speaks. Returns the seconds until the next time.
+
+        A card that rests needs 0.3-0.4 s of work before its clocks go up, and lowers them again within a
+        tenth of a second. Kept at work it takes 36 W and does 6 s of speech in 90 ms; with a run every
+        quarter of a second it takes 23 W and 150 ms, asleep more than 200 (RTX 4070 SUPER). Whether it is
+        awake shows in the time of a run: about 40 ms, or 200."""
+        if not self.engine.on_gpu() or not self.engine_lock().acquire(blocking=False):
+            return WAKE_SELDOM_S  # the processor stands in for it, or somebody is using it
+        try:
+            t = time.perf_counter()
+            self.engine.wake()
+            took = time.perf_counter() - t
+        finally:
+            self.engine_lock().release()
+        if not self.engine.on_gpu():  # it has just been given up
+            return WAKE_SELDOM_S
+        self._quick_s = min(self._quick_s, took)
+        if took < 1.7 * self._quick_s + 0.005:
+            self._pushed_s = 0.0
+        else:
+            self._pushed_s += took
+        return 0.0 if self._pushed_s < WAKE_PUSH_S else WAKE_SELDOM_S
+
+    def _learn_quick(self) -> None:
+        """How long the wake-up takes on a card that is awake, right after the model was loaded."""
+        self._quick_s, self._pushed_s = float("inf"), 0.0
+        if self.engine.on_gpu() and hasattr(self.engine, "wake"):
+            for _ in range(8):
+                self._wake_card()
 
     def _decode_ahead(self, audio, stop: Stop | None) -> str:
         """One window of the recording being made, or its last one (without `stop`)."""
@@ -1310,8 +1375,9 @@ class App:
                 except Exception:  # noqa: BLE001 - it is being thrown away
                     log.debug("engine.unload failed", exc_info=True)
             gc.collect()
-            self.engine = create_engine(self.cfg)
+            self.engine = self._new_engine()
             self.engine.load()
+            self._quick_s, self._pushed_s = float("inf"), 0.0
             if warm:
                 self.engine.warmup()
 

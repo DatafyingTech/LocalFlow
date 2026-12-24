@@ -67,7 +67,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("wav", nargs="?", default=str(SAMPLE))
     ap.add_argument("--llm", action="store_true", help="also run cleanup rules + Ollama LLM")
-    ap.add_argument("--engine", choices=["parakeet", "whisper"], default=None)
+    ap.add_argument("--engine", choices=["auto", "cohere", "parakeet", "whisper"], default=None)
     ap.add_argument("--level", default=None, help="LLM level for --llm (none/light/medium/high)")
     ap.add_argument("--runs", type=int, default=3)
     args = ap.parse_args()

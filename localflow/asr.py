@@ -76,6 +76,7 @@ class Engine:
     name = "base"
     in_pieces = False  # may be given a recording piece by piece, cut at pauses
     can_stop = False  # transcribe() takes a Stop
+    stops_soon = True  # ... and ends within milliseconds of it
     window_s = 0.0  # longest piece, 0 = any
 
     def load(self) -> None:
@@ -208,8 +209,34 @@ def waiting_for_int8(cfg: dict[str, Any]) -> bool:
     return _files_cached(cfg, PARAKEET_FILES[None]) and not _files_cached(cfg, PARAKEET_FILES["int8"])
 
 
+# What `asr.engine: auto` means. Cohere makes fewer mistakes, and needs 0.6 GB of a card instead of 3.
+# Without a card Parakeet's int8 model is the faster one.
+AUTO_WITH_CARD = "cohere"
+AUTO_WITHOUT_CARD = "parakeet"
+
+
+def engine_wanted(cfg: dict[str, Any]) -> str:
+    """The configured engine: cohere, parakeet or whisper."""
+    name = str(cfg["asr"].get("engine") or "auto").strip().lower()
+    return name if name != "auto" else AUTO_WITH_CARD if gpu.speech_on_nvidia() else AUTO_WITHOUT_CARD
+
+
 def engine_name(cfg: dict[str, Any]) -> str:
-    return (cfg["asr"].get("engine") or "parakeet").lower()
+    """The engine to load now: the wanted one, but Parakeet instead of Cohere as long as Cohere's package
+    is missing, or its model while Parakeet's is there. So an update works at once, and offline."""
+    name = engine_wanted(cfg)
+    if name != "cohere":
+        return name
+    from . import cohere, modelfetch
+
+    if not cohere.installed():
+        return "parakeet"
+    ready = modelfetch.find(cfg, modelfetch.COHERE) is not None
+    return "cohere" if ready or not parakeet_is_cached(cfg) else "parakeet"
+
+
+def parakeet_is_cached(cfg: dict[str, Any]) -> bool:
+    return any(_files_cached(cfg, files) for files in PARAKEET_FILES.values())
 
 
 def required_model_files(cfg: dict[str, Any]) -> tuple[str, ...]:
@@ -230,7 +257,7 @@ def whisper_model_repo(cfg: dict[str, Any]) -> str:
 def _hub_cache_dirs(models_dir: Path) -> list[Path]:
     """Where a `models--org--name` folder can live for this config.
 
-    `_setup_hf_cache` points HF_HUB_CACHE at <models_dir>/hub, so that is the answer; the bare
+    `setup_hf_cache` points HF_HUB_CACHE at <models_dir>/hub, so that is the answer; the bare
     models_dir is checked too for caches written before that layout. An HF_HUB_CACHE the user
     set themselves is deliberately NOT consulted: guessing "cached" wrongly is what switches
     the hub offline and breaks the download, while guessing "not cached" only costs one extra
@@ -267,6 +294,10 @@ def whisper_is_cached(cfg: dict[str, Any]) -> bool:
 
 
 def download_size(cfg: dict[str, Any]) -> str:
+    if engine_name(cfg) == "cohere":
+        from .modelfetch import COHERE
+
+        return COHERE.size
     if engine_name(cfg) == "whisper":
         name = str(cfg["asr"].get("whisper_model") or "turbo").strip().lower()
         return WHISPER_DOWNLOAD_GB.get(name, WHISPER_DEFAULT_GB)
@@ -288,6 +319,10 @@ def model_is_cached(cfg: dict[str, Any]) -> bool:
         return False
     if engine_name(cfg) == "whisper":
         return whisper_is_cached(cfg)
+    if engine_name(cfg) == "cohere":
+        from . import modelfetch
+
+        return modelfetch.find(cfg, modelfetch.COHERE) is not None
     wanted = required_model_files(cfg)
     if not wanted:
         return any(models_dir.rglob("*.onnx"))
@@ -349,7 +384,7 @@ def _quiet_hub_logging() -> None:
         _http.addFilter(_NoTokenNag())
 
 
-def _setup_hf_cache(cfg: dict[str, Any]) -> None:
+def setup_hf_cache(cfg: dict[str, Any]) -> None:
     """Point Hugging Face at .\\models and go offline *only once the model is actually there*.
 
     Going offline any earlier would stop the app from downloading the model after an install
@@ -367,8 +402,8 @@ def _setup_hf_cache(cfg: dict[str, Any]) -> None:
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
     else:
         size = download_size(cfg)
-        which = (whisper_model_repo(cfg) or str(cfg["asr"].get("whisper_model"))
-                 if engine_name(cfg) == "whisper" else f"parakeet {parakeet_quantization(cfg) or 'fp32'}")
+        which = {"whisper": whisper_model_repo(cfg) or str(cfg["asr"].get("whisper_model")),
+                 "cohere": "cohere"}.get(engine_name(cfg), f"parakeet {parakeet_quantization(cfg) or 'fp32'}")
         log.info("ASR model (%s) not in %s yet - allowing a one-time download (%s) from Hugging Face",
                  which, models_dir, size)
         try:
@@ -420,7 +455,7 @@ class ParakeetEngine(Engine):
 
     def load(self) -> None:
         gpu.register_cuda_dlls(cpu_mode=self.allow_cpu)
-        _setup_hf_cache(self.cfg)
+        setup_hf_cache(self.cfg)
         import onnxruntime as ort
         import onnx_asr
 
@@ -445,8 +480,12 @@ class ParakeetEngine(Engine):
         threads = cpu_threads(self.cpu_only)
         if threads:
             so.intra_op_num_threads = threads
-            so.add_session_config_entry("session.intra_op.allow_spinning", "0")  # idle threads would burn CPU
             so.enable_cpu_mem_arena = False  # 280 MB less in use, for about 5 % more time
+        else:
+            # the card does the work, and one thread for every core would only wait for it; but parts of the
+            # int8 model run on the processor
+            so.intra_op_num_threads = 2 if self.quant is None else cpu.threads(CPU_ONLY_THREADS)
+        so.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads would burn CPU
         t = time.perf_counter()
         folder = parakeet_folder(self.cfg, self.quant)
         if folder is None and self.model_name == PARAKEET_MODEL and self.quant in PARAKEET_FILES:
@@ -556,7 +595,7 @@ class WhisperEngine(Engine):
 
     def load(self) -> None:
         gpu.register_cuda_dlls(cpu_mode=self.allow_cpu)
-        _setup_hf_cache(self.cfg)
+        setup_hf_cache(self.cfg)
         import ctranslate2
         from faster_whisper import WhisperModel
 
@@ -603,7 +642,16 @@ def _for_processor(cfg: dict[str, Any]) -> dict[str, Any]:
 
 def create_engine(cfg: dict[str, Any], cpu_only: bool = False) -> Engine:
     """The configured engine. `cpu_only` keeps it off the GPU even when CUDA is available."""
-    name = (cfg["asr"].get("engine") or "parakeet").lower()
+    name = engine_name(cfg)
+    if name == "cohere":
+        from . import cohere
+
+        engine = cohere.CohereEngine(cfg, cpu_only)
+        if not cpu_only and gpu.speech_on_nvidia():
+            engine = WithSpare(engine, lambda: cohere.CohereEngine(cfg, cpu_only=True), gpu.free_mb, cohere.VRAM_MB)
+            engine.not_its_fault = (Stopped, cohere.Unsure)
+        other = {**cfg, "asr": {**cfg["asr"], "engine": "parakeet"}}
+        return cohere.WithParakeet(engine, lambda: create_engine(other, cpu_only), lambda: parakeet_is_cached(cfg))
     if name == "parakeet":
         engine = ParakeetEngine(cfg, cpu_only)
         if cpu_only or not gpu.speech_on_nvidia():
@@ -612,4 +660,4 @@ def create_engine(cfg: dict[str, Any], cpu_only: bool = False) -> Engine:
         return WithSpare(engine, lambda: ParakeetEngine(_for_processor(cfg), cpu_only=True), gpu.free_mb, need)
     if name == "whisper":
         return WhisperEngine(cfg, cpu_only)
-    raise ValueError(f"unknown asr.engine {name!r} (parakeet | whisper)")
+    raise ValueError(f"unknown asr.engine {name!r} (auto | cohere | parakeet | whisper)")

@@ -232,19 +232,20 @@ class Ahead:
     `blocks(n)` gives the recorder's 20 ms blocks from the nth on. `decode(audio, stop)` transcribes;
     `free()` says whether the engine may be used now. It works when `min_s` of speech are new.
     `cost_s(seconds)` is how long a window of that length takes here, `rest` how many times as long as it worked the engine then rests. `wake()` keeps
-    a graphics card fast. `repair()` is tried once when the engine fails, while the user still speaks.
+    a graphics card fast and returns how many seconds it may be left alone. `stoppable`: a transcription ends soon after it is told to. `repair()` is tried once when the engine fails, while the user still speaks.
     """
 
     POLL_S = 0.03
-    WAKE_S = 1.0  # the card slows down again after about this long
-    AWAKE_S = 30.0  # it may rest when nothing was said for so long
+    AWAKE_S = 30.0  # the card may rest when nothing was said for so long
+    BRISK_S, SELDOM_S = 30.0, 0.25  # after so long a recording it is kept awake less: that takes fewer watts
 
     def __init__(self, blocks: Callable[[int], list[np.ndarray]], decode: Callable[[np.ndarray, Any], str] | None, *,
-                 stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], None] | None = None,
+                 stop: Callable[[], Any], free: Callable[[], bool] = lambda: True, wake: Callable[[], float] | None = None,
                  repair: Callable[[], None] | None = None, sr: int = 16000, max_s: float = MAX_WINDOW_S,
-                 keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False, rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
+                 keep_s: float = 12.0, long_s: float = 15.0, min_s: float = 0.6, once: bool = False,
+                 stoppable: bool = True, rest: float = 0.0, cost_s: Callable[[float], float] = lambda s: 0.0):
         self._blocks, self._decode, self._new_stop, self._free = blocks, decode, stop, free
-        self._wake, self._repair = wake, repair
+        self._wake, self._repair, self._stoppable = wake, repair, stoppable
         self.sr, self.max_s, self.min_s, self.rest, self.cost_s = sr, max_s, min_s, rest, cost_s
         self._text = Stitcher(self._run, sr, max_s, keep_s, long_s, once)
         self._got: list[np.ndarray] = []  # blocks from `_first` on
@@ -275,17 +276,15 @@ class Ahead:
 
     # ---------------------------------------------------------------- while recording
     def _loop(self) -> None:
-        worked = time.monotonic()
-        woke = worked - self.WAKE_S
+        began = worked = wake_at = time.monotonic()
         while not self._closed.is_set():
             now = time.monotonic()
             try:
                 if self._decode is not None and self.failed is None and self.step(now):
-                    worked = woke = time.monotonic()
-                elif (self._wake is not None and now - woke >= self.WAKE_S and now - worked < self.AWAKE_S
-                      and self._free()):
-                    self._wake()
-                    woke = time.monotonic()
+                    worked = wake_at = time.monotonic()
+                elif self._wake is not None and now >= wake_at and now - worked < self.AWAKE_S and self._free():
+                    pause = self._wake()
+                    wake_at = time.monotonic() + (pause if now - began < self.BRISK_S else max(pause, self.SELDOM_S))
             except Stopped:
                 pass
             except Exception as e:  # noqa: BLE001 - at worst everything is transcribed when the recording is finished
@@ -387,8 +386,9 @@ class Ahead:
             return text.finish(audio[text.start:])
 
     def _nearly_done(self) -> bool:
-        """`once`: waiting for it, and then for the overlap and the rest, is quicker than all of it again."""
-        return self._text.once and time.monotonic() - self._began > self.cost_s(OVERLAP_S + 1) > 0
+        """`once`: waiting for it, and then for the overlap and the rest, is quicker than all of it again.
+        So it is when the engine cannot stop in the middle."""
+        return not self._stoppable or self._text.once and time.monotonic() - self._began > self.cost_s(OVERLAP_S + 1) > 0
 
     def _only_silence_after(self, audio: np.ndarray, sample: int) -> bool:
         first = max(0, min(self._text.start, sample - self.sr))

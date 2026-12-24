@@ -567,14 +567,13 @@ class CallManager:
     @property
     def notes_state(self) -> str:
         """"there", "writing" or "missing" for the last call, and "" when there was none."""
-        if self.last_transcript is None:
-            return ""
-        if self.last_notes is not None:
-            return "there"
-        soon = self._unnamed.get(self.last_transcript)
-        if soon is not None and (soon == "asked" or self._notes_wanted and self._notes_model.ready):
-            return "writing"
-        return "writing" if self._notes.writing(self.last_transcript) else "missing"
+        with self._lock:  # a transcript may be getting another name right now
+            if self.last_transcript is None:
+                return ""
+            soon = self._unnamed.get(self.last_transcript)
+            coming = soon == "asked" or soon is not None and self._notes_wanted and self._notes_model.ready
+            coming = coming or self.last_transcript in [self._renames.get(path, path) for path in self._notes.writing()]
+            return "there" if self.last_notes is not None else "writing" if coming else "missing"
 
     @property
     def _notes_wanted(self) -> bool:
@@ -621,20 +620,24 @@ class CallManager:
             return transcript
         return self._namer.add_subject(transcript, about)
 
-    def _noted(self, transcript: Path, notes: Path | None, problem: str, why: str) -> None:
+    def _noted(self, transcript: Path, notes: Path | None, problem: str, why: str) -> Callable[[], None]:
         """The writer is done with a call."""
         with self._lock:
             self._opened.discard(notes)  # an earlier file of this name was deleted
             if notes is not None and self.last_transcript == transcript:
                 self.has_email = bool(callnotes.part(notes, callnotes.EMAIL))
                 self.last_notes = notes
-        self._on_notes()
-        if notes is None:
-            if why == "asked" or (problem != callnotes.TOO_SHORT and problem not in self._notes_told):
-                self._notes_told.add(problem)
-                self._notify(problem)
-        elif why == "asked" or (why != "recovered" and self.cfg["call"].get("notes_open_when_done", True)):
-            self._open_done(notes)
+
+        def then() -> None:
+            self._on_notes()
+            if notes is None:
+                if why == "asked" or (problem != callnotes.TOO_SHORT and problem not in self._notes_told):
+                    self._notes_told.add(problem)
+                    self._notify(problem)
+            elif why == "asked" or (why != "recovered" and self.cfg["call"].get("notes_open_when_done", True)):
+                self._open_done(notes)
+
+        return then
 
     # -------------------------------------------------------------- when a transcript is saved
     def _name(self, path: Path, opens: bool, why: str = "recovered") -> None:

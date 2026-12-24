@@ -1,6 +1,6 @@
 """Choosing the Whisper engine must not be fatal.
 
-If a Parakeet cache counted as a Whisper one, `_setup_hf_cache()` would set HF_HUB_OFFLINE=1 and
+If a Parakeet cache counted as a Whisper one, `setup_hf_cache()` would set HF_HUB_OFFLINE=1 and
 faster-whisper could never fetch its weights (LocalEntryNotFoundError / OfflineModeIsEnabled).
 
 These tests pin the engine-aware cache check, the repo the check looks for, and the download

@@ -54,9 +54,23 @@ def parse_cores(raw: bytes) -> list[int]:
 
 def threads(most: int) -> int:
     """Threads for speech recognition. More than there are fast cores make it slower: the others wait
-    for the one on a slow core. Measured on an i7-1355U (2 fast, 8 slow): 2 threads 367 ms, 4 397, 8 917."""
+    for the one on a slow core. Measured on an i7-1355U (2 fast, 8 slow): 2 threads 367 ms, 4 397, 8 917.
+    More than this process may use are worse still: with transcribe-cpp three on two cores took four times
+    as long as two."""
     fast, every = cores()
-    return max(1, min(most, max(2, fast), every))
+    return max(1, min(most, max(2, fast), every, allowed()))
+
+
+def allowed() -> int:
+    """How many processors Windows lets this process use (all of them, unless somebody limited it)."""
+    if sys.platform == "win32":
+        try:
+            mine, all_ = ctypes.c_size_t(), ctypes.c_size_t()
+            if ctypes.WinDLL("kernel32").GetProcessAffinityMask(ctypes.c_void_p(-1), ctypes.byref(mine), ctypes.byref(all_)):
+                return mine.value.bit_count() or 1
+        except (OSError, AttributeError):
+            pass
+    return os.cpu_count() or 1
 
 
 @contextlib.contextmanager

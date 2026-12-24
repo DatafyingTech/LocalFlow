@@ -41,6 +41,13 @@ class Model:
         return self.draft
 
 
+def until_idle(writer):
+    end = time.monotonic() + 5
+    while writer.writing() and time.monotonic() < end:
+        time.sleep(0.01)
+    return not writer.writing()
+
+
 def stall(busy):
     while not busy():
         time.sleep(0.01)
@@ -167,7 +174,7 @@ def test_a_failure_is_told_and_no_call_text_is_logged(writer, caplog, error):
     problem = writer.wait()[2]
     assert problem.startswith(callnotes.FAILED) and "Sandra" not in caplog.text + problem
     assert ("Too little memory." in problem) == isinstance(error, notesmodel.Problem)
-    assert not writer.writing(writer.path)
+    assert until_idle(writer)
 
 
 def test_a_model_that_answers_nonsense(writer):
@@ -183,7 +190,7 @@ def test_dictation_interrupts_the_model_and_the_notes_come_later(writer):
         time.sleep(0.01)
     writer.is_busy, writer.model.does = True, None
     time.sleep(0.4)
-    assert len(writer.model.asked) == 1 and writer.writing(writer.path) and not writer.results
+    assert len(writer.model.asked) == 1 and writer.writing() == [writer.path] and not writer.results
     writer.is_busy = False
     assert writer.wait()[1] is not None and len(writer.model.asked) == 2
 

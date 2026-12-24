@@ -49,7 +49,7 @@ def loaded(cfg, monkeypatch):
         load_model=lambda name, path, **kw: seen.update(name=name, path=path, quant=kw["quantization"])))
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(
         snapshot_download=lambda repo, **kw: seen["downloads"].append((repo, kw)) or "downloaded"))
-    monkeypatch.setattr(asr, "_setup_hf_cache", lambda cfg: None)
+    monkeypatch.setattr(asr, "setup_hf_cache", lambda cfg: None)
 
     def load(quant):
         cfg["asr"]["parakeet_quantization"] = quant

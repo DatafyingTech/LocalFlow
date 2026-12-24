@@ -117,11 +117,12 @@ class Writer:
     """Writes the notes of one call after the other, on a thread of its own.
 
     `busy`: somebody dictates or is in a call. `done` gets the transcript, its notes, or None and what to
-    tell the user, and the `why` of `add`. It is not called when the app closes. `rename` may give the
+    tell the user, and the `why` of `add`. It is not called when the app closes. What it returns is called
+    when `writing` is over. `rename` may give the
     transcript a name with what the call was about, and returns the name it has now."""
 
     def __init__(self, cfg: dict[str, Any], model: Any, *, busy: Callable[[], bool],
-                 done: Callable[[Path, Path | None, str, str], None],
+                 done: Callable[[Path, Path | None, str, str], Callable[[], None] | None],
                  rename: Callable[[Path, str], Path] = lambda transcript, about: transcript, quiet_s: float = 2.0):
         self._cfg, self._model, self._done, self._rename, self._quiet_s = cfg, model, done, rename, quiet_s
         self._needed = busy
@@ -137,8 +138,10 @@ class Writer:
             thread = self._jobs[transcript] = threading.Thread(target=self._run, args=(transcript, why), name="call-notes", daemon=True)
         thread.start()
 
-    def writing(self, transcript: Path | None) -> bool:
-        return transcript in self._jobs
+    def writing(self) -> list[Path]:
+        """The transcripts whose notes are not written yet, by the names they had when they were added."""
+        with self._lock:
+            return list(self._jobs)
 
     def close(self, timeout: float = 2.0) -> None:
         """Stop at once. What is not written can be asked for again after the next start."""
@@ -170,10 +173,11 @@ class Writer:
         except Exception as e:  # the message could hold call text
             log.warning("the call notes could not be written: %s", type(e).__name__)
             problem = FAILED
+        then = None if self._closing.is_set() else self._done(transcript, notes, problem, why)
         with self._lock:
             self._jobs.pop(key, None)
-        if not self._closing.is_set():
-            self._done(transcript, notes, problem, why)
+        if then is not None:
+            then()
 
     def _ask(self, lines: list[tuple[str, str]], secrets: callsecrets.Secrets, patient: bool) -> tuple[Draft | None, str]:
         """The checked draft, or what to tell the user."""

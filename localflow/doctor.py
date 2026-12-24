@@ -302,14 +302,24 @@ def _c_llm_autostart(cfg: dict[str, Any]) -> tuple[str, str]:
 def _c_asr_variant(cfg: dict[str, Any]) -> tuple[str, str]:
     """Which speech-model precision is active, and what it costs in video memory."""
     asr_cfg = (cfg.get("asr") or {}) if isinstance(cfg, dict) else {}
-    engine = (asr_cfg.get("engine") or "parakeet").lower()
-    if engine != "parakeet":
-        return INFO, f"{engine}: Low VRAM mode applies to Parakeet only"
     try:
-        from . import gpu
-        from .asr import PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, parakeet_quantization, waiting_for_int8
+        from . import cohere, gpu
+        from .asr import (PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, engine_name, engine_wanted, parakeet_quantization,
+                          waiting_for_int8)
     except Exception as e:  # noqa: BLE001
         return WARN, f"cannot check ({type(e).__name__}: {e})"
+    engine, wanted = engine_name(cfg), engine_wanted(cfg)
+    if engine != wanted:
+        if not cohere.installed():
+            return WARN, "Parakeet stands in for Cohere, whose package (transcribe-cpp) is missing. Run update.bat"
+        return INFO, ("Parakeet stands in for Cohere until its model is there. LocalFlow downloads it in the "
+                      "background (about 0.5 GB)")
+    chosen = " (chosen by LocalFlow)" if str(asr_cfg.get("engine") or "auto").lower() == "auto" else ""
+    if engine == "cohere":
+        where = "about 0.6 GB of video memory" if gpu.speech_on_nvidia() else "about 0.6 GB of memory"
+        return OK, f"Cohere Transcribe 2.0 Nano{chosen}, {where}"
+    if engine != "parakeet":
+        return INFO, f"{engine}"
     quant = parakeet_quantization(cfg)
     if not gpu.speech_on_nvidia():
         if quant == "int8":
@@ -336,8 +346,9 @@ def _c_engine_cache(cfg: dict[str, Any]) -> tuple[str, str]:
     except Exception as e:  # noqa: BLE001
         return WARN, f"cannot check ({type(e).__name__}: {e})"
     engine = engine_name(cfg)
-    what = whisper_model_repo(cfg) or str((cfg.get("asr") or {}).get("whisper_model", "?")) \
-        if engine == "whisper" else str((cfg.get("asr") or {}).get("parakeet_model", "?"))
+    asr_cfg = cfg.get("asr") or {}
+    what = {"whisper": whisper_model_repo(cfg) or str(asr_cfg.get("whisper_model", "?")),
+            "cohere": "cohere-transcribe-2.0-nano"}.get(engine, str(asr_cfg.get("parakeet_model", "?")))
     if model_is_cached(cfg):
         return OK, f"{engine}: {what} is cached; LocalFlow starts without the network"
     return INFO, (f"{engine}: {what} is not cached yet - the first start downloads it "

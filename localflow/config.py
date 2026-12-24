@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ CONFIG_PATH = PROJECT_DIR / "config.yaml"
 EXAMPLE_PATH = PROJECT_DIR / "config.example.yaml"
 
 DEFAULTS: dict[str, Any] = {
+    "config_version": 2,  # see _update
     "hotkeys": {
         # key names: ctrl, win, alt, shift, space, esc, tab, enter, a-z, 0-9, f1-f12
         "ptt": ["ctrl", "win"],  # hold to talk
@@ -49,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
         "handsfree_max_chunk_s": 30,  # force a chunk boundary at the next pause after this
     },
     "asr": {
-        "engine": "parakeet",  # parakeet | whisper
+        "engine": "auto",  # auto = cohere with an NVIDIA card, parakeet without | cohere | parakeet | whisper
         "parakeet_model": "nemo-parakeet-tdt-0.6b-v2",
         "parakeet_quantization": None,  # None = fp32 with an NVIDIA card, int8 without | "int8" | "fp32"
         "whisper_model": "turbo",  # large-v3-turbo; also distil-large-v3, large-v3
@@ -242,10 +244,37 @@ def load(path: Path | str | None = None) -> dict[str, Any]:
             log.info("Created default config at %s", p)
             return copy.deepcopy(DEFAULTS)
     with open(p, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
+        text = f.read()
+    data = yaml.safe_load(text) or {}
     if not isinstance(data, dict):
         raise ValueError(f"{p} must contain a YAML mapping")
+    if "config_version" not in data:
+        _update(p, text, data)
     return merged(data)
+
+
+def _update(p: Path, text: str, data: dict[str, Any]) -> None:
+    """Version 1 wrote `engine: parakeet` into every file, whether the user had chosen it or not. It becomes
+    "auto", once: `config_version` in the file says that it was done, so a later choice stays."""
+    a = data.get("asr")
+    if isinstance(a, dict) and a.get("engine") == "parakeet" \
+            and a.get("parakeet_model") in (None, DEFAULTS["asr"]["parakeet_model"]):
+        a["engine"] = "auto"
+        text = re.sub(r"""(?m)^(\s+engine:\s*)["']?parakeet["']?""", r"\1auto", text, count=1)
+    data["config_version"] = DEFAULTS["config_version"]
+    text = f"{text.rstrip()}\nconfig_version: {DEFAULTS['config_version']}  # leave this line\n"
+    try:
+        same = yaml.safe_load(text) == data
+    except yaml.YAMLError:
+        same = False
+    if not same:  # an unusual layout: then without the comments
+        text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    try:
+        tmp = p.with_suffix(".yaml.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError as e:
+        log.warning("could not update %s: %s", p.name, e)
 
 
 def save(cfg: dict[str, Any], path: Path | str | None = None) -> None:

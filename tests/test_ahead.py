@@ -320,6 +320,26 @@ def test_the_end_waits_for_one_that_is_nearly_done_if_nothing_is_done_twice():
         assert a.finish(s.audio).lower().rstrip(".") == s.text and len(s.runs) == tries
 
 
+def test_an_engine_that_cannot_stop_is_not_told_to():
+    s = Speech(" ".join(f"w{i}" for i in range(40)) + " | " + " ".join(f"w{i}" for i in range(40, 60)))
+    told = []
+
+    class Told(Flag):
+        def set(self): told.append(1)
+
+    started = threading.Event()
+
+    def decode(audio, stop=None):
+        started.set()
+        time.sleep(0.2)
+        return s.decode(audio)
+
+    blocks = [s.audio[i: i + 320] for i in range(0, int(11.05 * SR), 320)]
+    a = Ahead(lambda n: blocks[n:], decode, stop=Told, stoppable=False, cost_s=lambda sec: sec, **CPU).start()
+    assert started.wait(5)
+    assert a.finish(s.audio).lower().rstrip(".") == s.text and told == [] and len(s.runs) == 2
+
+
 def test_the_cpu_does_not_wait_for_a_long_pause():
     s = Speech(" ".join(f"w{i}" + (" |" if i % 9 == 8 else "") for i in range(80)), pause=0.25)
     a, audio = live(s, cost=0.6, **CPU)
@@ -360,10 +380,20 @@ def test_a_failed_engine_is_loaded_again_while_the_user_speaks():
     assert a.finish(audio) == "hello there." and d.calls == 2
 
 
+def test_a_long_recording_keeps_the_card_awake_with_less():
+    woke = []
+    a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(time.monotonic()) or 0.0)
+    a.BRISK_S, a.SELDOM_S, began = 0.4, 0.2, time.monotonic()
+    a.start()
+    time.sleep(1.2)
+    a.cancel()
+    assert sum(t - began < 0.4 for t in woke) >= 5 > sum(t - began > 0.45 for t in woke) >= 2
+
+
 def test_the_card_may_rest_when_nothing_is_said_for_long():
     woke = []
-    a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(1))
-    a.WAKE_S, a.AWAKE_S = 0.02, 0.2
+    a = Ahead(lambda n: [], None, stop=Flag, wake=lambda: woke.append(1) or 0.02)
+    a.AWAKE_S = 0.2
     a.start()
     time.sleep(0.5)
     n = len(woke)
@@ -394,8 +424,7 @@ def test_a_failure_at_the_end_does_not_lose_or_repeat_what_was_final():
 
 def test_the_card_is_kept_awake_while_recording_and_not_after():
     woke = []
-    a, audio = recording(None, wake=lambda: woke.append(time.monotonic()))
-    a.WAKE_S = 0.05
+    a, audio = recording(None, wake=lambda: woke.append(time.monotonic()) or 0.05)
     time.sleep(0.4)
     a.cancel()
     n = len(woke)

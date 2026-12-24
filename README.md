@@ -491,14 +491,25 @@ audio:
   handsfree_mode: whole   # whole = one pass when you stop | chunked = the old paste-at-each-pause mode
 
 asr:
-  engine: parakeet        # parakeet = the default, fastest, English only | whisper = multilingual
+  engine: auto            # auto | cohere | parakeet = English | whisper = multilingual
 ```
 
-**The speech engine, and why you probably want the default.** `asr.engine` takes `parakeet` or
-`whisper`. Whisper is the multilingual option — it is not the fast one. Measured on an RTX 4070
+**The speech model, and why you probably want the default.** `auto` picks one for your computer, and
+the menu (**Speech model**) lets you choose another:
+
+| `asr.engine` | Model | Good for |
+|---|---|---|
+| `cohere` | Cohere Transcribe 2.0 Nano | English with the fewest mistakes. What `auto` means with an NVIDIA card: it needs about 0.6 GB of video memory |
+| `parakeet` | Parakeet TDT 0.6B v2 | English. What `auto` means without a card, where it is the faster one |
+| `whisper` | Whisper large-v3-turbo | About 99 languages |
+
+On 151 real dictations by 71 people, Cohere got 2.5 % of the words wrong and Parakeet 4.4 to 4.9 %. If Cohere
+cannot run on your computer, or its model is not downloaded yet, LocalFlow uses Parakeet by itself.
+
+Whisper is the multilingual option — it is not the fast one. Measured on an RTX 4070
 SUPER on the same four recordings, five runs each, median per clip:
 
-| | Parakeet TDT 0.6B v2 (default) | Whisper large-v3-turbo |
+| | Parakeet TDT 0.6B v2 | Whisper large-v3-turbo |
 |---|---|---|
 | "Hey Sarah, can you send me that report by Friday question mark" (4.7 s) | **43 ms** | 135 ms |
 | "Send a report to Mark. No, no, wait…" (5.0 s) | **43 ms** | 151 ms |
@@ -513,10 +524,11 @@ difference worth knowing: Whisper punctuates for you and drops what it thinks is
 spoken commands LocalFlow understands are eaten before they reach it — on the clips above it
 turned "…by Friday question mark" into "…by Friday?" and swallowed a leading "Um" and a spoken
 "comma". Parakeet transcribes what you actually said and lets the cleanup rules do that work.
-Pick Whisper when you dictate in a language Parakeet does not speak, and set `asr.language` to
+Pick Whisper when you dictate in another language than English, and set `asr.language` to
 its code (`es`, `de`, `fr`…) or to `null` to detect it: the default is `en`. Otherwise stay on the
 default. Changing the engine needs a restart (the menu says so), and the first start on a new
-engine downloads its model: about 1.5 GB for Whisper, about 2.5 GB for Parakeet.
+engine downloads its model: about 0.5 GB for Cohere, 1.5 GB for Whisper, and 2.5 GB for Parakeet (0.7 GB
+without an NVIDIA card).
 
 A single key such as `[f9]` works fine as the push-to-talk chord. Bear in mind LocalFlow never
 swallows the key, so whatever you pick still reaches the app you are typing into. Function keys and
@@ -916,7 +928,7 @@ and paste your `--doctor` output.
 ## How it works
 
 ```
-Ctrl+Win ──► record 16 kHz audio ──► normalize ──► Parakeet ASR (your GPU)
+Ctrl+Win ──► record 16 kHz audio ──► normalize ──► speech model (your GPU)
                                                           │
        paste, or type into a game ◄── cleanup rules ◄──────┘
                                             │
@@ -924,9 +936,10 @@ Ctrl+Win ──► record 16 kHz audio ──► normalize ──► Parakeet AS
                               (only sentences that need it)
 ```
 
-**Speech recognition** is NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
-running on ONNX Runtime with CUDA. It's more accurate on English than Whisper large-v3-turbo,
-punctuates on its own, and doesn't hallucinate text during silence.
+**Speech recognition** is [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
+on your graphics card (Vulkan), or NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
+on the processor. Both punctuate on their own. Finished sentences are transcribed while you are still talking, so
+little is left to do when you let go of the key.
 
 **Cleanup** is a set of built-in rules. If you switch it on, a local
 [gemma3:4b](https://ollama.com/library/gemma3) pass through Ollama follows for messy sentences, with
@@ -969,7 +982,8 @@ Things that would help most:
 
 ## Credits
 
-Built on [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and
+Built on [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) by Cohere,
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and
 [FastConformer](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) by
 NVIDIA, [onnx-asr](https://github.com/istupakov/onnx-asr),
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [Ollama](https://ollama.com),
@@ -994,6 +1008,7 @@ them from third parties, and their terms are yours to follow:
 
 | What | License | What that means in practice |
 |---|---|---|
+| [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (speech recognition) | Apache-2.0 | Free for commercial use. LocalFlow downloads the [GGUF conversion](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) by handy-computer. |
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (speech recognition) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | Free for commercial use. Credit NVIDIA if you redistribute the model or build a product on it. |
 | [FastConformer streaming, English](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) (live captions without an NVIDIA GPU) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | The same. LocalFlow downloads the sherpa-onnx int8 conversion of NVIDIA's model. |
 | [gemma3:4b](https://ollama.com/library/gemma3) (AI clean-up, optional, not installed by default) | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | **Not an open-source license.** Google's [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy) applies, and you must pass the same restrictions on to anyone you give it to. |
