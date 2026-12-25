@@ -9,7 +9,7 @@
 A free, private, GPU-accelerated voice dictation app for Windows.
 Everything runs on your own machine. No account, no subscription, no cloud, no word limits.
 
-**Want it on your PC?** [Install in three steps](#install) · [Everything it can do](#everything-it-can-do) ·
+**Want it on your PC?** [Which version do you need?](#which-version-do-you-need) · [Install](#install) · [Everything it can do](#everything-it-can-do) ·
 [Right-click a file to transcribe it](#transcribe-a-file) · [Caption a call](#caption-a-call) · [Use it from your phone](#from-your-phone)
 
 [![Tests](https://github.com/DatafyingTech/LocalFlow/actions/workflows/tests.yml/badge.svg)](https://github.com/DatafyingTech/LocalFlow/actions/workflows/tests.yml)
@@ -54,6 +54,20 @@ It works in **any** app that accepts typed text — browser, Slack, Word, VS Cod
 | **Get your last text back** | It is pasted again | **Shift+Alt+Z** |
 | **[Dictate on your phone](#from-your-phone)** | The same dot on Android. Your own PC does the work | Install the Android app |
 | **Free the memory for a game** | Everything it uses, back in one click | Right-click the dot → **Pause LocalFlow (frees memory)** |
+
+### Which version do you need?
+
+| | **LocalFlow** (the full version) | **LocalFlow Lite** |
+|---|---|---|
+| **For** | PCs with an **NVIDIA graphics card** with 4 GB of video memory or more, such as a gaming desktop | **Laptops**, office PCs, and everything else without one |
+| **What it does** | Everything in the list above | The same |
+| **Speech recognition** | The larger, more accurate model | A compact model that needs no graphics card. It makes more mistakes, above all when people nearby talk loudly |
+| **Your text appears** | In under 0.2 seconds | Usually in about a second |
+| **Installing** | A few steps, about 3 GB to download | One ZIP and a double-click, about 1 GB to download, no administrator rights |
+| **Get it** | **[Install the full version](#install)** | **[Download LocalFlow Lite](https://github.com/DatafyingTech/LocalFlow/releases/latest/download/LocalFlow-Lite.zip)**, then [three steps](#localflow-lite) |
+
+**Not sure?** Press **Ctrl+Shift+Esc**, open **Performance** and click **GPU**. If the name at the top right begins with
+NVIDIA, take the full version. In all other cases, take Lite.
 
 ### Why not just use a cloud dictation app?
 
@@ -131,7 +145,7 @@ what you can dictate. LocalFlow does the same job entirely on your own computer.
 |---|---|
 | **NVIDIA card with 8 GB or more** | Everything on, nothing to think about. |
 | **NVIDIA card with 4 or 6 GB** | Dictation and captions work well. Leave the optional AI clean-up off, or use a smaller model for it (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`). |
-| **No NVIDIA card** | Run `install.bat -CPU`. LocalFlow then uses the compact Parakeet model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop, more on a laptop. |
+| **No NVIDIA card** | Take [LocalFlow Lite](#localflow-lite). It uses the compact Parakeet model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop, more on a laptop. |
 
 **AI clean-up without an NVIDIA GPU.** It is off by default everywhere. If you switch it on, LocalFlow times
 the model once, as soon as you have not dictated for half a minute, and uses the built-in rules until then. If
@@ -183,7 +197,26 @@ A Linux port is realistic on X11 and macOS, and awkward on Wayland. Contribution
 
 ## Install
 
-**1. Install the two prerequisites** (skip either if you already have it):
+There are two versions. [Which one do you need?](#which-version-do-you-need)
+
+### LocalFlow Lite
+
+For laptops and PCs without an NVIDIA card.
+
+1. **[Download LocalFlow-Lite.zip](https://github.com/DatafyingTech/LocalFlow/releases/latest/download/LocalFlow-Lite.zip)**, right-click it and choose **Extract All**.
+2. Double-click **Install LocalFlow Lite**. It asks for your name, for the notes and e-mails it can draft after a call, and needs a
+   few minutes. If Windows says it does not know the file, click **More info**, then **Run anyway**. On a work computer, ask your
+   IT department first.
+3. When the dot near the bottom of your screen is ready, a short tour shows you everything.
+
+It brings Python along if you have none, and needs no administrator rights. Once installed, it calls itself LocalFlow. To update it, run
+the new ZIP: it keeps your settings. To remove it, double-click **Uninstall LocalFlow** in the folder `LocalFlow` in your user folder.
+
+### The full version
+
+For PCs with an NVIDIA card.
+
+**1. Install the prerequisite** (skip it if you already have it):
 
 - [Python 3.12](https://www.python.org/downloads/release/python-3129/) — on that page, scroll to the
   bottom and pick **Windows installer (64-bit)**. **Do not use the big yellow Download button on
@@ -213,7 +246,7 @@ reacting to any script that came from the internet, not to LocalFlow. Click **Mo
 **Properties**, ticking **Unblock** at the bottom, clicking OK, and extracting after that.
 
 It checks your system, creates an isolated Python environment, writes your `config.yaml`,
-downloads the speech model (about 0.5 GB, one time; 0.7 GB with `-CPU`), and runs a self-test.
+downloads the speech model (about 0.5 GB, one time), and runs a self-test.
 That is about **3 GB of downloads** and **5 to 20 minutes** on a normal connection. It tells you
 plainly if something is missing and what to do about it.
 
@@ -284,7 +317,7 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | **The computer is slow, or a game needs the memory** | Right-click the dot → **Pause LocalFlow (frees memory)**. **Resume LocalFlow** brings it back in a few seconds. For a game, **Auto-pause in fullscreen apps** does it by itself |
 | **Caption a call** | Hover over the dot and click the headphones; click the square when it is over. [Details](#caption-a-call) |
 | **Transcribe a video or audio file** | Right-click the file in Explorer → **Transcribe with LocalFlow**. [Details](#transcribe-a-file) |
-| **Update to the latest version** | Double-click `update.bat` |
+| **Update to the latest version** | Double-click `update.bat`. For Lite, [run the new ZIP](#localflow-lite) |
 | **It is stuck or misbehaving** | Right-click the dot → **Restart LocalFlow** |
 | **Change anything** | Right-click the dot or the tray icon |
 | **See how it all works** | Right-click the dot → **Show the tour** |
@@ -626,7 +659,9 @@ sets `HF_HUB_OFFLINE=1` on itself and only ever connects to programs on your own
 
 ## Updating
 
-**Double-click `update.bat`.** That is the whole thing. It fetches the latest files over your
+**LocalFlow Lite:** download and run [the new ZIP](#localflow-lite). It keeps your settings.
+
+**The full version: double-click `update.bat`.** That is the whole thing. It fetches the latest files over your
 folder (with `git pull` if you cloned, otherwise the ZIP from GitHub), re-runs the installer, and
 restarts LocalFlow if it was running. It prints the old and new version numbers when it finishes.
 
@@ -650,7 +685,9 @@ never stops working.
 
 ## Uninstall
 
-There is nothing in Add/Remove Programs. In this order:
+**LocalFlow Lite:** double-click **Uninstall LocalFlow** in the LocalFlow folder. Your call transcripts stay.
+
+**The full version:** there is nothing in Add/Remove Programs. In this order:
 
 0. **Turn off the right-click menu:** right-click the dot → untick
    **Right-click a file to transcribe**. If it is already unticked but Explorer still shows the

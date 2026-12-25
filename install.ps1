@@ -504,6 +504,8 @@ if ($CPU) {
     Write-Host "    If you do NOT have an NVIDIA card, that is expected. LocalFlow still works;" -ForegroundColor Yellow
     Write-Host "    it just runs the speech model on your CPU, which is roughly 10x slower" -ForegroundColor Yellow
     Write-Host "    (usually still under a second per phrase on a modern CPU)." -ForegroundColor Yellow
+    Write-Host "    LocalFlow Lite is made for that, and easier to install:" -ForegroundColor Yellow
+    Write-Host "    https://github.com/DatafyingTech/LocalFlow#which-version-do-you-need" -ForegroundColor Yellow
     Write-Host ""
     Write-Host "    If you DO have an NVIDIA card, stop here. Install or repair its driver" -ForegroundColor Yellow
     Write-Host "    ($NVIDIA_DRIVERS), reboot, and run this installer again. Installing in CPU" -ForegroundColor Yellow

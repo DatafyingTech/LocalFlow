@@ -11,6 +11,9 @@ All notable changes to LocalFlow are documented here. The format follows
 - **The tour has a page of bonus features**: turn a recording into text with a right-click, change the sounds, pause LocalFlow when
   the computer is slow, and dictate on your phone. To see the tour: right-click the dot, **Show the tour**.
 
+- **The version for laptops has a name: LocalFlow Lite.** It is a download of its own, for every computer without an NVIDIA card. The README
+  says who needs which version. Its setup tells you when the full version would suit your computer better, and never replaces a full one.
+
 ### Changed
 
 - **"Transcribe with LocalFlow" is in the right-click menu of audio and video files from the first start on.** You no longer have to

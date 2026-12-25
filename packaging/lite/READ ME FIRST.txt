@@ -1,17 +1,21 @@
-LocalFlow for laptops
-=====================
+LocalFlow Lite
+==============
 
 Talk instead of typing, in any program, get live captions and a transcript of your calls,
 and turn audio and video files into text with a right-click.
 Everything runs on your computer. Nothing you say is uploaded.
 
-Made for computers WITHOUT an NVIDIA graphics card. Windows 10 or 11, 64-bit, 8 GB of memory or
-more, about 5 GB of free disk space. No administrator rights needed.
+Lite is for laptops and PCs WITHOUT an NVIDIA graphics card. Windows 10 or 11, 64-bit, 8 GB of
+memory or more, about 5 GB of free disk space. No administrator rights needed. It does everything
+that the full LocalFlow does. That one is faster and more accurate, but needs an NVIDIA card:
+https://github.com/DatafyingTech/LocalFlow#which-version-do-you-need
 
 
 INSTALL
   1. Right-click the ZIP and choose "Extract All".
-  2. Double-click "Install LocalFlow". It takes a few minutes and downloads about 1 GB, once.
+  2. Double-click "Install LocalFlow Lite". It takes a few minutes and downloads about 1 GB, once.
+     It asks for your name, to put it under the notes and e-mails that LocalFlow drafts after a
+     call. The name stays on your computer. To change it: right-click the dot > Call notes.
      If Windows says it does not know this file: More info > Run anyway.
      If your company blocks it, ask your IT department. Do not try to get around it.
   3. A small dark dot appears near the bottom of the screen. When the blue arc in it is gone,
@@ -38,7 +42,7 @@ USE
 
 
 FOR A TEAM
-  Put a file named team.txt beside "Install LocalFlow", with the name of your team in its first
+  Put a file named team.txt beside "Install LocalFlow Lite", with the name of your team in its first
   line. The setup then uses that name under the e-mails and does not ask for it.
 
 

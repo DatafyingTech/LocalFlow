@@ -1,4 +1,4 @@
-"""The questions of the laptop setup about names, run in PowerShell with answers instead of a keyboard."""
+"""The questions of the setup of LocalFlow Lite about names, run in PowerShell with answers instead of a keyboard."""
 import json
 import os
 import re
@@ -16,10 +16,10 @@ if sys.platform != "win32":
     pytest.skip("the setup is for Windows", allow_module_level=True)
 
 ROOT = Path(__file__).resolve().parent.parent
-SETUP = ROOT / "packaging" / "laptop" / "setup.ps1"
+SETUP = ROOT / "packaging" / "lite" / "setup.ps1"
 POWERSHELL = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
 if not SETUP.is_file():
-    pytest.skip("not in the ZIP for laptops", allow_module_level=True)
+    pytest.skip("not in the ZIP of LocalFlow Lite", allow_module_level=True)
 
 
 @pytest.fixture(scope="module")
@@ -101,12 +101,21 @@ def test_an_empty_team_file_is_like_none(ask):
 def test_the_zip_for_a_team(tmp_path):
     if not (ROOT / ".git").exists():
         pytest.skip("not a checkout")
-    build = [sys.executable, str(ROOT / "tools" / "build_laptop_zip.py"), str(tmp_path)]
+    build = [sys.executable, str(ROOT / "tools" / "build_lite_zip.py"), str(tmp_path)]
     for extra in ([], ["--team", "Söhne Support"]):
         subprocess.run([*build, *extra], check=True, capture_output=True, timeout=60)
     plain, team = sorted(tmp_path.glob("*.zip"), key=lambda p: len(p.name))
-    assert team.name == plain.stem + "-team.zip"
+    assert (plain.name, team.name) == ("LocalFlow-Lite.zip", "LocalFlow-Lite-team.zip")  # the README links to the first one
     with zipfile.ZipFile(plain) as a, zipfile.ZipFile(team) as b:
         more = set(b.namelist()) - set(a.namelist())
         assert [n.split("/")[1] for n in more] == ["team.txt"] and b.read(more.pop()).decode() == "Söhne Support"
         assert not [n for n in a.namelist() if n.endswith("team.txt")]
+
+
+@pytest.mark.parametrize("package, full", [("onnxruntime_gpu-1.24.4.dist-info", True), ("onnxruntime-1.24.4.dist-info", False)])
+def test_the_full_version_is_not_replaced(tmp_path, package, full):
+    (tmp_path / ".venv" / "Lib" / "site-packages" / package).mkdir(parents=True)
+    function = re.search(r"^function Test-FullVersion.*$", SETUP.read_text(encoding="utf-8"), re.M)[0]
+    done = subprocess.run([str(POWERSHELL), "-NoProfile", "-Command", f"{function}; Test-FullVersion $env:TEST_PROGRAM"], capture_output=True,
+                          text=True, timeout=60, env={**os.environ, "TEST_PROGRAM": str(tmp_path)})
+    assert done.stdout.strip() == str(full), done.stderr
