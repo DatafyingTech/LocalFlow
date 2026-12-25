@@ -116,6 +116,7 @@ def app(tmp_path, monkeypatch):
 
     cfg = cfgmod.load(tmp_path / "config.yaml")
     cfg["asr"]["engine"] = "whisper"
+    cfg["asr"]["models_dir"] = str(tmp_path / "models")
     cfg["server"]["enabled"] = False
     cfg["history"]["path"] = str(tmp_path / "history.jsonl")
     cfg["call"]["folder"] = str(tmp_path / "calls")

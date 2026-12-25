@@ -50,3 +50,10 @@ def _own_clipboard(monkeypatch):
     inject = sys.modules.get("localflow.inject")
     if inject is not None:
         monkeypatch.setattr(inject, "_clip_get", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_models(monkeypatch, tmp_path_factory):
+    """No test finds the speech models of this computer: which ones there are decides what is loaded."""
+    config = pytest.importorskip("localflow.config")
+    monkeypatch.setitem(config.DEFAULTS["asr"], "models_dir", str(tmp_path_factory.mktemp("models")))
