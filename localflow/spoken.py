@@ -81,7 +81,8 @@ _ADJECTIVES = {"long", "short", "brief", "same", "entire", "whole", "certain", "
                "deep", "wide", "narrow", "sharp", "tiny", "huge", "nice", "simple", "sudden", "modern", "ancient", "recent", "rainy", "stormy",
                "sunny", "chaotic", "hectic", "romantic", "classic", "historic", "intense", "stable", "bleak", "golden", "awkward", "uncertain",
                "decent", "fine", "perfect", "boring", "exciting", "trying", "challenging", "frustrating", "confusing", "amazing", "interesting",
-               "wavy", "crooked", "stray", "missing", "wrong", "right", "mad", "worst", "best", "better", "worse", "similar", "particular", "different", "common", "popular", "unique", "special", "important", "clear", "plain", "random", "funny", "ugly"}
+               "wavy", "crooked", "stray", "missing", "wrong", "right", "mad",
+               "worst", "best", "better", "worse", "similar", "particular", "different", "common", "popular", "unique", "special", "important", "clear", "plain", "random", "funny", "ugly"}
 _HOW_MUCH = {"very", "really", "pretty", "quite", "rather", "so", "such", "most", "more", "extremely", "truly", "fairly", "incredibly"}
 _LIKE_ADJECTIVES = re.compile(r"\w{2,}(?:ful|ous|less|ish)|\w{3,}(?:[nitr]al|tive|sive)|\w{4,}ed", re.IGNORECASE)
 _BUT_NOUNS = {"hospital", "animal", "terminal", "manual", "journal", "material", "capital", "rental", "festival", "arrival", "trial", "tutorial",
@@ -118,7 +119,7 @@ _SIGN_NEXT = {"here", "there", "the", "this", "that", "these", "those", "a", "an
 _NEVER_FIRST = {"period", "full stop", "comma", "colon", "semicolon", "semi colon", "hyphen", "asterisk", "ampersand", "ellipsis",
                 "dot dot dot", "trademark", "underscore", "slash", "backslash", "plus sign", "equals sign", "percent sign"}
 _FILE = (r"(?:txt|pdf|docx?|xlsx?|pptx?|csv|json|xml|ya?ml|ini|log|md|exe|msi|zip|png|jpe?g|gif|svg|mp3|mp4|wav|py|js|ts|css|html?|sql|"
-         r"ps1|bat|cmd|sh|dll|iso|bak|env)")
+         r"ps1|bat|cmd|sh|dll|iso|bak|env|tsx|jsx|vue|rb|java|kt|cpp|cs|php|toml|conf|cfg|mov|webp|heic|bmp|tar|gz|rar|apk|dmg|ipynb)")
 _LINE_NEXT = {"of", "item", "items", "manager", "cook", "is", "was", "are", "has", "will", "should", "needs", "says", "talks",
               "covers", "explains", "describes", "starts", "begins", "ends", "looks", "reads"}
 _DOMAIN = r"(?:com|org|net|edu|gov|io|co|ai|app|dev|us|uk|ca|de|tech|info|biz)"
@@ -190,6 +191,8 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     single = len(nxt_raw) == 1 and h.mode in ("spaced", "join", "punct")
     if p1 in _ABOUT_THE_WORD or nxt in _THING_AFTER:
         return False
+    if h.phrase == "dash" and nxt and p1 not in DETERMINERS and len(re.findall(r"\bdash\b", text, re.IGNORECASE)) > 2:
+        return True  # it announces items: "what I need from you dash signed lease dash proof of income dash ..."
     if p1 == "one" and p2 in {"least", "exactly", "only", "just", "than", "with", "the", "most"}:
         return False
     if p1 in DETERMINERS:
@@ -262,13 +265,19 @@ _JOIN = r"(?:dot|dash|hyphen|underscore|(?:forward )?slash|backslash|at(?: sign)
 _ADDRESS_RUN = re.compile(rf"(?<![\w'’@/.-])[\w]+(?:[._/-]\w+)*(?:[ \t]+{_JOIN}[ \t]+\w+(?:[._/-]\w+)*)+(?![\w'’])", re.IGNORECASE)
 
 
-_NAMED = re.compile(r"\b(?:called|named|branch|tag|repo|repository|package|check ?out|push(?: it)? to|merge|file name is|user ?name is)\s+$", re.IGNORECASE)
+_NAMED = re.compile(r"\b(?:called|named|folder|directory|branch|tag|repo|repository|package|check ?out|push(?: it)? to|merge|file name is|user ?name is)\s+$", re.IGNORECASE)
 
 
 def _join_address(m: re.Match[str]) -> str:
     """ "sarah dot miller at example dot com", "clean underscore up dot py": the symbols of an address or a file name.
     A run of words and symbol words is one only if it holds a domain or the ending of a file."""
     parts = re.split(rf"[ \t]+({_JOIN})[ \t]+", m.group(0), flags=re.IGNORECASE)
+    first, sign = plain(parts[0]), parts[1].lower()
+    if first in FUNCTION_WORDS | VERBS and (
+            sign == "slash" and len(parts) > 6 or sign == "dot" and re.fullmatch(r"env|git\w*|bash\w*|ssh|vscode|config|npmrc", plain(parts[2]))):
+        rest = "".join(_JOINS[" ".join(j.lower().split())] + w for j, w in zip(parts[1::2], parts[2::2]))
+        if "@" not in rest:
+            return f"{parts[0]} {rest}"  # "in slash var slash log", "copy dot env"
     words, joins = parts[::2], [" ".join(j.lower().split()) for j in parts[1::2]]
     before = m.string[: m.start()]
     lead = ""
@@ -290,13 +299,21 @@ def _is_mailbox(word: str, before: str) -> bool:
     """Is a single word before "at example dot com" the name of a mailbox ("write to support at ...")?"""
     if re.search(r"[._\d-]", word):
         return not word.isdigit()
+    if re.fullmatch(r"(?i)info|support|sales|contact|office|admin|help|service|billing|jobs|press|orders|bookings|reservations|hello", word) and re.search(
+            r"\b(?:at|to|is) $", before, re.IGNORECASE):
+        return True  # "you can reach us at info at example dot com"
     sent = re.search(r"\b(?:write|send|sent|mail|e-?mail|reply|replied|forward|cc)\b[^.!?\n]* to $", before, re.IGNORECASE)
     return bool(sent) and plain(word) not in FUNCTION_WORDS | VERBS | {"home", "work", "school", "someone"}
+
+
+_SAID_DASH = re.compile(r"(?:^|(?<=[,.:;!?]))\s*dash\b,?\s+(?!(?:of|cams?|boards?|lights?|through|out|off)\b)", re.IGNORECASE)
 
 
 def spoken_punctuation(text: str) -> str:
     # the speech model sometimes glues the command to the address: "bob at signexample.com"
     text = re.sub(rf"\bat sign(?=[\w-]+\.{_DOMAIN}\b)", "at sign ", text, flags=re.IGNORECASE)
+    if len(_SAID_DASH.findall(text)) > 1:  # "Findings: dash, cracked tile, dash, blocked exit"
+        text = _SAID_DASH.sub(" - ", text).lstrip()
     text = _ADDRESS_RUN.sub(_join_address, text)
     hits = _hits(text)
     if hits:

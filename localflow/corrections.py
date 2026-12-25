@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, KINDS, MODALS, MONTHS, NEGATIONS, PREPOSITIONS,
-                    ORDERS, PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
+                    ORDERS, PAST, PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
 
 ERASE, STRONG, WEAK = 3, 2, 1  # an order to delete, a clear correction, an everyday word that may be one
 
@@ -24,7 +24,7 @@ _CONFIGURED = {
     "i mean": WEAK, "actually": WEAK,
 }
 _BUILT_IN = {
-    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "or actually": STRONG, "rather": WEAK, "make that": STRONG,
+    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "or actually": STRONG, "or no": STRONG, "well no": STRONG, "rather": WEAK, "make that": STRONG,
     "make it": WEAK, "no make that": STRONG, "no make it": STRONG, "i'm sorry": WEAK, "excuse me": WEAK, "oh": WEAK,
 }
 # everyday words that correct something only when the speaker pauses after them: "Monday, no, Tuesday" does, "no Monday
@@ -215,6 +215,13 @@ def _resolve(text: str, cue: _Cue) -> str | None:
             return None  # "scratch that ticket"
     if not a and cue.start > 0 and not ordered:
         return None
+    if a and b and mark in (".", ",") and cue.phrases != ("no",) and a[0].low == b[0].low:
+        same = next((k for k in range(min(len(a), len(b))) if a[k].low != b[k].low), 0)
+        if mark == "." and len(cue.phrases) > 1 and (same > 2 or same > 1 and a[0].low in ORDERS) and len(a) <= 12:
+            return text[:a_start] + upper_first(text[b[0].start:])  # "The deadline is Friday. No, sorry, the deadline is Monday."
+    if (a and b and len(a) > 2 and len(b) > 2 and cue.strength >= STRONG and set_off and a[0].low in ORDERS and b[0].low in ORDERS
+            and [t.low for t in a[1:]] == [t.low for t in b[1: len(a)]]):
+        return text[:a_start] + upper_first(text[b[0].start:])  # "Email the client, wait no, call the client"
     if a and b and a[-1].low in ("the", "a", "an", "my", "your", "our", "their") and len(b) > 1 and mark in ("", ",") and follow.strip():
         # "close the, sorry, open the back window", "in the, no, on the shelf": what was broken off goes
         if len(a) > 1 and any(a[-2].low in kind and b[0].low in kind for kind in (ORDERS, PREPOSITIONS)):
@@ -234,7 +241,7 @@ def _resolve(text: str, cue: _Cue) -> str | None:
         return None  # "no Tuesday meetings", "wait 10 seconds", "let me rephrase the question"
     if cue.phrases == ("correction",) and not (set_off and follow.strip()):
         return None
-    in_list = text[a_start: cue.start].count(",") >= 2
+    in_list = text[a_start: cue.start].count(",") >= 2 or ":" in text[a_start: cue.start] and text[after: b_end].count(",") > 0
     fresh_sentence = mark in (".", "!") or bool(re.search(r"[.!]", text[cue.start: after]))
 
     def join(cut: int, new_end: int, kept: str = "", new: int = after) -> str:
@@ -284,15 +291,19 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
     old, chunk = a[i:], _chunk(b, text)
     if same > 2 and i == 0 and len(old) <= 14 and set_off:
         return join(old[0].start, b[0].start, new=b[0].start)  # "The report is on my desk, sorry, the report is on yours"
+    if (len(old) == len(chunk) == 2 and set_off and first not in FUNCTION_WORDS and first not in _REACTIONS and _is_thing(old[1]) and _is_thing(chunk[1])
+            and set(cue.phrases) & {"i mean", "no", "sorry", "wait", "no wait"}):
+        return join(old[0].start, b[0].start, new=b[0].start)  # "new brakes, I mean new tires"
     if first in PREPOSITIONS or first in DETERMINERS:
-        if cue.phrases == ("actually",):
-            return None  # "I live in Ohio, actually in Dayton"
+        if cue.phrases == ("actually",) and not (first in DETERMINERS and "," in text[cue.end: b[0].start] and len(old) == len(chunk)
+                                                 and re.match(r"\s*(?:[.,;!?]|$)", text[chunk[-1].end:])):
+            return None  # "I live in Ohio, actually in Dayton", but "the chicken soup, actually, the lentil soup"
         part = chunk[: next((k for k in range(2, len(chunk)) if chunk[k].low in PREPOSITIONS), len(chunk))]  # "to the right side of the room"
         if len(old) > (8 if cue.strength == ERASE else 6) or len(part) > 6:
             return None
         to_whom = len(old) == len(chunk) == 2 and chunk[1].low in PRONOUNS and old[1].low in PRONOUNS  # "for me, I mean for us"
         if len(old) == 2 and i == 0 and len(chunk) > 3 and old[1].low != "bad" and first in DETERMINERS and chunk[1].low not in FUNCTION_WORDS and (
-                chunk[2].low in AUXILIARIES | MODALS):
+                chunk[2].low in AUXILIARIES | MODALS or chunk[3].low in PAST | AUXILIARIES | MODALS and chunk[2].low not in FUNCTION_WORDS):
             return join(old[0].start, b[0].start, new=b[0].start)  # "My aunt, sorry, my cousin is watching the baby"
         if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in part) and cue.strength < ERASE and not to_whom:
             return None
@@ -473,11 +484,16 @@ def _one_word(text: str, cue: _Cue) -> str | None:
     return _joined(text, old.start, new.start, new.end, "", in_list=text[a[0].start: cue.start].count(",") >= 2, set_off=True)
 
 
+# "the Changs, wait, not the Changs, the Chungs"
+_NOT_THAT = re.compile(r"\b((?:the |a |an )?[\w']+), (?:oh )?(?:no|wait|sorry|actually|no,? wait|wait,? no),? not \1, (?=\w)", re.IGNORECASE)
+
+
 def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str, int]:
     """Carry out the clear corrections. Returns (text, how many)."""
     strengths = _strengths(strong, weak)
     pat = _pattern(strengths)
-    n = pos = 0
+    pos = 0
+    text, n = _NOT_THAT.subn("", text)
     for _ in range(200):
         cue = _next_cue(text, pos, pat, strengths)
         if cue is None:
