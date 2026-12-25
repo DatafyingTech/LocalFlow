@@ -42,11 +42,13 @@ _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
 _ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until", "honestly", "basically", "anyway"}
 _GOES_ON = PRONOUNS | DETERMINERS | AUXILIARIES | {"yeah", "so", "what", "how", "when", "where", "did", "do", "can", "could", "would", "here's"}
 # with a pause between them: words that nobody says twice for effect ("very, very", "never, never" and "no, no" are not here)
-_PAUSED = _set("""at for of with without to from about into between during against behind beside near above below across along toward after before than as unless although though while whereas
-whether until since any every just also already usually probably normally generally possibly apparently currently recently eventually
-originally actually basically honestly obviously hopefully certainly mostly mainly especially often sometimes perhaps maybe
-needs wants has goes says looks works makes takes gets comes seems costs knows thinks means keeps
-something someone somebody everyone everybody nobody anything anyone""")
+_PAUSED = _set("""
+at for of with without to from about into between during against behind beside near above below across along toward after before than as
+unless although though while whereas whether until since any every just also already usually probably normally generally possibly apparently
+currently recently eventually originally actually basically honestly obviously hopefully certainly mostly mainly especially often sometimes
+perhaps maybe needs wants has goes says looks works makes takes gets comes seems costs knows thinks means keeps then another something
+someone somebody everyone everybody nobody anything anyone
+""")
 _AFTER_SUBJECT = _set("want need think know got said went took made put")
 _PLACES = PREPOSITIONS | {"but"}
 _BEFORE_SUBJECT = {"that", "because", "if", "when", "and", "but", "so", "while", "since"}
@@ -150,7 +152,9 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
                     return ", "  # another filler follows
                 clause = re.split(r"[.!?,;\n]", before)[-1].split()
                 follow = re.match(r"([\w'’]+)(,?)", text[m.end():])
-                again = follow and clause and (plain(follow.group(1)) == plain(clause[0]) and len(clause) > 1 or plain(follow.group(1)) in ("no", "sorry", "wait") and follow.group(2))
+                word_after = plain(follow.group(1)) if follow else ""
+                again = clause and word_after and (word_after == plain(clause[0]) and len(clause) > 1
+                                                   or word_after in ("no", "sorry", "wait") and follow.group(2))
                 if again or _OPENING.search(before) or _between_items(text, m.start(), m.end()):  # "we might have to, uh, we might need to"
                     return ", "  # "Hi Karen, um, thanks"
                 return " "  # "I think, uh, we" -> "I think we"
@@ -159,7 +163,7 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
         # set off on both sides these two are fillers as well: "he said that, like, the parts are late"
         text = re.sub(r"(?<=\w)(?:,? like, you know,|, like,|, you know,(?: like,)?) (?=\w)", _drop_aside, text)
         # "he had like a really bad cold": nothing is compared after these verbs; "the rent is, I mean, higher"
-        text = re.sub(r"(?i)\b((?:have|has|had|need|needs|needed|want|wants|wanted|got|bought|brought) )like (?=(?:a|an|some|this \w+|these \w+)\b(?! (?:hole|dog)\b)[^,.]* )", r"\1", text)
+        text = re.sub(r"(?i)\b((?:have|has|had|need|needs|needed|want|wants|wanted|got|bought|brought)),? like,? (?=(?:a|an|some|this \w+|these \w+)\b(?! (?:hole|dog)\b)[^,.]* )", r"\1 ", text)
         text = re.sub(r"(?i)\b(is|are|was|were|it's|be|been), i mean, (?=(\w+))",
                       lambda m: m.group(0) if m.group(2).lower() in AUXILIARIES | MODALS | DETERMINERS | PRONOUNS else m.group(1) + " ", text)
     for ph in phrases:
@@ -283,6 +287,9 @@ def collapse_repeats(text: str) -> str:
             follow = re.match(r"[ \t]+([\w'’]+)[^.!?\n]*(\??)", m.string[m.end():])
             fine = follow and not follow.group(2) and follow.group(1).islower() and follow.group(1) not in PRONOUNS | DETERMINERS
             happened = before.endswith(("ed", " want", " wants", " need", " needs"))  # "what happened was, was the truck ..."
+            thing = re.search(r"(?:^|[.!?]\s)the (?:\w+ )?(?:thing|problem|point|truth|reason|trouble|idea|good news|bad news)\b[^.!?]*$", before, re.IGNORECASE)
+            if thing and follow and follow.group(1) == "that":
+                return m.group(1)  # "The thing I like about this job is, is that ..."
             return m.group(1) if fine and not two_clauses(before) or happened and not (follow and follow.group(2)) else m.group(0)
         if w in MODALS | AUXILIARIES | _STUTTERED_VERBS:
             # a stutter follows its subject ("we can can go") or opens a question ("can can you ..."). Everything else may be
@@ -296,6 +303,8 @@ def collapse_repeats(text: str) -> str:
         if w in _NEVER_TWICE or w in _ALWAYS_STUTTER:
             return m.group(1)
         last = plain((re.search(r"([\w'’]+)$", before) or [""])[0])
+        if w == "how" and "," in m.group(0) and before[-1:].isalnum() and re.match(r"[ \t]+(?!(?:is|are|was|were|do|did|does|to|i|you|we|he|she|they|it|can|could)\b)\w", m.string[m.end():]):
+            return m.group(1)  # "he sees how, how serious this is"
         if w == "who":  # "this guy who, who kept calling"
             follow = plain((re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1])
             return m.group(1) if "," in m.group(0) and before[-1:].isalnum() and follow not in AUXILIARIES | PRONOUNS | {"else"} else m.group(0)

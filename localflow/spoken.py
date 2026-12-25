@@ -81,7 +81,8 @@ _ADJECTIVES = {"long", "short", "brief", "same", "entire", "whole", "certain", "
                "deep", "wide", "narrow", "sharp", "tiny", "huge", "nice", "simple", "sudden", "modern", "ancient", "recent", "rainy", "stormy",
                "sunny", "chaotic", "hectic", "romantic", "classic", "historic", "intense", "stable", "bleak", "golden", "awkward", "uncertain",
                "decent", "fine", "perfect", "boring", "exciting", "trying", "challenging", "frustrating", "confusing", "amazing", "interesting",
-               "wavy", "crooked", "stray", "missing", "wrong", "right", "mad", "worst", "best", "better", "worse", "similar", "particular", "different", "common", "popular", "unique", "special", "important", "clear", "plain", "random", "funny", "ugly"}
+               "wavy", "crooked", "stray", "missing", "wrong", "right", "mad",
+               "worst", "best", "better", "worse", "similar", "particular", "different", "common", "popular", "unique", "special", "important", "clear", "plain", "random", "funny", "ugly"}
 _HOW_MUCH = {"very", "really", "pretty", "quite", "rather", "so", "such", "most", "more", "extremely", "truly", "fairly", "incredibly"}
 _LIKE_ADJECTIVES = re.compile(r"\w{2,}(?:ful|ous|less|ish)|\w{3,}(?:[nitr]al|tive|sive)|\w{4,}ed", re.IGNORECASE)
 _BUT_NOUNS = {"hospital", "animal", "terminal", "manual", "journal", "material", "capital", "rental", "festival", "arrival", "trial", "tutorial",
@@ -264,7 +265,7 @@ _JOIN = r"(?:dot|dash|hyphen|underscore|(?:forward )?slash|backslash|at(?: sign)
 _ADDRESS_RUN = re.compile(rf"(?<![\w'’@/.-])[\w]+(?:[._/-]\w+)*(?:[ \t]+{_JOIN}[ \t]+\w+(?:[._/-]\w+)*)+(?![\w'’])", re.IGNORECASE)
 
 
-_NAMED = re.compile(r"\b(?:called|named|branch|tag|repo|repository|package|check ?out|push(?: it)? to|merge|file name is|user ?name is)\s+$", re.IGNORECASE)
+_NAMED = re.compile(r"\b(?:called|named|folder|directory|branch|tag|repo|repository|package|check ?out|push(?: it)? to|merge|file name is|user ?name is)\s+$", re.IGNORECASE)
 
 
 def _join_address(m: re.Match[str]) -> str:
@@ -272,7 +273,8 @@ def _join_address(m: re.Match[str]) -> str:
     A run of words and symbol words is one only if it holds a domain or the ending of a file."""
     parts = re.split(rf"[ \t]+({_JOIN})[ \t]+", m.group(0), flags=re.IGNORECASE)
     first, sign = plain(parts[0]), parts[1].lower()
-    if first in FUNCTION_WORDS | VERBS and (sign == "slash" and len(parts) > 6 or sign == "dot" and re.fullmatch(r"env|git\w*|bash\w*|ssh|vscode|config|npmrc", plain(parts[2]))):
+    if first in FUNCTION_WORDS | VERBS and (
+            sign == "slash" and len(parts) > 6 or sign == "dot" and re.fullmatch(r"env|git\w*|bash\w*|ssh|vscode|config|npmrc", plain(parts[2]))):
         rest = "".join(_JOINS[" ".join(j.lower().split())] + w for j, w in zip(parts[1::2], parts[2::2]))
         if "@" not in rest:
             return f"{parts[0]} {rest}"  # "in slash var slash log", "copy dot env"

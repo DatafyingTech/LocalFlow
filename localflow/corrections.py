@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, KINDS, MODALS, MONTHS, NEGATIONS, PREPOSITIONS,
-                    ORDERS, PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
+                    ORDERS, PAST, PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
 
 ERASE, STRONG, WEAK = 3, 2, 1  # an order to delete, a clear correction, an everyday word that may be one
 
@@ -24,7 +24,7 @@ _CONFIGURED = {
     "i mean": WEAK, "actually": WEAK,
 }
 _BUILT_IN = {
-    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "or actually": STRONG, "or no": STRONG, "rather": WEAK, "make that": STRONG,
+    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "or actually": STRONG, "or no": STRONG, "well no": STRONG, "rather": WEAK, "make that": STRONG,
     "make it": WEAK, "no make that": STRONG, "no make it": STRONG, "i'm sorry": WEAK, "excuse me": WEAK, "oh": WEAK,
 }
 # everyday words that correct something only when the speaker pauses after them: "Monday, no, Tuesday" does, "no Monday
@@ -303,7 +303,7 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
             return None
         to_whom = len(old) == len(chunk) == 2 and chunk[1].low in PRONOUNS and old[1].low in PRONOUNS  # "for me, I mean for us"
         if len(old) == 2 and i == 0 and len(chunk) > 3 and old[1].low != "bad" and first in DETERMINERS and chunk[1].low not in FUNCTION_WORDS and (
-                chunk[2].low in AUXILIARIES | MODALS):
+                chunk[2].low in AUXILIARIES | MODALS or chunk[3].low in PAST | AUXILIARIES | MODALS and chunk[2].low not in FUNCTION_WORDS):
             return join(old[0].start, b[0].start, new=b[0].start)  # "My aunt, sorry, my cousin is watching the baby"
         if any(t.low in AUXILIARIES or t.low in PRONOUNS or t.low in MODALS for t in part) and cue.strength < ERASE and not to_whom:
             return None

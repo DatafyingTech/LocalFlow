@@ -289,7 +289,7 @@ _TAKES_MORE = {"get", "have", "want", "need", "take", "make", "find"}
 _HOW_MANY = {"any", "some", "many", "much", "enough", "several", "no", "every", "each"}
 _WISHES = {"like", "love", "want", "need", "have", "prefer", "hate"}
 _MUSING = {"thinking", "wondering", "hoping", "going", "trying", "saying", "looking", "planning", "wanting"}
-_BETWEEN = {"already", "ever", "just", "actually", "probably", "exactly", "only", "finally", "recently", "please", "maybe"}  # not "still" or "always": "she loves him, she still loves him"
+_BETWEEN = {"already", "ever", "just", "actually", "probably", "exactly", "only", "finally", "recently", "please", "maybe", "almost", "nearly"}  # not "still" or "always": "she loves him, she still loves him"
 _LONG = {"n't": "not", "'d": "would", "'ll": "will", "'re": "are", "'m": "am", "'ve": "have", "'s": "is"}
 
 
