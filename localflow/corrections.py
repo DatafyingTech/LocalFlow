@@ -515,6 +515,9 @@ def _across_the_stop(text: str, cue: _Cue) -> str | None:
     a, b = _tokens(text, _sentence_start(text, len(before)), len(head)), _tokens(text, after, ends[0] if ends else len(text))
     if len(a) < 2 or not b:
         return None
+    words = {t.low for t in a}
+    if len(cue.phrases) == 1 and cue.phrases[0] in words or cue.phrases == ("no",) and any(w in NEGATIONS or w.endswith("n't") for w in words):
+        return None  # "no 5, no 6 and no 7", "sorry on Monday, sorry on Tuesday", "not in the kitchen, no, in the garden"
     if b[0].low in ("it's", "that's") and len(b) > 1 and any(t.low in ("is", "it's", "that's") for t in a[-6:]) and (
             _kind(b[1]) or b[1].low in _PLACE and len(b) > 2 and _kind(b[2])):
         after, b = b[1].start, b[1:]  # "It is on Tuesday. Wait, no, it's on Wednesday."
