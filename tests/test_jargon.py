@@ -348,3 +348,17 @@ def test_words_of_developers(heard, typed):
 ])
 def test_everyday_sentences_with_the_same_words_stay(said):
     assert clean(said) == said
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("Run ptest before you push the branch.", "Run pytest before you push the branch."),
+    ("The backend uses fast API and pedantic.", "The backend uses FastAPI and Pydantic."),
+    ("Flush the readies cache.", "Flush the Redis cache."),
+    ("Put NINX in front of the API.", "Put nginx in front of the API."),
+    ("Add an end point for the user list.", "Add an endpoint for the user list."),
+    ("He readies the boat for the trip.", "He readies the boat for the trip."),
+    ("She is pedantic and slow.", "She is pedantic and slow."),
+    ("The end point is at the river.", "The end point is at the river."),
+])
+def test_more_words_of_developers(heard, typed):
+    assert clean(heard) == typed

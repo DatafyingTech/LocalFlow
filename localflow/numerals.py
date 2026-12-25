@@ -255,6 +255,8 @@ def _month_day(m: re.Match[str]) -> str:
 # "February 19th and twentieth"
 _AND_DAY = re.compile(rf"\b((?:{_MONTH}) \d{{1,2}}(?:st|nd|rd|th) (?:and|to|through|or) (?:the )?)({_DAY})(?=\s*(?:$|[.,;:!?\n]))")
 # who pays in dollars means the weight: "£3,900 of food ... a $50 card"
+_SCALES = re.compile(r"(?i)\b(?:weigh\w*|weight|food|freight|cargo|lifted|gained|luggage|flour|meat|heavy|heavier|donat\w*)\b")
+_PRICED = re.compile(r"(?i)£[\d.,]+ (?:a|per|each)\b|\b(?:costs?|price[sd]?|pays?|paid|charges?|charged|fee|rent|budget|spent) (?:\w+ ){0,3}£")
 _WEIGHED = re.compile(r"£(\d+(?:,\d{3})*(?:\.\d+)?)(?![\d%]| ?(?:million|billion|thousand|k|m|bn)\b)")
 
 
@@ -309,7 +311,7 @@ def _dotted_time(m: re.Match[str]) -> str:
 def in_digits(text: str) -> str:
     """The text with its clear numbers in digits."""
     text = _DOTTED.sub(_dotted_time, _BOOKED.sub(r"\1\2:\3", _AM_PM_DOT.sub(r"\1:\2", text)))
-    if "£" in text and "$" in text:
+    if "£" in text and "$" in text and _SCALES.search(text) and not _PRICED.search(text):
         text = _WEIGHED.sub(r"\1 pounds", text)
     text = re.sub(r"\bQ (one|two|three|four)\b", lambda m: "Q" + _DIGITS[m.group(1)], text)
     if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):

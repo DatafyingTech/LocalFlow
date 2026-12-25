@@ -110,7 +110,8 @@ def test_a_number_that_belongs_to_an_ordinal_stays_with_it():
 @pytest.mark.parametrize("said, wanted", [
     ("The rate ends january twenty ninth. I checked.", "The rate ends January 29th. I checked."),
     ("We meet February 19th and twentieth.", "We meet February 19th and 20th."),
-    ("Last year it was £3,900, and a gift card is $50.", "Last year it was 3,900 pounds, and a gift card is $50."),
+    ("We got £3,900 of food, and a gift card is $50.", "We got 3,900 pounds of food, and a gift card is $50."),
+    ("The hotel is £120 and the flight is $300.", "The hotel is £120 and the flight is $300."),
     ("It costs £20.", "It costs £20."),
     ("We may second that.", "We may second that."),
     ("He lives on May third street.", "He lives on May third street."),

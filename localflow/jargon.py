@@ -32,7 +32,7 @@ github gitlab bitbucket repo repos rebase codebase kubernetes docker kubectl nam
 javascript typescript react html css api url endpoint payload json parse parses chrome firefox microsoft azure aws intune enroll enrolled sync
 syncs synced syncing administrator admin cmdlet encryption encrypted password passwords credentials malware port ports network router vpn vm vms
 sql markdown pipeline backend frontend rails django flask redis postgres prisma pytest jest linter refactor async middleware localhost dockerfile
-webhook webhooks websocket websockets cli sdk npm yaml eslint nginx terraform config configs dropdown timeout timeouts endpoint endpoints apis css
+webhook webhooks websocket websockets cli sdk npm cache caches caching queue broker proxy redis nginx fastapi pydantic yaml eslint nginx terraform config configs dropdown timeout timeouts endpoint endpoints apis css
 """.split()})
 
 _ANY, _FREE, _END = "any", "free", "end"  # what may come right after the phrase: anything | no noun | the end of the thought
@@ -65,12 +65,21 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"white space(?= (?:characters?|in the (?:string|file|code|line|name))\b)", "whitespace", 0, _ANY, ""),
     (r"((?:request|connection|session|gateway|query|socket|read|idle|login|api|default|a|the) )time out(s?)(?! (?:of|for|to|from)\b)", r"\1timeout\2", 2, _FREE,
      "coach referee player team teacher child kid"),
+    (r"((?:add|adds|create|creates|write|expose|exposes|call|calls|hit|hits|mock) (?:an?|the|this|that|our|your|another|one|two) (?:new )?)end point(s?)", r"\1endpoint\2", 0, _FREE, "hike trail line study"),
     (r"end point(s?)", r"endpoint\1", 2, _FREE, "study trial patient patients trail hike line segment"),
     (r"code base(s?)", r"codebase\1", 0, _ANY, ""),
     (r"name space(s?)", r"namespace\1", 2, _FREE, ""),
     (r"local host", "localhost", 2, _ANY, "restaurant party tour guide event"),
     (r"type script", "TypeScript", 2, _FREE, "actor movie play"),
     (r"(?:run |running |the |with )(?:pie|pi|py) tests?(?! (?:kitchen|recipe)\b)", lambda m: re.sub(r"(?i)(?:pie|pi|py) tests?$", "pytest", m.group(0)), 2, _FREE, "oven bake"),
+    (r"p ?tests?", "pytest", 1, _FREE, "school exam grade pregnancy lab"),
+    (r"fast api(?= and pedantic\b)", "FastAPI", 0, _ANY, ""),
+    (r"(?<=FastAPI and )pedantic|(?<=FastAPI, )pedantic|pedantic(?= and FastAPI\b)", "Pydantic", 0, _ANY, ""),
+    (r"(in|from|to|into|with|use|using|the|and|via) (?:readies|reddis|redis's|red is|reedis)", r"\1 Redis", 2, _FREE, "ready"),
+    (r"(?:readies|reddis|reedis) (cache|server|instance|cluster|queue|keys?)", r"Redis \1", 0, _FREE, ""),
+    (r"(?-i:NINX|NGINX|EngineX)|ninx|nginks|enginex|n jinx|en jinx", "nginx", 0, _ANY, ""),
+    (r"(?:elastic search)", "Elasticsearch", 0, _ANY, ""),
+    (r"rabbit m ?q", "RabbitMQ", 0, _ANY, ""),
     (r"es lint", "ESLint", 0, _ANY, ""),
     (r"(?:graph ?q ?l|graph cool)", "GraphQL", 0, _ANY, ""),
     (r"mongo ?d ?b", "MongoDB", 0, _ANY, ""),
