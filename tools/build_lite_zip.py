@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LEFT_OUT = ("android/", "docs/", "packaging/", "tests/", ".github/", "tools/record_demo.py", "tools/build_lite_zip.py",
+LEFT_OUT = ("android/", "docs/", "packaging/", "tests/", ".github/", "tools/record_demo.py", "tools/build_lite_zip.py", "tools/make_icon.py",
             ".gitattributes", ".gitignore", "update.bat")
 TESTS = ("tests/__init__.py", "tests/smoke_asr.py")
 CRLF = (".bat", ".ps1", "FIRST.txt")

@@ -97,3 +97,20 @@ def test_another_copy_that_still_exists_keeps_the_entry(scratch, monkeypatch, tm
 def test_elsewhere_it_is_simply_off():
     assert em.status() == "off"
     assert em.main("on") == 1
+
+
+@windows_only
+def test_an_old_entry_gets_the_icon(scratch):
+    import winreg
+
+    em.add_icon()
+    assert em.status() == "off"  # nobody asked for the entry
+    em.enable()
+    key = em._verb_key(em.EXTENSIONS[-1])
+    for ext in em.EXTENSIONS:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, em._verb_key(ext), 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, "Icon")
+    em.add_icon()
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+        assert winreg.QueryValueEx(k, "Icon")[0] == str(em.ICON)
+    assert em.ICON.is_file()

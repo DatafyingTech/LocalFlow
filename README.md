@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.png" width="112" alt="The icon of LocalFlow: glowing voice bars on a dark tile">
+
 # LocalFlow
 
 **Hold a key. Talk. Let go. Your words appear — cleaned up — in whatever you're typing into.**
@@ -253,7 +255,7 @@ plainly if something is missing and what to do about it.
 It also offers an optional AI model (3.3 GB, needs Ollama). The answer defaults to no, and dictation does not
 need it. `install.bat -WithAI` adds it without asking.
 
-**4. Double-click `run.bat`.**
+**4. Double-click `run.bat`**, or open **LocalFlow** from the Start menu.
 
 A dot appears near the bottom of your screen, with a blue arc turning in it while it loads. When the arc
 becomes a small white light, you're ready.
@@ -696,7 +698,9 @@ never stops working.
    double-click `uninstall-autostart.bat`). This removes the scheduled task named `LocalFlow`. Do it
    before you delete the folder, otherwise the task stays registered and fails quietly at every
    sign-in.
-2. **Delete the LocalFlow folder.** That takes `.venv`, `models`, your `config.yaml`, your
+2. **Take it out of the Start menu.** Find **LocalFlow** there, right-click it, choose **Open file location** and delete the
+   shortcut.
+3. **Delete the LocalFlow folder.** That takes `.venv`, `models`, your `config.yaml`, your
    `history.jsonl` and `localflow.log` with it.
 
 **What is still on your PC after the folder is gone:** if you added it, the optional AI model, about 3.3 GB in

@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import __version__
 from . import audio as audiomod
-from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, oldconfig, sounds, voice, winfocus
+from . import autostart, cleanup, config, cpu, explorer_menu, gpu, guard, inject, layout, llm, modelfetch, oldconfig, shortcuts, sounds, voice, winfocus
 from .ahead import MAX_WINDOW_S, Ahead, Stitcher, Stopped
 from .llmtrial import LlmTrial
 from .asr import (PARAKEET_MODEL, CudaNotActiveError, Stop, create_engine, download_size, engine_name, model_is_cached,
@@ -722,6 +722,15 @@ class App:
                 self.tray.notify(f"{self.FILE_MENU_HINT}\nTo take it out: right-click the dot, Right-click a file to transcribe.",
                                  "New: turn a recording into text")
 
+    @staticmethod
+    def _add_icons() -> None:
+        """What an older version put into Windows gets the icon too."""
+        try:
+            explorer_menu.add_icon()
+        except OSError as e:
+            log.warning("could not add the icon to Explorer's menu: %s", e)
+        shortcuts.repair()
+
     def toggle_explorer_menu(self) -> None:
         """Add / remove "Transcribe with LocalFlow" in Explorer's right-click menu."""
         want = not explorer_menu.is_enabled()
@@ -1105,6 +1114,7 @@ class App:
         if self.startup_notice:
             self.tray.notify(self.startup_notice, "LocalFlow: clean-up")
         self._add_file_menu()
+        self._add_icons()
         self.tour.offer()
         self.calls.recover()
         threading.Thread(target=self._fetch_models, name="model-fetch", daemon=True).start()

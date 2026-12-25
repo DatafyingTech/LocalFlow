@@ -29,6 +29,7 @@ Options:
                    downloads the model itself, with a notification, on its first run)
   -Autostart       register the per-user "LocalFlow" logon task without asking
   -NoAutostart     do not register it (and do not ask)
+  -NoShortcuts     do not put LocalFlow in the Start menu
   -LowVram         force the compact int8 speech model (about 0.6 GB of VRAM instead of 3.0 GB,
                    about a third of a second slower per dictation, same words)
   -FullPrecision   force the full-precision speech model even on a small GPU
@@ -47,6 +48,7 @@ param(
     [switch]$SkipSmoke,
     [switch]$Autostart,
     [switch]$NoAutostart,
+    [switch]$NoShortcuts,
     [switch]$LowVram,
     [switch]$FullPrecision,
     [switch]$Update,
@@ -742,6 +744,16 @@ if ($wantAuto) {
     }
 }
 
+# ---------------------------------------------------------------- 6c. shortcuts
+if (-not $NoShortcuts) {
+    Step "Start menu"
+    $links = Join-Path $root "tools\shortcuts.ps1"
+    try {
+        if ($Update) { & $links -Folder $root -Repair; Ok "shortcuts checked" }  # whoever removed it does not get it back
+        else { & $links -Folder $root -Places "Programs" -Repair; Ok "LocalFlow is in the Start menu" }
+    } catch { Warn "Could not make the shortcut: $($_.Exception.Message)" }
+}
+
 # ---------------------------------------------------------------- 7. tests
 Step "Checking the program"
 Push-Location -LiteralPath $root
@@ -801,7 +813,7 @@ if ($Update) {
     Write-Host ""
     exit 0
 }
-Write-Host "   Next step:  double-click run.bat" -ForegroundColor White
+Write-Host "   Next step:  double-click run.bat, or open LocalFlow from the Start menu" -ForegroundColor White
 Write-Host "               a dot with a turning blue arc appears near the bottom of the screen;" -ForegroundColor Gray
 Write-Host "               when the arc is gone, you are ready (5-20 s, longer the first time)" -ForegroundColor Gray
 Write-Host ""

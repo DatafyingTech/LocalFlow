@@ -4,6 +4,17 @@ All notable changes to LocalFlow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-25
+
+### Changed
+
+- **A new icon that matches the dot**: glowing voice bars on a dark tile, for the shortcuts, the right-click menu for files and the
+  windows for call notes. Shortcuts showed the logo of Python before. The next start gives the icon to the shortcuts you already have,
+  pinned ones too; one with an icon that you chose keeps it.
+- **The tray icon looks like the dot**, with the same mark for each state, and is drawn for the exact size your taskbar uses, so it is
+  no longer blurred.
+- A new install of the full version puts LocalFlow in the Start menu, as Lite does. `install.bat -NoShortcuts` leaves it out.
+
 ## [0.6.1] - 2026-12-25
 
 ### Added
