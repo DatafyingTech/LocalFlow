@@ -4,9 +4,9 @@ from __future__ import annotations
 import time
 import types
 
-import numpy as np
 import pytest
 
+np = pytest.importorskip("numpy")
 pytest.importorskip("sounddevice")
 
 from localflow import audio  # noqa: E402

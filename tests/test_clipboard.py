@@ -11,7 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from localflow import inject
+if sys.platform != "win32":
+    pytest.skip("the clipboard of Windows", allow_module_level=True)
+pytest.importorskip("pyperclip")
+pytest.importorskip("pynput")
+
+from localflow import inject  # noqa: E402
 
 IN_A_STATION_OF_ITS_OWN = r'''
 import ctypes, struct, sys

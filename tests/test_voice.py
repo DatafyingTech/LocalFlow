@@ -1,8 +1,9 @@
 """Words that a speech model makes up for a breath or a bump are not typed; real short answers are."""
-import numpy as np
 import pytest
 
-from localflow import callaudio, voice
+np = pytest.importorskip("numpy")
+
+from localflow import callaudio, voice  # noqa: E402
 
 SECOND = np.full(16000, 0.1, np.float32)
 

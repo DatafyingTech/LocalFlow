@@ -1,10 +1,11 @@
 """Parakeet sometimes writes nothing for clear speech, or makes a sentence up: then it hears the audio again."""
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 
-from localflow import asr, callaudio, voice
+np = pytest.importorskip("numpy")
+
+from localflow import asr, callaudio, voice  # noqa: E402
 
 THREE = np.full(48000, 0.1, np.float32)
 GOOD = ["▁so", "▁this", "▁is", "▁all"], [0.2, 0.9, 1.6, 2.4]
