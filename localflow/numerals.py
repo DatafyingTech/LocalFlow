@@ -295,7 +295,20 @@ _APPOINTMENT = re.compile(r"(?i)\b(?:meet\w*|appointment|reservation|class|fligh
 _FROM_TO = re.compile(r"(?i)\b(between) (1[0-2]|[1-9])\.([0-5][05]) and (1[0-2]|[1-9])(?:\.([0-5][05]))?(?!\d|[.:]\d|%)")
 _A_DAY = re.compile(rf"(?i)\b(?:tomorrow|tonight|today|{'|'.join(WEEKDAYS)})\b")
 _A_VALUE = re.compile(r"(?i)\b(?:stocks?|shares?|prices?|priced|euros?|dollars?|rates?|index|yield|score|average|version|build|ratio|level|percent|odds|valued|rated|sold|"
-                      r"trading|traded|half time|halftime|points|sells?|stands|stood|inflation|room|page|gate|costs?|weighs?|inch(?:es)?|feet|meters|pounds|million|billion|per)\b")
+                      r"trading|traded|half time|halftime|points|sells?|stands|stood|inflation|room|page|gate|weighs?|million|billion|"
+                      r"gas|gallons?|fuel|gpa|grades?|sugar|pressure|ph|temperature|degrees|interest|mortgage|exchange|dollar|pounds?|unemployment|growth|weigh\w*|weight|"
+                      r"height|tall|speed|magnitude|earthquake|release|python|java|node|windows|update|chapter|section|article|clause|paragraph|figure|table|ounces?|"
+                      r"inch|inches|feet|foot|miles?|meters?|metres?|km|kilometers?|cm|mm|liters?|litres?|grams?|kilos?|seconds|times|cents|volts?|amps?|watts?|tax|gdp|yen|"
+                      r"bought|buys?|listed|offer|offers|offered|cost|costs|pay|paid|fee|per|each|a share|a piece|apiece|multiple|factor|scale|rating|stars|bid|bids|auction|bitcoin|gold|oil|silver|water|tide)\b")
+# "I woke up at 5.52", "be in bed by 8.15": somebody does something then
+_SOMEBODY = re.compile(r"(?i)\b(?:i|i'm|i'll|we|we're|we'll|you|you're|he|he's|he'll|she|she's|she'll|they|they're|they'll|me|him|her|us|them|everybody|everyone|kids|children|"
+                       r"guests|mom|dad|wake|woke|wakes|bed|supper|brunch|coffee|practice|rehearsal|service|mass|shift|concert|parade|kickoff|pickup|drop-off|deadline|noon|due)\b")
+_SET_FOR = re.compile(r"(?i)(\b(?:alarm|timer|reservations?|appointments?|booking|table|meeting|call|interview|flight|train|pickup|dinner|lunch)\b[^.!?\n]* for )(1[0-2]|[1-9])\.?([0-5][05])"
+                      rf"(?=\s*(?:$|[.,!?]|(?:on|tomorrow|tonight|today|in|and|but|so|this|next)\b))(?!\.\d)")
+_IT_IS = re.compile(r"(?i)\b(it's|it is|it was|make it|is it|was it) (1[0-2]|[1-9])\.([0-5]\d)(?=\s*(?:when|already|now|and|in the|at night|here|there|[ap]\.?m\b))")
+_THE_TRAIN = re.compile(r"(?i)\b(the|a|my|our) (1[0-2]|[1-9])\.?([0-5][05])(?= (?:train|ferry|class|show|showing|appointment|slot)\b)")
+_IT_WAS = re.compile(rf"(?i)\b(it's|it is|it was|make it) ({'|'.join(w for w, v in NUMBER_WORDS.items() if 1 <= v <= 12)}) "
+                     rf"(ten|fifteen|twenty|thirty|forty|fifty)(?: (five))?(?=\s*(?:when|already|now|in the (?:morning|afternoon|evening)|at night)\b)")
 
 
 def _between_times(m: re.Match[str]) -> str:
@@ -306,6 +319,9 @@ def _between_times(m: re.Match[str]) -> str:
     return f"{m.group(1)} {m.group(2)}:{m.group(3)} and {m.group(4)}" + (f":{m.group(5)}" if m.group(5) else "")
 
 
+_WOKE = re.compile(r"(?i)\b(?:woke|wake|wakes|got up|get up|born|died|called|calls|leave|leaves|left|arrive|arrives|arrived|landed|started|starts|ended|ends|began)\b")
+
+
 def _dotted_time(m: re.Match[str]) -> str:
     at, h, mm, dotted = m.group("at").lower(), int(m.group("h")), int(m.group("m")), m.group("dot") == "."
     after, sentence = m.string[m.end():], re.split(r"[!?\n]|\.\s", m.string[: m.start("at")])[-1]
@@ -314,6 +330,9 @@ def _dotted_time(m: re.Match[str]) -> str:
     if _A_VALUE.search(around) or not dotted and (not planned or h == 0 or mm % 5 or h > 12):
         return m.group(0)  # a price, a version; "at 1030" only next to a meeting or a train
     day = at in ("at", "until", "till") and mm % 5 == 0 and _A_DAY.search(around)
+    if dotted and h <= 12 and (mm % 5 == 0 or _WOKE.search(sentence)) and (planned or _SOMEBODY.search(sentence)) and re.match(
+            r"\s*(?:$|[.,;!?\n](?!\d)|(?:on|in|with|to|and|or|for|when|if|so|because|but|instead|sharp|this|next|every|at|from|before|after|then|please|[ap]\.?m)\b)", after):
+        return m.group(0)[: m.start("h") - m.start()] + f"{h}:{mm:02d}"
     if not (_PART_OF_DAY.match(after) or _CLOCK_AFTER.match(after) and (planned or day) or planned and re.match(r" (?:at|in) [A-Z]", after)):
         return m.group(0)
     return m.group(0)[: m.start("h") - m.start()] + f"{h}:{mm:02d}"
@@ -346,6 +365,9 @@ def in_digits(text: str) -> str:
     text = _DOTTED.sub(_dotted_time, _BOOKED.sub(r"\1\2:\3", _AM_PM_DOT.sub(r"\1:\2", text)))
     if "£" in text and "$" in text and _SCALES.search(text) and not _PRICED.search(text):
         text = _WEIGHED.sub(r"\1 pounds", text)
+    for rule in (_SET_FOR, _IT_IS, _THE_TRAIN):
+        text = rule.sub(_spaced if rule is not _SET_FOR else r"\1\2:\3", text)
+    text = _IT_WAS.sub(lambda m: f"{m[1]} {NUMBER_WORDS[m[2].lower()]}:{NUMBER_WORDS[m[3].lower()] + (5 if m[4] else 0)}", text)
     text = _SPACED_THEN.sub(_spaced, _SPACED_THING.sub(_spaced, _SPACED.sub(_spaced, _OH.sub(_oh, text))))
     text = re.sub(r"\bQ (one|two|three|four)\b", lambda m: "Q" + _DIGITS[m.group(1)], text)
     if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):

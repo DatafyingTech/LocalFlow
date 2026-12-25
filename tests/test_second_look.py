@@ -94,3 +94,41 @@ def test_corrections_times_and_words(said, typed):
 ])
 def test_nothing_is_lost_or_turned_into_a_time(said):
     assert clean(said) == said
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("I woke up at 5.52.", "I woke up at 5:52."),
+    ("Dinner is at 6.30 at the new place.", "Dinner is at 6:30 at the new place."),
+    ("Take the 720 train.", "Take the 7:20 train."),
+    ("The alarm is set for 6.40.", "The alarm is set for 6:40."),
+    ("The kids have to be in bed by 8.15.", "The kids have to be in bed by 8:15."),
+    ("Our reservation is for 745.", "Our reservation is for 7:45."),
+    ("It was 12.30 when he called.", "It was 12:30 when he called."),
+    ("It was twelve thirty when he called.", "It was 12:30 when he called."),
+    ("Can she pick me up at 3.20?", "Can she pick me up at 3:20?"),
+    ("We finish by 5.45 and then we eat.", "We finish by 5:45 and then we eat."),
+    ("Practice ends at 7.15.", "Practice ends at 7:15."),
+    ("We bought it at 3.50.", "We bought it at 3.50."),
+    ("We bought gas at 3.15.", "We bought gas at 3.15."),
+    ("He paid me at 9.50 per hour.", "He paid me at 9.50 per hour."),
+    ("Her GPA is at 3.50.", "Her GPA is at 3.50."),
+    ("They sold it at 4.20 a share.", "They sold it at 4.20 a share."),
+    ("The rate stands at 5.25.", "The rate stands at 5.25."),
+    ("We are at 4.15 percent.", "We are at 4.15 percent."),
+    ("She ran it in 9.15.", "She ran it in 9.15."),
+    ("The river is at 7.30 feet.", "The river is at 7.30 feet."),
+    ("We upgraded to 3.10 last week.", "We upgraded to 3.10 last week."),
+    ("I set the price at 8.15.", "I set the price at 8.15."),
+    ("We are on version 4.30.", "We are on version 4.30."),
+    ("I need 2.30 meters of rope.", "I need 2.30 meters of rope."),
+    ("He took the 720 bus.", "He took the 720 bus."),
+    ("The Boeing 747 landed.", "The Boeing 747 landed."),
+    ("The total came to 6.30.", "The total came to 6.30."),
+    ("I bid at 7.50.", "I bid at 7.50."),
+    ("Our house is at 730 Elm Street.", "Our house is at 730 Elm Street."),
+    ("He finished with 9.15 points.", "He finished with 9.15 points."),
+    ("My sugar was at 7.10.", "My sugar was at 7.10."),
+    ("We listed the bike at 7.50.", "We listed the bike at 7.50."),
+])
+def test_a_dot_between_hours_and_minutes(said, typed):
+    assert clean(said) == typed
