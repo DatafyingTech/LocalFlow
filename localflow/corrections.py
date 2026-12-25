@@ -551,7 +551,8 @@ def _across_the_stop(text: str, cue: _Cue) -> str | None:
         return text[: a[near].start] + text[after:]  # "June twenty third sorry, June twenty ninth"
     if paused and len(chunk) == len(b) <= 6 and re.match(r"\s*(?:[.,!]|$)", text[b[-1].end:]):  # nothing else in this sentence
         size = len(b)
-        if a[0].low == first.low and first.low in ORDERS and len(a) == size > 1 and [t.low for t in a] != [t.low for t in b]:
+        if a[0].low == first.low and first.low in ORDERS and len(a) == size > 1 and [t.low for t in a] != [t.low for t in b] and not (
+                b[1].low in ("it", "them", "him", "her") and a[1].low != b[1].low):
             return text[: a[0].start] + upper_first(text[after:])  # "Open the door. Sorry, open the window."
         if 2 <= size <= 3 and first.low in ("a", "an", "the", "my", "our", "your") and _phrase_start(a) >= max(1, len(a) - 3) and all(
                 t.raw.islower() and t.low.isalpha() and t.low not in FUNCTION_WORDS | _REACTIONS | {"few", "bit", "little"} and not _kind(t) for t in a[_phrase_start(a) + 1:] + b[1:]) and a[-1].low != b[-1].low and not {a[-1].low, b[-1].low} & _MY_BAD:

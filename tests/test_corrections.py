@@ -219,6 +219,7 @@ def test_a_new_sentence_after_sorry_is_no_correction(said):
     ("Could you move it to three o'clock? Sorry, four o'clock.", "Could you move it to four o'clock?"),
     ("Let's take the bus. No, let's take the train.", "Let's take the train."),
     ("Call the plumber. Actually, call the landlord.", "Call the landlord."),
+    ("Send the invoice to Mark. No wait, send it to Sarah instead.", "Send the invoice to Sarah instead."),
     ("Turn it up to 70. Actually 75.", "Turn it up to 75."),
     ("The file is on the shared drive. No wait, on my laptop.", "The file is on my laptop."),
     ("It's Mrs. Green. Sorry, Mrs. Brown.", "It's Mrs. Brown."),
