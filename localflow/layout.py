@@ -1053,7 +1053,7 @@ def _fits(item: str, lead: str) -> bool:
         return False
     if low[0] == "like":
         return False
-    if low[0] == "her" and len(low) > 1:
+    if low[0] in ("her", "something", "somebody", "someone") and len(low) > 1:
         low = low[1:]
     if low[0] in ORDERS or _SAYS_MORE.search(lead) and low[0] not in _LINKING:
         return True
@@ -1097,6 +1097,14 @@ def _below(lead: str, parts: list[str]) -> tuple[list[str], int]:
     return (items, used) if len(items) > 2 and not told else ([], 0)
 
 
+def _any_items(parts: list[str]) -> tuple[list[str], int]:
+    """(items, sentences used): the parts of one sentence, or a chain of very short sentences."""
+    if "," in parts[0]:
+        return (_split_items(parts[0])[0], 1) if parts[0].endswith(".") or parts[0][-1:].isalnum() else ([], 0)
+    chain = list(itertools.takewhile(lambda p: "," not in p and len(p.split()) < 8 and p[-1:] == "." and headings.may_be_item(p), parts))
+    return [p.rstrip(".") for p in chain], len(chain)
+
+
 _REMARKS = {"thanks", "thank", "please", "ok", "okay", "yes", "no", "bye", "that's"}
 
 
@@ -1136,6 +1144,11 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
                 found, used = (head[0], items), n + (not head[1])
         if not found and (head != headings.UNSURE or ":" in s):
             found = _enumeration(s, where, leadin_re)
+        if not found and where != "chat" and (opening := headings.split_opening(s)):
+            items, n = _any_items(([opening[1]] if opening[1] else []) + parts[i + 1:]) if opening[1] or i + 1 < len(parts) else ([], 0)
+            joined_or = re.search(r"\bor [^,.]*\.?$", opening[1] or "")  # "check the type for a series, an index, or a frame"
+            if not joined_or and headings.alike(opening[0], items, "," in s):
+                found, used = (opening[0], items), n + (not opening[1])
         if head == headings.UNSURE and ":" not in s:  # the first item cannot be told from the heading: no list
             prose += (" " if prose else "") + s
             i += 1
@@ -1212,37 +1225,54 @@ _OPENS = re.compile(
     r"(?:today|nowadays|these days|back then)|(?:one|the next|the following) (?:day|night|morning|evening|week|month|summer|winter|spring|fall|year)|what (?:we|i|they) |after that|thank you|thanks|let me know|please|i'll (?:send|let|be)|i hope|what's left|can you|could you|would you|(?:what|how) about|the (?:other|good|bad|only|main) )\b",
     re.IGNORECASE)
 _GOES_BACK = re.compile(r"^(?:that|that's|this|it|it's|its|they|they're|their|he|he's|she|she's|his|her|which|because|and|but|then|like|just|no|not|or|there's|those|these|"
-                        r"same|even|especially|you don't|you can|plus|otherwise|instead|both|neither|only)\b", re.IGNORECASE)
-_LONG, _USUAL = 100, 42  # words
+                        r"same|even|especially|(?:some|most|many|all|one|two|three|none|both|each|half|neither) of (?:them|it|those|these)|the (?:rest|others)|"
+                        r"you don't|you can|plus|otherwise|instead|both|neither|only)\b", re.IGNORECASE)
+# says that something else comes now: this counts more than the length
+_ANNOUNCED = re.compile(r"^(?:(?:now|okay|ok|so|and|but|then),? )*(?:next,|on the [\w-]+(?: [\w-]+)? (?:side|front)\b|when it comes to|(?:the |my |our )(?:first|second|third|fourth|next|other|"
+                        r"last|main|biggest|big|final|real) (?:thing|point|problem|issue|question|topic|reason|step|part|item|concern|news|surprise)\b|(?:first|second|third|fourth)ly,|"
+                        r"(?:first|second|third) of all,|that brings me to|what about the|how about the)", re.IGNORECASE)
+_LONG, _SHORT, _ENOUGH = 100, 28, 65  # words
+
+
+_TELLS_OF = re.compile(r"(?:The|My|Our) (?:\w+ )?(?P<what>\w{4,}) (?:is|are|was|were|has|have|had|changed|came|went|did|does|needs?|looks?)\b")
 
 
 def _is_opening(sentence: str) -> bool:
-    return any(p.match(sentence) for p in (_NEW_SUBJECT, _MAYBE_SUBJECT, _HERE_IS, _OPENS))
+    return any(p.match(sentence) for p in (_ANNOUNCED, _NEW_SUBJECT, _NEXT_POINT, _MAYBE_SUBJECT, _HERE_IS, _OPENS))
 
 
 def _long_paragraphs(parts: list[str]) -> list[list[str]]:
-    """A long dictation in paragraphs of about 40 words, broken where something new seems to begin: by the first words of
-    a sentence, and by whether it takes up words of the one before."""
+    """A long dictation in paragraphs. A step that is announced starts one; otherwise only a sentence that takes up nothing of
+    the ones before and does not point back to them, and the longer the paragraph is, the sooner. Fewer breaks at good places
+    are better than many."""
     size = [len(p.split()) for p in parts]
     words = [{plain(w)[:6] for w in p.split() if len(plain(w)) > 4} - _COMMON for p in parts]
 
     def gain(i: int) -> float:
         s = parts[i]
-        g = 3.0 if _NEW_SUBJECT.match(s) else 2.0 if _NEXT_POINT.match(s) or _MAYBE_SUBJECT.match(s) else 2.0 if _HERE_IS.match(s) else 1.2 if _OPENS.match(s) else 0.0
-        if not g and _GOES_BACK.match(s):
-            g = -1.6
+        if re.match(r"(?:so )?(?:the )?first\b", s, re.IGNORECASE):
+            return 1.0  # often right after "there are a few things to settle"
+        if _ANNOUNCED.match(s) or _NEW_SUBJECT.match(s) or _NEXT_POINT.match(s):
+            return 5.0
+        shared = len(words[i] & (words[i - 1] | words[max(0, i - 2)]))
+        g = 2.0 if _MAYBE_SUBJECT.match(s) or _HERE_IS.match(s) else 1.2 if _OPENS.match(s) or re.search(r"\bin (?:19|20)\d\d\b", s) else -1.0
+        named = _TELLS_OF.match(s)
+        if g < 0 and named and not any(plain(named.group("what"))[:6] in {plain(w)[:6] for w in p.split()} for p in parts[:i]):
+            g = 0.3  # "The bees are a sad story.": nobody spoke of them before
+        if g < 0 and _GOES_BACK.match(s) or shared and g < 2:
+            g -= 2.0
         if size[i] < 5:
             g -= 1.5
-        if i > 1 and size[i - 1] < 20 and _is_opening(parts[i - 1]):
-            g -= 2.0  # "On Sunday it rained the whole day. We played cards ...": the first sentence only sets the scene
-        return g - 0.6 * min(2, len(words[i] & words[i - 1]))
+        if i > 1 and (size[i - 1] < 20 and _is_opening(parts[i - 1]) or size[i - 1] < 6):
+            g -= 2.5  # "On Sunday it rained the whole day. We played cards ...": the first sentence only sets the scene
+        return g
 
     best: list[tuple[float, int]] = [(0.0, 0)]
     for end in range(1, len(parts) + 1):
         options = []
         for start in range(end):
             n = sum(size[start:end])
-            cost = (1.3 if n < _USUAL else 0.7) * ((n - _USUAL) / _USUAL) ** 2 + (1.5 if n < 16 else 0)  # rather long than cut in the wrong place
+            cost = 2.5 * ((_SHORT - n) / _SHORT) ** 2 + (2.0 if n < 14 else 0) if n < _SHORT else ((n - _ENOUGH) / 25) ** 2 if n > _ENOUGH else 0.0
             options.append((best[start][0] - cost + (gain(start) if start else 0), start))
         best.append(max(options))
     cuts, end = [], len(parts)
