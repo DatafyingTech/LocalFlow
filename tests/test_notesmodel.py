@@ -353,3 +353,22 @@ def test_no_call_text_in_the_log(ready, caplog):
     with notesmodel._own_server(lambda: False) as ask:
         ask([{"role": "user", "content": "Sandra said"}], 5)
     assert "Sandra" not in caplog.text
+
+
+def test_a_file_that_is_still_being_read_is_waited_for(tmp_path, monkeypatch):
+    """A virus scanner opens every new file for a moment."""
+    archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("llama/" + notesmodel.SERVER, "the program")
+    real, tries = notesmodel.os.replace, []
+
+    def busy_twice(a, b):
+        tries.append(1)
+        if len(tries) < 3:
+            raise PermissionError(13, "in use")
+        real(a, b)
+
+    monkeypatch.setattr(notesmodel.os, "replace", busy_twice)
+    monkeypatch.setattr(notesmodel.time, "sleep", lambda s: None)
+    notesmodel._unpack(archive, tmp_path / "runtime")
+    assert len(tries) == 3 and (tmp_path / "runtime" / notesmodel.SERVER).read_text() == "the program"

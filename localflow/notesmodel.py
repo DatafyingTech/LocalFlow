@@ -196,8 +196,15 @@ def _unpack(archive: Path, to: Path) -> None:
     with zipfile.ZipFile(archive) as z:
         z.extractall(fresh, [name for name in z.namelist() if not name.endswith(".exe") or name.endswith(SERVER)])
     program = next(fresh.rglob(SERVER)).parent  # some versions have everything in a folder
-    shutil.rmtree(to, ignore_errors=True)
-    os.replace(program, to)
+    for more in range(20, -1, -1):  # a virus scanner may still be reading a file, or the one that was there before
+        shutil.rmtree(to, ignore_errors=True)
+        try:
+            os.replace(program, to)
+            break
+        except PermissionError:
+            if not more:
+                raise
+            time.sleep(0.25)
     shutil.rmtree(fresh, ignore_errors=True)
 
 
