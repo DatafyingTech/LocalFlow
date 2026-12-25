@@ -469,7 +469,8 @@ def _same_kind(text, cue, a, b, set_off, fresh_sentence, join) -> str | None:
         if t.low in ("one", "ones"):
             break
     if follow is not None and follow.low in ("one", "ones") and left and _is_thing(left[0]) and end_of_new < follow.end:
-        end_of_new = follow.end  # "the big table, no, the small one": the small table
+        # "the big table, no, the small one": the small table
+        return text[: a[i].start] + text[new.start: new.end] + " " + text[left[0].start: left[-1].end] + text[follow.end:]
     kept = text[left[0].start: left[-1].end] if left else ""
     if new.raw[0].isdigit() and text[a[i].start] in "$€£":
         return join(a[i].start + 1, end_of_new, kept, new=new.start)
@@ -687,10 +688,12 @@ def _the_other_one(text: str, a: list[_Tok], b: list[_Tok]) -> str | None:
         return None
     if len(b) > 3 and not re.match(r"\s*[,.!?]", text[b[2].end:]) and b[3].low not in PREPOSITIONS:
         return None  # "the small one is enough"
-    k = max((k for k, t in enumerate(a) if _is_det(t)), default=-1)
-    if k < 0 or len(a) - k != 3 or not _is_thing(a[k + 2]) or a[k + 1].low in FUNCTION_WORDS or a[k + 1].low == b[1].low:
+    k = max((k for k, t in enumerate(a[:-2]) if _is_det(t) and _kind(a[k + 1]) and _kind(a[k + 1]) == _kind(b[1])), default=-1)
+    if k < 0 and len(a) > 2 and _is_det(a[-3]):
+        k = len(a) - 3  # "the wooden chair", "the metal one"
+    if k < 0 or not _is_thing(a[k + 2]) or a[k + 1].low in FUNCTION_WORDS or a[k + 1].low == b[1].low:
         return None
-    return text[: a[k].start] + text[b[0].start: b[1].end] + " " + a[k + 2].raw + text[b[2].end:]
+    return text[: a[k].start] + text[b[0].start: b[1].end] + " " + text[a[k + 2].start: a[-1].end] + text[b[2].end:]
 
 
 def _other_thing(text: str, a: list[_Tok], b: list[_Tok], chunk: list[_Tok], paused: bool) -> str | None:

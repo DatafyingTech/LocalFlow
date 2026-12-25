@@ -76,10 +76,11 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"fast api(?= and pedantic\b)", "FastAPI", 0, _ANY, ""),
     (r"(?<=FastAPI and )pedantic|(?<=FastAPI, )pedantic|pedantic(?= and FastAPI\b)", "Pydantic", 0, _ANY, ""),
     (r"(in|from|to|into|with|use|using|the|and|via) (?:readies|reddis|redis's|red is|reedis)", r"\1 Redis", 2, _FREE, "ready"),
-    (r"(?:readies|reddis|reedis) (cache|server|instance|cluster|queue|keys?)", r"Redis \1", 0, _FREE, ""),
+    (r"(?:readies|reddis|reedis|reedy'?s|readi'?s|ready's|reddy'?s) (cache|server|instance|cluster|queue|keys?)", r"Redis \1", 0, _FREE, ""),
     (r"(?-i:NINX|NGINX|EngineX)|ninx|nginks|enginex|n jinx|en jinx", "nginx", 0, _ANY, ""),
     (r"(?:elastic search)", "Elasticsearch", 0, _ANY, ""),
     (r"(?:rebust|rebused|rebassed|re-based)", "rebased", 1, _ANY, "bus buses"),
+    (r"nyx (config|configs|server|proxy|container|logs?)", r"nginx \1", 0, _ANY, "makeup lipstick cosmetics"),
     (r"(restart|reload|start|stop|configure|in|behind|with) nyx", r"\1 nginx", 1, _FREE, ""),
     (r"rabbit m ?q", "RabbitMQ", 0, _ANY, ""),
     (r"es lint", "ESLint", 0, _ANY, ""),
@@ -123,7 +124,7 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"sequel (query|queries|server|servers|database|databases|injection|statements?)", r"SQL \1", 1, _FREE,
      "book film movie publisher author novel studio club fans"),
     (r"post ?gress? sequel|postgre sequel", "PostgreSQL", 0, _ANY, ""),
-    (r"postgress|post gress?(?= (?:databases?|servers?)\b)", "Postgres", 0, _ANY, ""),
+    (r"postgress|post[- ]gress?(?= (?:databases?|servers?|migrations?|tables?|queries|query|schemas?|instances?|containers?|users?|backups?)\b)|post-gress", "Postgres", 0, _ANY, ""),
     (r"(import|install|with|use|using|and) (?:number|numb|num) (?:pi|pie|py)", r"\1 NumPy", 2, _FREE, ""),
     (r"pie torch", "PyTorch", 2, _FREE, ""),
     (r"jupiter (notebooks?|lab)", r"Jupyter \1", 2, _FREE, "planet club stickers"),
@@ -175,7 +176,7 @@ def _in_sentence(text: str, own: list[re.Pattern[str]]) -> str:
                 return m.group(0)
             new = meant(m) if callable(meant) else m.expand(meant)
             # keep the capital of a sentence that opens with it, unless the word has its own spelling
-            return new[0].upper() + new[1:] if m.group(0)[0].isupper() and new[:1].islower() and new not in ("nginx", "kubectl", "pytest") and new[0].isalpha() else new
+            return new[0].upper() + new[1:] if m.group(0)[0].isupper() and new[:1].islower() and new.split()[0] not in ("nginx", "kubectl", "pytest") and new[0].isalpha() else new
         text = rule.sub(swap, text)
     return text
 
