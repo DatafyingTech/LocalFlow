@@ -266,6 +266,9 @@ def collapse_repeats(text: str) -> str:
             follow = (re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1].lower()
             if w in ("so", "okay", "ok", "hey") and follow in _GOES_ON:
                 return m.group(1)  # "So so the thing is", but "So, so many people"
+        if w in ("this", "these", "those") and "," in m.group(0) and (not before or before[-1] in ".!?\n") and not re.match(
+                r"[ \t]+(?:is|are|was|were|one|ones|has|have|will|can|i|you|we|he|she|they|it)\b", m.string[m.end():], re.IGNORECASE):
+            return m.group(1)  # "This, this recipe calls for buttermilk"
         if w in ("when", "where", "that") and "," in m.group(0) and re.match(
                 r"[ \t]+(?:[Ii]|he|she|we|they|you|it|the|my|our|your)\b", m.string[m.end():]):
             return m.group(1)  # "it trips when, when she runs the dryer"

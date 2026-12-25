@@ -298,6 +298,10 @@ def _corrected(items: list[str]) -> list[str]:
         m = _INSTEAD.match(it)
         if m and out and (m.end() == len(it) or "," in m.group(0) or not re.match(r"no\b", it, re.IGNORECASE)):
             it, replace = it[m.end():], True
+        if it and replace and plain(it.split()[0]) in PRONOUNS and out[-1].split()[-1].lower() in it.lower():
+            out.pop()
+            replace = False
+            continue  # "onions, no wait, we have onions"
         if it and replace:
             replace = False
             old = out.pop()
@@ -429,7 +433,7 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         if kind:
             lead, body = f"{lead} {kind.group('kind')}", body[kind.end():]
         items, joined = _split_items(body)
-        if len(items) > 3 and _VAGUE.match(items[0]):
+        if len(items) > 3 and (_VAGUE.match(items[0]) or re.match(r"the following(?: \w+)?$", items[0], re.IGNORECASE)):
             lead, items = f"{lead} {items[0]}", items[1:]  # "I need a few things, milk, eggs, and bread"
         if heading and not _ANNOUNCES.search(lead) and all(len(it.split()) == 1 for it in items) and plain(lead.split()[0]) in ("my", "his", "her", "the"):
             continue  # "My verdict: good, cheap, and useful"
@@ -441,9 +445,12 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         if any(doing) and not all(doing) and (pat is leadin_re or pat is _NOUN_IS and len(items[0].split()) == 1) or pat is not _COLON and re.search(r"\bare$", lead) and any(
                 re.match(r"\w{3,}ed(?:$| (?:at|by|in|on|and|for|to|from|the|with)\b)", it) for it in items):
             continue  # "along with the following text, making it ...", "The items are packed, labeled, and shipped"
+        starts = [plain(it.split()[0]) in VERBS | _HAPPENED for it in items if it]
+        if pat is leadin_re and len(items[-1].split()) > 1 and starts[-1:] == [True] and sum(starts) == 1:
+            continue  # "The following people, my boss, my wife, and my dog, know the truth"
         if pat is _NOUN_IS and re.match(r"(?:given|made|kept|taken|done|shown|written|held|due|not|also|now|always|very|too|so|up|well)\b", body, re.IGNORECASE):
             continue  # "Priority is given to ..."
-        if how == "phrase" and lead.lower().endswith("following") and not kind and "following:" not in sentence.lower() and max(
+        if how == "phrase" and lead.lower().endswith("following") and not kind and not re.search(r"(?i)following[,:]", sentence) and max(
                 len(it.split()) for it in items) > 3:
             continue
         if len(items) < least or not (_good_items(items, max_words) or heading and _loose(items, lead, body) or how == "title") or len(lead.split()) > 25:
@@ -583,6 +590,7 @@ def _steps(text: str, where: str) -> tuple[str, list[str], str] | None:
                 parts = sentences(item)
                 item, after = (parts[0], item[len(parts[0]):].strip()) if parts else ("", "")
             item = re.sub(r"[\s,;]+(?:and|then|and then)$", "", item).strip(" ,;")
+            item = re.sub(rf"^(?:step|number|item) {re.escape(m.group('n'))}\b[,.:]? *", "", item, flags=re.IGNORECASE) if pat is _STEP else item  # said twice
             items.append(re.sub(r"(?<!\.\.)[.]$", "", item))
         limit = 20 if spoken else 40
         if any(not it or len(it.split()) > limit for it in items):
@@ -772,6 +780,8 @@ def _titled(lead: str, items: list[str], question: bool) -> list[str]:
         return []  # the first item may be in it: "Supplies for the classroom glue sticks, markers, ..."
     if low[0] not in _TITLES_OF_LISTS and "to" in low and not low[-1] == "do" and first[0] in ORDERS and not about:
         return []  # "Class with methods to open, read, write, and close files"
+    if lead.lower().startswith("the following") and first[-1] in VERBS | _HAPPENED and first[0] not in VERBS | _HAPPENED:
+        return []  # "The following people, my boss, my wife, and my dog, know the truth"
     if about or low[0].endswith("s") and low[0] not in FUNCTION_WORDS | VERBS and low[1:2] and low[1] in ("we", "i", "to") and not whole:
         return items  # "Tools we need on the truck, a circular saw, ..."
     if set(low) & (AUXILIARIES | MODALS | PRONOUNS | CONJUNCTIONS - {"since"}):
@@ -807,9 +817,9 @@ _NOTES = re.compile(r"^(?:things to (?:tell|ask|say|know|remember)\b[\w' ]{0,30}
 
 def _under_notes(heading: str, parts: list[str]) -> list[str]:
     """ "Notes for the sitter. Bedtime is at 8. No screens after dinner. Call me if he coughs." Every sentence is a note."""
-    if not _NOTES.match(heading) or plain(heading.split()[0]) in _PRAISE | VERBS - {"open"} or not 3 <= len(parts) <= 12:
+    if not _NOTES.match(heading) or plain(heading.split()[0]) in _PRAISE | VERBS - {"open", "call", "visit", "work", "test"} or not 3 <= len(parts) <= 12:
         return []
-    if not re.search(r" (?:for|from|about|on|with|to) ", heading) and any(plain(p.split()[0]) in PRONOUNS for p in parts):
+    if not heading.endswith(":") and not re.search(r" (?:for|from|about|on|with|to) ", heading) and any(plain(p.split()[0]) in PRONOUNS for p in parts):
         return []  # "The rules. They matter. We follow them."
     if any(len(p.split()) > 11 for p in parts) or "questions" in heading.lower() and not all(p.endswith("?") for p in parts):
         return []
@@ -883,6 +893,12 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
             goods = _split_items(parts[i + 1])[0]
             if len(goods) > 3 and _all_goods(goods):
                 found, used = (s.rstrip("."), goods), 2  # "Toiletries. Toothbrush, toothpaste, shampoo, and a razor."
+        opened = re.match(r"([^:]{4,60}:) (\S.*)$", s)
+        if not found and opened and i + 2 < len(parts) and (notes := _under_notes(opened.group(1), [opened.group(2), *parts[i + 1:]])):
+            found, used = (opened.group(1).rstrip(":"), notes), len(parts) - i  # "Call notes: The client likes it. They want a quote."
+        if not found and _TWO_WORDS.match(s) and plain(s.split()[0]) not in FUNCTION_WORDS | VERBS | _PRAISE | {"thanks", "hello", "dear"} and len(parts) - i > 3 and all(
+                p.endswith(".") and 2 < len(p.split()) < 9 and plain(p.split()[0]) in ORDERS for p in parts[i + 1:]):
+            found, used = (s.rstrip("."), [p.rstrip(".") for p in parts[i + 1:]]), len(parts) - i  # "Vet visit. Ask about the limp. Get the shot. ..."
         if not found and i + 1 < len(parts):
             notes = _under_notes(s, parts[i + 1:])
             if notes:

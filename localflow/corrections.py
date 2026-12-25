@@ -291,9 +291,13 @@ def _same_start(text, cue, a, b, set_off, mark, join) -> str | None:
     old, chunk = a[i:], _chunk(b, text)
     if same > 2 and i == 0 and len(old) <= 14 and set_off:
         return join(old[0].start, b[0].start, new=b[0].start)  # "The report is on my desk, sorry, the report is on yours"
+    if (len(old) == len(chunk) == 2 and set_off and first not in FUNCTION_WORDS and first not in _REACTIONS and _is_thing(old[1]) and _is_thing(chunk[1])
+            and set(cue.phrases) & {"i mean", "no", "sorry", "wait", "no wait"}):
+        return join(old[0].start, b[0].start, new=b[0].start)  # "new brakes, I mean new tires"
     if first in PREPOSITIONS or first in DETERMINERS:
-        if cue.phrases == ("actually",):
-            return None  # "I live in Ohio, actually in Dayton"
+        if cue.phrases == ("actually",) and not (first in DETERMINERS and "," in text[cue.end: b[0].start] and len(old) == len(chunk)
+                                                 and re.match(r"\s*(?:[.,;!?]|$)", text[chunk[-1].end:])):
+            return None  # "I live in Ohio, actually in Dayton", but "the chicken soup, actually, the lentil soup"
         part = chunk[: next((k for k in range(2, len(chunk)) if chunk[k].low in PREPOSITIONS), len(chunk))]  # "to the right side of the room"
         if len(old) > (8 if cue.strength == ERASE else 6) or len(part) > 6:
             return None

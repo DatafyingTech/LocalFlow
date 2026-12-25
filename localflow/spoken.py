@@ -297,6 +297,9 @@ def _is_mailbox(word: str, before: str) -> bool:
     """Is a single word before "at example dot com" the name of a mailbox ("write to support at ...")?"""
     if re.search(r"[._\d-]", word):
         return not word.isdigit()
+    if re.fullmatch(r"(?i)info|support|sales|contact|office|admin|help|service|billing|jobs|press|orders|bookings|reservations|hello", word) and re.search(
+            r"\b(?:at|to|is) $", before, re.IGNORECASE):
+        return True  # "you can reach us at info at example dot com"
     sent = re.search(r"\b(?:write|send|sent|mail|e-?mail|reply|replied|forward|cc)\b[^.!?\n]* to $", before, re.IGNORECASE)
     return bool(sent) and plain(word) not in FUNCTION_WORDS | VERBS | {"home", "work", "school", "someone"}
 

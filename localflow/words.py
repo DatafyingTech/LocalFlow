@@ -77,6 +77,9 @@ KINDS: dict[str, frozenset[str]] = {
     "truth": _set("true false"),
     "order": _set("before after"),
     "heat": _set("hot cold warm cool"),
+    "level": _set("high low"),
+    "hour": _set("early late"),
+    "length": _set("long short"),
     "unit": _set("inches feet yards miles meters centimeters kilometers pounds ounces grams kilos cups tablespoons "
                  "teaspoons minutes hours days weeks months years seconds dollars cents euros"),
 }
