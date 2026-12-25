@@ -185,7 +185,7 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     if h.phrase in ("at sign", "at symbol") and (is_number(nxt) or nxt in FUNCTION_WORDS):
         return False
     if h.phrase == "start a new paragraph":
-        return p1 not in {"to", "you", "i", "we", "they"} | MODALS
+        return p1 not in {"to", "you", "i", "we", "they"} | MODALS and nxt not in PREPOSITIONS | {"when", "if", "that", "and", "because", "whenever", "every"}
     if h.phrase == "colon" and p1 == "semi":
         return False
     single = len(nxt_raw) == 1 and h.mode in ("spaced", "join", "punct")

@@ -180,7 +180,12 @@ def _read(m: re.Match[str], text: str) -> _Number | None:
         h, mm = pair
         if _STREET.match(after):
             return _Number(start, end, f"{h}{mm:02d}", h * 100 + mm, True)
-        if left in _CLOCK_BEFORE and h <= 12 and mm < 60 and _CLOCK_AFTER.match(after):
+        sentence = re.split(r"[.!?\n]", before)[-1]
+        if left == "at" and mm % 5 == 0 and re.search(r"\b(?:bake|roast|broil|oven|preheat|grill)\b", sentence, re.IGNORECASE):
+            return _Number(start, end, f"{h}{mm:02d}", h * 100 + mm, True)  # "bake at three fifty"
+        planned = _APPOINTMENT.search(sentence) and (left in _CLOCK_BEFORE and re.match(r" (?:at|in) [A-Z]", after)
+                                                     or mm % 5 == 0 and re.search(r"\b(?:reservation|appointment|booking)\b", sentence) and re.match(r"[.!?]?$|[.!?]\s", after))
+        if h <= 12 and mm < 60 and (left in _CLOCK_BEFORE and _CLOCK_AFTER.match(after) or planned):
             return _Number(start, end, f"{h}:{mm:02d}", 0, True)
         if 16 <= h <= 20 and (left in _YEAR_BEFORE or _DATE_BEFORE.search(before)
                               or h < 20 and re.match(r"\s*(?:$|[.,;!?])", after)):
@@ -269,25 +274,36 @@ def _letter_and(m: re.Match[str]) -> str:
     return m.group(1) + str(n[0]) if whole and m.group(1)[-1].isupper() and not m.string.startswith(" of ", m.end()) else m.group(0)
 
 
-# the speech model writes some times with a dot: "at 9.30 in the morning", "the bus leaves at 7.45"
-_DOTTED = re.compile(r"(?i)\b(?P<before>[\w'’]+ )?(?P<at>at|by|until|till|from|around|before|after) (?P<h>1[0-2]|[1-9])\.(?P<m>[0-5]\d)(?!\d|[.:]\d|%)")
+# the speech model writes some times with a dot or with nothing: "at 9.30 in the morning", "at 14.45", "the bus leaves at 745"
+_DOTTED = re.compile(r"(?i)\b(?P<before>[\w'’]+ )?(?P<at>at|by|until|till|from|around|about|before|after|to) (?P<h>2[0-3]|1\d|0?\d)(?P<dot>\.?)(?P<m>[0-5]\d)"
+                     r"(?!\d|[.:,]\d|%|-)")
+_AM_PM_DOT = re.compile(r"(?i)\b(1[0-2]|0?[1-9])\.([0-5]\d)(?=\s*[ap]\.?m\b)")
+_BOOKED = re.compile(r"(?i)(\b(?:reservation|appointment|booking)\b[^.!?\n]* )(1[0-2]|[1-9])\.([0-5][05])(?=\s*(?:[.!?]?$|[.!?]\s))")
 _PART_OF_DAY = re.compile(r"(?i)\s*(?:in the (?:morning|afternoon|evening)|tonight|tomorrow|today|at night|sharp|o'clock)\b")
-_APPOINTMENT = re.compile(r"(?i)\b(?:meet\w*|appointment|class|flight|train|bus|lunch|dinner|breakfast|call|game|show|movie|doctor|dentist|open|opens|close|closes|"
+_APPOINTMENT = re.compile(r"(?i)\b(?:meet\w*|appointment|reservation|class|flight|train|bus|lunch|dinner|breakfast|call|game|show|movie|doctor|dentist|vet|opens?|closes?|"
                           r"leaves?|arrives?|lands?|starts?|begins?|ends?|pick|party|interview|alarm|home|church|school)\b")
-_PRICED = {"valued", "priced", "rated", "sold", "trading", "traded", "sell", "sells", "stands", "stood"}
+_A_DAY = re.compile(rf"(?i)\b(?:tomorrow|tonight|today|{'|'.join(WEEKDAYS)})\b")
+_A_VALUE = re.compile(r"(?i)\b(?:stocks?|shares?|prices?|priced|euros?|dollars?|rates?|index|yield|score|average|version|build|ratio|level|percent|odds|valued|rated|sold|"
+                      r"trading|traded|sells?|stands|stood|inflation|room|page|gate)\b")
 
 
 def _dotted_time(m: re.Match[str]) -> str:
+    at, h, mm, dotted = m.group("at").lower(), int(m.group("h")), int(m.group("m")), bool(m.group("dot"))
     after, sentence = m.string[m.end():], re.split(r"[!?\n]|\.\s", m.string[: m.start("at")])[-1]
-    sure = _PART_OF_DAY.match(after) or (m.group("at").lower() in ("at", "until", "till") and _CLOCK_AFTER.match(after)
-                                         and _APPOINTMENT.search(sentence) and not re.search(r"(?i)\b(?:stocks?|shares?|price)\b", sentence)
-                                         and plain(m.group("before") or "") not in _PRICED)
-    return m.group(0)[: m.start("h") - m.start()] + f"{m.group('h')}:{m.group('m')}" if sure else m.group(0)
+    around = sentence + " " + re.split(r"[.!?\n]", after)[0]
+    planned = bool(_APPOINTMENT.search(sentence))
+    if _A_VALUE.search(around) or not dotted and (not planned or h == 0 or mm % 5 or h > 12):
+        return m.group(0)  # a price, a version; "at 1030" only next to a meeting or a train
+    day = at in ("at", "until", "till") and mm % 5 == 0 and _A_DAY.search(around)
+    if not (_PART_OF_DAY.match(after) or _CLOCK_AFTER.match(after) and (planned or day) or planned and re.match(r" (?:at|in) [A-Z]", after)):
+        return m.group(0)
+    return m.group(0)[: m.start("h") - m.start()] + f"{h}:{mm:02d}"
 
 
 def in_digits(text: str) -> str:
     """The text with its clear numbers in digits."""
-    text = _DOTTED.sub(_dotted_time, text)
+    text = _DOTTED.sub(_dotted_time, _BOOKED.sub(r"\1\2:\3", _AM_PM_DOT.sub(r"\1:\2", text)))
+    text = re.sub(r"\bQ (one|two|three|four)\b", lambda m: "Q" + _DIGITS[m.group(1)], text)
     if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):
         return text
     text = _SPELLED.sub(_spelled, text)

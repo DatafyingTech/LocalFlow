@@ -124,6 +124,8 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
                or last == "no" and first in ("there's", "there", "it's", "has", "have", "is"))  # "there's no, there's no sign"
     if is_number(first) or sum(map(is_number, said)) * 3 > k or "yes" in said or "no" in said and said[:2] != ["no", "one"] and not hanging and (starts or first != "no"):
         return False
+    if first == "don't" and k == 2 and w.paused(i + 1) and not hanging:
+        return False  # "Don't cry, don't cry", he whispered
     if first in _CALLS and not hanging and last not in PREPOSITIONS or " ".join(said) in ("i told you", "i love you", "i swear"):
         return False
     if all(w.text[w.start[x]].isupper() for x in range(i, i + k)):
@@ -202,7 +204,7 @@ def _new_start(w: _Words, j: int) -> int | None:
         return begin  # "The kids want, the kids wanted to stay", "What time does, what time do", "He told me, he told us that"
     if last == "to" and n > 2 and old[0].split("'")[0] == low[new] in _SUBJECTS and low[new + 1] in asks and low[new + 2: new + 4] == old[-2:]:
         return begin  # "We're going to, we were going to paint"
-    if n > 1 and "'" in "".join(low[begin: new + n + 2]):
+    if n > 1 and same < n and "'" in "".join(low[begin: new + n + 2]):
         long = _spelled_out(old)
         if len(long) > 2 and _spelled_out(low[new: new + n + 2])[: len(long)] == long:
             return begin  # "The report isn't, the report is not finished", "I would love to, I'd love to help"
