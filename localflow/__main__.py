@@ -1146,8 +1146,14 @@ class App:
 
     def _start_level_feed(self) -> None:
         def feed():
+            told = False
             while self.state in ("listening", "handsfree"):
-                self.pill.set_level(self.recorder.level)
+                if not told and self.recorder.dead():
+                    told = True
+                    log.warning("the microphone stopped delivering sound during a dictation")
+                    sounds.play("error", self._volume())
+                    self.tray.notify("The microphone was disconnected. What you said until then is kept and will be typed when you finish.")
+                self.pill.set_level(0.0 if told else self.recorder.level)
                 time.sleep(0.05)
 
         self._level_thread = threading.Thread(target=feed, daemon=True)

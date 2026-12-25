@@ -78,7 +78,19 @@ def normalize(audio: np.ndarray, target_dbfs: float = -3.0, min_peak: float = 1e
     return (audio * (target / peak)).astype(np.float32, copy=False)
 
 
+def look_for_devices() -> None:
+    """PortAudio only knows the devices there were when it started: a headset that was plugged in later, or again, is none of
+    them. Starting it again ends every open stream, so this is only for when ours is closed (nobody else here uses it)."""
+    try:
+        sd._terminate()
+        sd._initialize()
+    except Exception as e:  # noqa: BLE001
+        log.warning("the audio devices could not be listed again: %s", e)
+
+
 class Recorder:
+    DEAD_S = 1.5  # a microphone delivers every 20 ms; one that was unplugged, or slept with the computer, delivers nothing
+
     def __init__(self, cfg: dict[str, Any]):
         self.cfg = cfg
         self.sr = int(cfg.get("sample_rate", 16000))
@@ -104,6 +116,7 @@ class Recorder:
         self._silence_run = 0
         self._lock = threading.Lock()
         self._stream: sd.InputStream | None = None
+        self._last_block = 0.0  # when the microphone last delivered
         self._level = 0.0
         self._started_at = 0.0
         self._max_fired = False
@@ -112,6 +125,7 @@ class Recorder:
 
     # ------------------------------------------------------------------ stream
     def _callback(self, indata, frames, time_info, status):
+        self._last_block = time.monotonic()
         if status:
             log.debug("audio status: %s", status)
         mono = indata[:, 0].copy() if indata.ndim > 1 else indata.copy()
@@ -160,6 +174,15 @@ class Recorder:
         self.close()
         if device_name is not None:
             self.device_name = device_name
+        try:
+            self._open()
+        except Exception as e:  # noqa: BLE001 - most often a device that is gone, and another one that is new
+            log.info("the microphone did not open (%s); looking for the devices again", str(e).splitlines()[0][:120] if str(e) else type(e).__name__)
+            self.close()
+            look_for_devices()
+            self._open()
+
+    def _open(self) -> None:
         idx = find_device(self.device_name)
         self._stream = sd.InputStream(
             samplerate=self.sr,
@@ -170,6 +193,7 @@ class Recorder:
             callback=self._callback,
         )
         self._stream.start()
+        self._last_block = time.monotonic()
         name = sd.query_devices(idx)["name"] if idx is not None else default_input_name()
         log.info("Audio input open: %s @ %d Hz", name, self.sr)
 
@@ -183,8 +207,17 @@ class Recorder:
             self._stream = None
 
     def ensure_open(self) -> None:
-        if self._stream is None or not self._stream.active:
-            self.open()
+        if self._stream is not None and self._stream.active and not self.dead():
+            return
+        if self._stream is not None:
+            log.info("the microphone stopped delivering sound; opening it again")
+            self.close()
+            look_for_devices()
+        self.open()
+
+    def dead(self) -> bool:
+        """Open, but nothing has come from it for a while."""
+        return self._stream is not None and time.monotonic() - self._last_block > self.DEAD_S
 
     @property
     def level(self) -> float:

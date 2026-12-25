@@ -82,7 +82,7 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"(?:rebust|rebused|rebassed|re-based)", "rebased", 1, _ANY, "bus buses"),
     (r"nyx (config|configs|server|proxy|container|logs?)", r"nginx \1", 0, _ANY, "makeup lipstick cosmetics"),
     (r"(restart|reload|start|stop|configure|in|behind|with) nyx", r"\1 nginx", 1, _FREE, ""),
-    (r"(?:cors|course|cause|coarse) (errors?|headers?|policy|preflight)", r"CORS \1", 2, _FREE, "school teacher syllabus student students golf lecture"),
+    (r"(?:cors|course|cause|coarse) (errors?|headers?|policy|preflight)", r"CORS \1", 2, _FREE, "root school teacher syllabus student students golf lecture"),
     (r"rabbit m ?q", "RabbitMQ", 0, _ANY, ""),
     (r"es lint", "ESLint", 0, _ANY, ""),
     (r"(?:graph ?q ?l|graph cool)", "GraphQL", 0, _ANY, ""),
