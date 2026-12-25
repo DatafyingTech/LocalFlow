@@ -43,7 +43,7 @@ knead label lay learn line locate log login logout mark marinate mash melt mount
 prepare prime print proofread rake refill register release remember repot research reserve return rewire rinse roast roll rub sand scan
 schedule scoop scrape screw scroll scrub seal season secure separate sew shut sift simmer slice slide soak spray spread sprinkle squeeze
 steam strain stretch study stuff swap swipe switch tap tape taste tell tidy tie toast toss touch transfer trim twist unfold uninstall
-analyze announce brainstorm celebrate coordinate discuss draft edit elect evaluate finalize interview introduce outline present
+analyze announce brainstorm caulk celebrate chill coordinate discuss draft edit elect evaluate finalize interview introduce outline present
 propose recruit redo rehearse report revise summarize thank train unlock unmount unpack vote welcome unscrew untie verify warm wax weed whisk wind zip
 """)
 # past tense that does not end in -ed; "read", "cut" and "put" may be orders

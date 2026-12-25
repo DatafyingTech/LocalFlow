@@ -257,7 +257,8 @@ def _letter(text: str, where: str) -> tuple[list[str], str, list[str]] | None:
     if hello and hello[2]:
         ok = n >= 2
     elif hello:
-        ok = (thanked and where != "chat" and n >= 18 and len(sentences(inner)) > 1) or (named and (n >= 6 or n > 2 and len(signed[1]) > 2) and not (where == "chat" and not strong)) or (strong and n >= 6) or (where == "mail" and n >= 4)
+        ok = (thanked and where != "chat" and n >= 18 and len(sentences(inner)) > 1) or (
+            named and (n >= 6 or n > 2 and len(signed[1]) > 2) and not (where == "chat" and not strong)) or (strong and n >= 6) or (where == "mail" and n >= 4)
     else:
         ok = bool(signed) and named and n >= 8 and (where == "mail" or (strong and len(sentences(inner)) >= 2))
     if not ok or (hello and re.match(r"[A-Z]?[^.!?]*\?$", inner) and not signed and not hello[2] and where != "mail"):
@@ -429,11 +430,11 @@ def _leadin_re(leadins: Iterable[str]) -> re.Pattern[str] | None:
 
 _COUNTED = re.compile(r"^(?P<lead>(?P<verb>\w+)\b[^:.]*?\b(?P<n>two|three|four|five|six|seven|\d) (?:\w+ ){0,3}?\w+s\b[^:.]{0,80}): (?P<body>.+)$", re.IGNORECASE)
 _STOCK = re.compile(r"^(?P<lead>(?:(?:okay|so),? )?(?:we're|i'm|we are) (?:down to|out of|left with|low on)|(?:we|i) (?:still )?have(?: left)?|there(?:'s| are| is)(?: still)?|"
-                    r"we(?:'ve| have) got|please order|order|reorder|i need|we need) (?P<body>.+)$", re.IGNORECASE)
+                    r"we(?:'ve| have) got|please order|order|reorder|i need|we need|stock check[,:]|inventory[,:]) (?P<body>.+)$", re.IGNORECASE)
 _MEASURED = re.compile(rf"(?:a|an|half an?|\d+|{'|'.join(NUMBER_WORDS)}|some|several)(?: \w+)? {_UNIT} of \w", re.IGNORECASE)
 _ASKING = re.compile(r"^(?P<lead>.*\b(?:explains?|covers?|includes?|says?|shows?|lists?|describes?|mentions?|answers?|tell (?:them|people|us|me|him|her|everyone|everybody|guests|parents|visitors))) "
                      r"(?P<body>(?:how|what|where|when|who|why|which)\b.+)$", re.IGNORECASE)
-_WANTED = re.compile(r"^(?P<lead>(?:[^,.]{3,40}, )?(?:i|we)(?:'d| would)? (?:want|like|need)) (?P<body>(?!to\b|you\b|it\b).+)$", re.IGNORECASE)
+_WANTED = re.compile(r"^(?P<lead>(?:[^,.]{3,40}, |for [^,.]{3,40} )?(?:i|we)(?:'d| would)? (?:want|like|need)) (?P<body>(?!to\b|you\b|it\b).+)$", re.IGNORECASE)
 
 
 def _announced(sentence: str) -> tuple[str, list[str]] | None:
@@ -447,15 +448,17 @@ def _announced(sentence: str) -> tuple[str, list[str]] | None:
         return all(len(it.split()) > 1 for it in items) and sum(len(it.split()) for it in items) >= least * len(items) and max(len(it.split()) for it in items) < 15
 
     m = _COUNTED.match(sentence)
-    if m and (plain(m.group("verb")) in ORDERS | {"suggest", "recommend", "name"} or re.match(r"(?:i|we) (?:want|need)\b", sentence, re.IGNORECASE)):
+    if m and (plain(m.group("verb")) in ORDERS | {"suggest", "recommend", "name", "compare"} or re.match(r"(?:i|we) (?:want|need)\b", sentence, re.IGNORECASE)):
         items = pieces(m.group("body"))
         if len(items) == _value(m.group("n")) and len(items) > 2 and long_enough(items, 3):
             return m.group("lead"), items
     m = _STOCK.match(sentence)
     if m:
-        items = pieces(m.group("body"))
-        if len(items) > 2 and all(_MEASURED.match(it) for it in items):
-            return m.group("lead"), items
+        items = pieces(m.group("body")) or re.split(r", ", m.group("body").rstrip(". "))
+        if len(items) > 2 and all(_MEASURED.match(it) for it in items) and (
+                re.search(r"(?i)\b(?:down to|out of|left with|low on|order|reorder|check[,:]|inventory[,:])$", m.group("lead")) or all(
+                    is_number(it.split()[0]) for it in items)):  # not "I have a box of pens, a stack of paper, and a pair of scissors"
+            return m.group("lead").rstrip(",:"), items
     m = _ASKING.match(sentence)
     if m:
         items = pieces(m.group("body"))
@@ -464,7 +467,8 @@ def _announced(sentence: str) -> tuple[str, list[str]] | None:
     m = _WANTED.match(sentence)
     if m:
         items = pieces(m.group("body"))
-        if len(items) > 3 and long_enough(items, 3.5) and all(plain(it.split()[0]) in ("a", "an", "some", "something", "one") or is_number(it.split()[0]) for it in items):
+        if len(items) > 3 and long_enough(items, 3.5) and sum(
+                plain(it.split()[0]) in ("a", "an", "some", "something", "one") or is_number(it.split()[0]) for it in items) >= len(items) - 1:
             return m.group("lead"), items
     return None
 
@@ -477,6 +481,11 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         orders = _orders_in(plan.group("body"))
         if len(orders) > 2:
             return plan.group("lead"), orders
+    title = _TITLE.match(sentence)
+    if title and not question and _PLAN.match(title.group("lead") + ".") and not AUXILIARIES & {plain(w) for w in title.group("lead").split()}:
+        orders = _orders_in(title.group("body"))  # "Study plan for the exam, review the charts, redo the test, and ..."
+        if len(orders) > 2 and all(len(o.split()) > 1 for o in orders):
+            return title.group("lead"), orders
     announced = None if question or where == "chat" else _announced(sentence)
     if announced:
         return announced
@@ -937,7 +946,7 @@ def _all_goods(items: list[str]) -> bool:
 
 
 _NOTES = re.compile(r"^(?:things to (?:tell|ask|say|know|remember)\b[\w' ]{0,30}|(?:(?:my|our|some|the) )?(?:[a-z]+ )?(?:notes|issues|questions|reminders|bugs|"
-                    r"problems|updates|rules|goals|action items|highlights|requirements|changes)"
+                    r"problems|updates|rules|goals|action items|highlights|requirements|changes|recap|minutes|takeaways)"
                     r"(?: (?:for|from|about|on|with) [\w' ]{3,40})?)[.:]$", re.IGNORECASE)
 
 
@@ -947,7 +956,7 @@ def _under_notes(heading: str, parts: list[str]) -> list[str]:
         return []
     if not heading.endswith(":") and not re.search(r" (?:for|from|about|on|with|to) ", heading) and any(plain(p.split()[0]) in PRONOUNS for p in parts):
         return []  # "The rules. They matter. We follow them."
-    if any(len(p.split()) > 11 for p in parts) or "questions" in heading.lower() and not all(p.endswith("?") for p in parts):
+    if AUXILIARIES & {plain(w) for w in heading.split()} or any(len(p.split()) > 11 for p in parts) or "questions" in heading.lower() and not all(p.endswith("?") for p in parts):
         return []
     return [p.rstrip(".") for p in parts]
 
@@ -958,7 +967,8 @@ _PRAISE = {"good", "great", "nice", "no", "any", "more", "many", "few", "big", "
 
 # what is planned, and the orders that follow: "Agenda for the team lunch. Welcome the interns. Go over the schedule ..."
 _PLAN = re.compile(rf"^{_OK_SO}(?:(?:my|our|the|here(?:'s| is) (?:my|our|the)) )?(?:[\w'-]+ ){{0,3}}?(?:agenda|plans?|goals?|reminders?|recap|recipe|to-?dos?|to-?do list|checklist|schedule|tasks|chores|"
-                   r"errands|packing list|priorities|next steps|action items|instructions)(?: (?:for|before|after|on|from|of|this|next|to) [\w' -]{2,60})?[.:]$", re.IGNORECASE)
+                   r"errands|packing list|priorities|next steps|action items|instructions|to do(?= (?:before|after|for|by)\b))(?: (?:for|before|after|on|from|of|this|next|to|by) [\w' -]{2,60})?[.:]$|"
+                   r"(?:can you |could you |please )*(?:make|write|create|start|give) (?:me )?(?:a|the) (?:[\w-]+ )?(?:check)?list (?:for|of) [\w' -]{2,60}[.?:]$", re.IGNORECASE)
 _THEN = re.compile(r"^(?:(?:then|next|and then|and|also|first|second|third|finally|lastly|after that),? )+(?=[a-z])", re.IGNORECASE)
 
 
@@ -983,7 +993,7 @@ def _orders_in(sentence: str) -> list[str]:
 def _planned(heading: str, parts: list[str]) -> tuple[list[str], int]:
     """(the orders below the heading of a plan, how many sentences they take)."""
     low = [plain(w) for w in heading.split()]
-    if not _PLAN.match(heading) or set(low) & (AUXILIARIES | MODALS) - {"here's"} or low[0] in VERBS - {"packing"}:
+    if not _PLAN.match(heading) or set(low) & (AUXILIARIES | MODALS) - {"here's"} or low[0] in VERBS - {"packing"} and "list" not in heading:
         return [], 0
     items: list[str] = []
     used = 0
@@ -1049,7 +1059,8 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
     while i < len(parts):
         s = parts[i]
         found, used = _enumeration(s, where, leadin_re), 1
-        if not found and (_HEADER.match(s) or _BARE_TITLE.match(s) or _PLAN.match(s) and re.search(r"(?i)\b(?:agenda|checklist|recipe|packing)\b", s) or _TWO_WORDS.match(s) and len(parts) - i > 5 and not {plain(s.split()[0])} & (
+        if not found and i + 1 < len(parts) and (
+                _HEADER.match(s) or _BARE_TITLE.match(s) or _PLAN.match(s) and re.search(r"(?i)\b(?:agenda|checklist|recipe|packing)\b", s) or _TWO_WORDS.match(s) and len(parts) - i > 5 and not {plain(s.split()[0])} & (
                 FUNCTION_WORDS | VERBS | _PRAISE)) and i + 1 < len(parts):
             found, used = _under_heading(s, parts[i + 1:])
         asked = re.match(r"([^:?]*\bquestions\b[^:?]*): (.+\?)$", s, re.IGNORECASE)
@@ -1086,7 +1097,7 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
             if prose and (_is_heading(lead) or _HEADER.match(lead + ".")):
                 put(prose)
                 prose = ""
-            put((prose + " " if prose else "") + lead + ":\n" + _bullets(items))
+            put((prose + " " if prose else "") + lead + ("" if lead.endswith("?") else ":") + "\n" + _bullets(items))
             prose, fired = "", True
         else:
             prose += (" " if prose else "") + s
