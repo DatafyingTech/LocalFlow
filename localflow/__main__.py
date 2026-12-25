@@ -85,6 +85,8 @@ FAILED_AUDIO_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "LocalF
 # phone `last_insert` values meaning the text did NOT go straight into the field
 CLIPBOARD_FALLBACKS = ("clipboard", "paste")
 CLIPBOARD_WARN_EVERY = 5
+JOIN_S = 600.0  # after that the next dictation is no longer taken for the rest of the last one
+OWN_KEYS_S = 0.2
 
 NAMING_KEEP_S = 30  # seconds the model stays loaded after naming a call, when dictation does not use it
 NOT_UNDERSTOOD = "speech, but no words"
@@ -1232,6 +1234,18 @@ class App:
         return inject.resolve_method(icfg.get("method", "auto"), icfg.get("type_apps"),
                                      force_scancode=bool(icfg.get("force_scancode", False)))
 
+    def _remember_place(self, text: str) -> None:
+        """The cursor stands behind `text` now. Our own Ctrl+V comes past the key listener as well, a moment later."""
+        self._last_put = (text, winfocus.foreground_window(), time.monotonic() + OWN_KEYS_S)
+
+    def _joint(self, text: str, method: str) -> str:
+        """A space when this dictation follows the last one: same window, and no key or mouse button since."""
+        before, window, at = self.__dict__.get("_last_put") or ("", 0, 0.0)
+        if (not before or not self.cfg["inject"].get("join_dictations", True) or not window or winfocus.foreground_window() != window
+                or getattr(self.__dict__.get("hotkeys"), "touched_at", 0.0) > at or time.monotonic() - at > JOIN_S):
+            return ""
+        return inject.joint(before, text, self._takes_line_breaks(method))
+
     @staticmethod
     def _takes_line_breaks(method: str) -> bool:
         """Typed text presses Enter at a line break, and a terminal runs every pasted line."""
@@ -1353,6 +1367,7 @@ class App:
             scancode_newlines=bool(icfg.get("scancode_newlines", False)),
             scancode_max_chars=int(icfg.get("scancode_max_chars", 500)),
         ):
+            self._remember_place(text)
             log.info("re-pasted last text (%s)", method)
 
     # ------------------------------------------------------------------ pipeline
@@ -1620,9 +1635,11 @@ class App:
         method = self._insert_method()
         self._last_result = (text, res.plain or text)
         trailing = bool(icfg.get("handsfree_trailing_space", True)) if from_handsfree else bool(icfg.get("trailing_space", False))
+        lead = self._joint(text, method)
         t = time.perf_counter()
         pasted = inject.inject(
             text,
+            lead=lead,
             press_enter=res.press_enter,  # only ever pressed when the user literally said "press enter"
             method=method,
             restore_ms=int(icfg.get("restore_clipboard_ms", 150)),
@@ -1633,6 +1650,7 @@ class App:
             scancode_max_chars=int(icfg.get("scancode_max_chars", 500)),
         )
         ms_inject = (time.perf_counter() - t) * 1000
+        self._remember_place(text + " " * trailing if pasted and not res.press_enter else "")
         total = (time.perf_counter() - t_release) * 1000
 
         self.history.append(

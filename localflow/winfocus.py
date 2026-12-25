@@ -191,6 +191,11 @@ def is_fullscreen(hwnd: int, process: str | None = None) -> bool:
         return False
 
 
+def foreground_window() -> int:
+    """Only the handle: foreground() also looks up the process, which takes longer."""
+    return int(_u32.GetForegroundWindow() or 0) if _u32 else 0
+
+
 def foreground() -> ForegroundInfo:
     if not _u32:
         return ForegroundInfo()

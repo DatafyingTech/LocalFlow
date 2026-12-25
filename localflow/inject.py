@@ -32,6 +32,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import random
+import re
 import threading
 import time
 from ctypes import wintypes
@@ -315,6 +316,18 @@ def last_text() -> str:
     return _last_text
 
 
+_ITEM = re.compile(r"(?:- |\d+[.)] )")
+
+
+def joint(before: str, text: str, line_breaks: bool = True) -> str:
+    """What belongs between two dictations that follow each other at the same place: "at 10." + "Thank you."."""
+    if not before or not text or before[-1].isspace() or text[0].isspace() or text[0] in ".,;:!?)]}%\u2019\u201d":
+        return ""
+    if line_breaks and (_ITEM.match(before.rsplit("\n", 1)[-1]) or _ITEM.match(text) or "\n" in text):
+        return "\n"  # a list, a letter or several paragraphs start on a line of their own, and nothing goes into the last item
+    return "" if before[-1] in "([{/@#$\u201c" else " "
+
+
 def inject(
     text: str,
     *,
@@ -326,12 +339,14 @@ def inject(
     scancode_delay_ms: int = 12,
     scancode_newlines: bool = False,
     scancode_max_chars: int = DEFAULT_SCANCODE_MAX_CHARS,
+    lead: str = "",
 ) -> bool:
     """Insert `text` at the cursor of the focused app. Returns True if the text was sent.
 
     `method` must already be concrete (see `resolve_method`); "auto" is resolved here as a
     convenience. Paste: on success the previous clipboard is restored after `restore_ms`; on
-    failure the dictated text stays on the clipboard so the user can paste it manually.
+    failure the dictated text stays on the clipboard so the user can paste it manually. `lead` goes before the text
+    and is not repeated when the text is pasted again.
     """
     global _last_text
     if not text:
@@ -341,6 +356,7 @@ def inject(
     if trailing_space and not text.endswith(("\n", " ")):
         text += " "
     _last_text = text
+    text = lead + text  # what separates it from the dictation before
 
     with _lock:
         if not wait_modifiers_released():

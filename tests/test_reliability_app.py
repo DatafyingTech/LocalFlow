@@ -582,3 +582,32 @@ def test_a_text_rule_that_fails_costs_no_dictation(monkeypatch, broken):
     app = _bare_app(_LLMSpy(open_=True))
     monkeypatch.setattr(lf.cleanup, broken, lambda *a, **k: [][0])
     assert app.run_pipeline(np.ones(16000, np.float32) * 0.1).text.lower().startswith("send it to sarah")
+
+
+def test_two_dictations_in_a_row_do_not_run_together(monkeypatch, tmp_path):
+    app = _bare_app(_LLMSpy(open_=True), "See you at 10.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent, window = [], [7]
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(hwnd=window[0], process="notepad.exe"))
+    monkeypatch.setattr(lf.winfocus, "foreground_window", lambda: window[0])
+    monkeypatch.setattr(lf.inject, "inject", lambda text, lead="", **k: sent.append(lead + text) or True)
+    app.handsfree = app.recorder.recording = False
+    app.hotkeys = types.SimpleNamespace(touched_at=0.0)
+
+    def say():
+        app._process(np.ones(16000, np.float32) * 0.1)
+        return sent[-1]
+
+    assert say() == "See you at 10." and say() == " See you at 10."
+    window[0] = 8
+    assert say() == "See you at 10."  # another window
+    app.hotkeys.touched_at = time.monotonic() + 1
+    assert say() == "See you at 10."  # a key or a click: the cursor may stand anywhere
+    app.hotkeys.touched_at = 0.0
+    app.repaste()
+    assert sent[-1] == "See you at 10." and say() == " See you at 10."
+    app.cfg["inject"]["join_dictations"] = False
+    assert say() == "See you at 10."

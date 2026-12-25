@@ -136,6 +136,8 @@ DEFAULTS: dict[str, Any] = {
         "scancode_max_chars": 500,  # never type more than this into a game (chat-length only)
         "restore_clipboard_ms": 150,
         "enter_delay_ms": 150,  # wait before the Enter key for "press enter" (slow apps need more)
+        # a dictation right after another one, at the same place in the same window, gets a space (or a new line) before it
+        "join_dictations": True,
         "trailing_space": False,
         "handsfree_trailing_space": True,  # separate consecutive hands-free chunks with a space
         # window-title substrings / exe-name prefixes that always get scancode typing.

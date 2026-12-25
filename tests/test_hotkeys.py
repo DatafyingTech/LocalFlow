@@ -123,3 +123,23 @@ def test_keys_the_probe_cannot_verify_are_kept():
     r.press(Key.ctrl_l, "ctrl")
     r.hk._watchdog_tick(); r.hk._watchdog_tick()
     assert "some_odd_key" in r.hk._down
+
+
+def test_it_knows_when_the_cursor_may_have_moved():
+    from pynput.keyboard import KeyCode
+
+    r = Rig()
+    for key, name in ((Key.ctrl_l, "ctrl"), (Key.cmd, "win")):
+        r.press(key, name)
+    r.press(Key.space, "space")  # hands-free: part of a hotkey
+    for key, name in ((Key.space, "space"), (Key.cmd, "win"), (Key.ctrl_l, "ctrl")):
+        r.release(key, name)
+    assert r.hk.touched_at == 0
+    for key, name in ((Key.left, "left"), (Key.backspace, "backspace"), (Key.space, "space"), (Key.esc, "esc"), (KeyCode.from_vk(0x41), "a")):
+        r.hk.touched_at = 0.0
+        r.press(key, name)
+        r.release(key, name)
+        assert r.hk.touched_at > 0, name
+    r.hk.enabled, r.hk.touched_at = False, 0.0
+    r.press(Key.enter, "enter")
+    assert r.hk.touched_at > 0  # also while the hotkeys are off

@@ -95,6 +95,22 @@ def physical_key_state(name: str) -> bool | None:
         return None
 
 
+_MODIFIERS = {"ctrl", "alt", "shift", "win"}
+
+
+def mouse_clicked() -> bool:
+    """Was a mouse button pressed since the last time this was asked, or is it down now?"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        get = ctypes.windll.user32.GetAsyncKeyState
+        return any([get(vk) & 0x8001 for vk in (0x01, 0x02, 0x04)])  # a list: every button has to be asked
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class Hotkeys:
     WATCHDOG_S = 0.15  # how often held keys are checked against the real keyboard state
 
@@ -145,6 +161,7 @@ class Hotkeys:
         self._misses: dict[str, int] = {}  # consecutive "not physically down" readings per key
         self._watchdog: threading.Thread | None = None
         self._stop_evt = threading.Event()
+        self.touched_at = 0.0  # when the user last pressed a key that is no hotkey, or clicked: the cursor may have moved
 
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -185,6 +202,9 @@ class Hotkeys:
     # ------------------------------------------------------------------ events
     def _on_press(self, key) -> None:
         name = key_name(key)
+        if name not in _MODIFIERS and not any(name in chord and chord <= self._down | {name} for chord in (
+                self.ptt, self.handsfree, self.repaste, self.polish, self.cancel if self.is_active() else frozenset())):
+            self.touched_at = time.monotonic()
         if name is None or not self.enabled:
             return
         with self._lock:
@@ -277,6 +297,8 @@ class Hotkeys:
     def _watchdog_loop(self) -> None:
         while not self._stop_evt.wait(self.WATCHDOG_S):
             try:
+                if mouse_clicked():
+                    self.touched_at = time.monotonic()
                 self._watchdog_tick()
             except Exception:  # noqa: BLE001
                 log.exception("hotkey watchdog failed")

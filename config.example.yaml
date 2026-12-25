@@ -194,6 +194,7 @@ inject:
   scancode_max_chars: 500       # never type more than this into a game
   restore_clipboard_ms: 150     # raise it if a slow app reads the clipboard late
   enter_delay_ms: 150           # raise it if Enter lands before the text
+  join_dictations: true         # a space before a dictation that follows another one at the same place
   trailing_space: false
   handsfree_trailing_space: true
   # Window-title substrings / exe-name prefixes that ALWAYS get keystroke typing instead of a

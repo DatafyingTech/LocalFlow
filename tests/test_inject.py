@@ -193,3 +193,28 @@ def test_a_slow_paste_says_what_took_long(monkeypatch, caplog):
         monkeypatch.setattr(inject, "_clip_get", clip.get)
         inject.inject("dictated")
         assert "slow paste" not in caplog.text
+
+
+@pytest.mark.parametrize("before, text, between", [
+    ("See you at 10.", "Thank you.", " "),
+    ("One word", "and another", " "),
+    ("Hands-free ends with a space. ", "Next.", ""),
+    ("A line\n", "Next.", ""),
+    ("It is late", ", so go home.", ""),
+    ("", "First.", ""),
+    ("Groceries:\n- Milk\n- Eggs", "Call the vet.", "\n"),
+    ("I will bring this.", "Groceries:\n- Milk\n- Eggs", "\n"),
+    ("www.example.com/", "help", ""),
+])
+def test_what_belongs_between_two_dictations(before, text, between):
+    assert inject.joint(before, text) == between
+
+
+def test_typed_text_gets_no_line_break_in_between():
+    assert inject.joint("- Eggs", "Call the vet.", line_breaks=False) == " "
+
+
+def test_what_separates_two_dictations_is_not_pasted_again(monkeypatch):
+    clip = Clip(monkeypatch)
+    assert inject.inject("Thank you.", lead=" ")
+    assert clip.sent[1] == ("v", " Thank you.") and inject.last_text() == "Thank you."
