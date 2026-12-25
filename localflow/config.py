@@ -156,6 +156,9 @@ DEFAULTS: dict[str, Any] = {
         # the tour starts by itself: True = at the next start, "again" = once more, it was closed in the middle.
         # config.example.yaml has it on, so only a new install gets it
         "show_tour": False,
+        # put "Transcribe with LocalFlow" into Explorer's right-click menu at the next start. That happens once,
+        # and then this is off: whoever takes the entry out again does not get it back
+        "add_file_menu": True,
     },
     "gpu": {
         # pause LocalFlow (unload Parakeet + gemma) automatically while a fullscreen app is in front,

@@ -21,7 +21,7 @@ from typing import Any
 
 from PIL import Image
 
-from . import audio, dotart, hotkeys, oldconfig, tourart, ui, winfocus
+from . import audio, dotart, explorer_menu, hotkeys, oldconfig, tourart, ui, winfocus
 from .layered import animations_wanted
 from .tourart import Page
 
@@ -29,7 +29,7 @@ log = logging.getLogger("localflow.tour")
 
 TITLE = "LocalFlow tour"
 SAMPLE = "“Shopping list: milk, eggs and bread.”"
-STEPS = ("welcome", "dictate", "longer", "calls", "notes", "pause", "ready")
+STEPS = ("welcome", "dictate", "longer", "calls", "notes", "pause", "bonus", "ready")
 POINTS_AT = {"calls": "headphones", "notes": "notes"}  # and all others at the dot
 MOVE_S, FRAME_S = 0.28, 1 / 60
 PULSES, PULSE_S = 2, 1.5  # of the ring around what the bubble points at
@@ -77,7 +77,14 @@ def steps(app: Any, now: str = "") -> list[str]:
 
 def _entry(app: Any, *callbacks: Any) -> tuple[int, str]:
     """(position, words) of an entry in the menu of the dot, so that the tour says what is really there."""
-    return next((i, it[1]) for i, it in enumerate(app.menu_spec()) if it[0] in ("cmd", "check") and it[-1] in callbacks)
+    return next((i, it[1]) for i, it in enumerate(app.menu_spec()) if it[0] in ("cmd", "check", "menu") and it[-1] in callbacks)
+
+
+def _menu_entry(app: Any, name: str) -> int | None:
+    """Where the entry is that a step shows in the menu of the dot."""
+    if name == "pause" and not app.paused:
+        return _entry(app, app.pause)[0]
+    return _entry(app, app._sound_items)[0] if name == "bonus" else None
 
 
 def page(app: Any, name: str, *, in_menu: bool = False) -> Page:
@@ -109,7 +116,19 @@ def page(app: Any, name: str, *, in_menu: bool = False) -> Page:
         if in_menu:
             return Page("Here it is", "This frees the memory that LocalFlow uses. In the same place, **Resume** brings it back in a few seconds.")
         return Page("Is the computer slow right now?", f"Right-click the dot and choose **{label}**. Resume brings it back in a few seconds.",
-                    note=f"For games and presentations, **{_entry(app, app.toggle_auto_pause)[1]}** does it by itself.", link="Open the menu")
+                    link="Open the menu")
+    if name == "bonus":
+        if in_menu:
+            return Page("The sounds are here", "Quiet, medium, loud or off. LocalFlow plays the one that you choose.")
+        files = (f"Turn audio or video into text: right-click the file, then **{explorer_menu.LABEL}**. Windows 11 has it under **Show more options**."
+                 if explorer_menu.is_enabled() else
+                 f"Turn audio or video into text: tick **{_entry(app, app.toggle_explorer_menu)[1]}** in the menu of the dot, and right-click the file.")
+        return Page("Bonus features", files, rows=(
+            ("**Sounds**", "make them quieter, louder, or switch them off"),
+            ("**Pause**", "frees memory when the computer is slow"),
+            ("**Games**", f"tick **{_entry(app, app.toggle_auto_pause)[1]}**"),
+            ("**Phone**", f"dictate on an Android phone, with **{_entry(app, app.phone_setup)[1]}**")),
+            note="Right-click the dot for these four.", link="Open the menu")
     longer = f"{ptt} twice" if twice else keys(cfg, "handsfree")
     rows = [(ptt, "hold it and talk"), (longer, "start and stop a longer text"), (cancel, "cancel a recording"), (repaste, "paste the last text again")]
     if app.llm_mon.ok:
@@ -350,7 +369,7 @@ class Tour:
         then()
 
     def _link(self) -> None:
-        if self._name == "pause":
+        if self._name in ("pause", "bonus"):
             self._pill.popup(self._pill._x, self._pill._y)
         elif self._name in ("dictate", "longer"):
             items = next((it[2] for it in self._app.menu_spec() if it[:2] == ("menu", "Microphone")), None)
@@ -531,7 +550,7 @@ class Tour:
 
     def menu_opened(self) -> None:
         self._note_front()
-        if self.open and self._name == "pause" and not self._app.paused and not self._away:
+        if self.open and _menu_entry(self._app, self._name) is not None and not self._away:
             now = self._round
             for ms in (40, 150, 400):  # until Windows has put it on the screen
                 self._root.after(ms, lambda: self.open and self._round == now and self._menu is None and self._find_menu())
@@ -542,7 +561,7 @@ class Tour:
             return
         entry, whole = wintypes.RECT(), wintypes.RECT()
         menu = _u32.SendMessageW(hwnd, MN_GETHMENU, 0, 0)
-        if menu and _u32.GetMenuItemRect(None, menu, _entry(self._app, self._app.pause)[0], ctypes.byref(entry)) \
+        if menu and _u32.GetMenuItemRect(None, menu, _menu_entry(self._app, self._name), ctypes.byref(entry)) \
                 and _u32.GetWindowRect(hwnd, ctypes.byref(whole)):
             self._menu = tuple((r.left, r.top, r.right, r.bottom) for r in (entry, whole))
             self._render(moving=True)

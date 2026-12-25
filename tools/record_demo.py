@@ -514,7 +514,7 @@ def recording(said: dict) -> Scene:
         f.text(left, 612, f"for a {said['seconds']:.0f}-second video, on the processor of a desktop PC", 19, SOFT, much=q)
 
     def draw(f: Frame, t: float) -> None:
-        f.heading("Right-click a recording, get the text", "Audio or video. Nothing is uploaded. Switch it on once in the menu of the dot.", t / 0.5)
+        f.heading("Right-click a recording, get the text", "Audio or video. The text is saved beside it. Nothing is uploaded.", t / 0.5)
         files(f, t)
         console(f, t)
         page(f, t)
@@ -552,7 +552,7 @@ def more(f: Frame, t: float) -> None:
 def tour(f: Frame, t: float) -> None:
     f.heading("New here? A short tour shows you around", "And one click pauses everything when a game needs the computer.", t / 0.5)
     page = tourart.Page("Talk instead of typing", "Hold [Ctrl+Win], talk, and let go. Try it and say:", say="Hello, this is my first dictation.",
-                        count="2 of 7", buttons=(("skip", "Skip the tour"), ("back", "Back"), ("next", "Next")))
+                        count="2 of 8", buttons=(("skip", "Skip the tour"), ("back", "Back"), ("next", "Next")))
     layout = tourart.lay_out(page, 1.5)
     r = 30
     target = (DOT[0] - r, DOT[1] - r, DOT[0] + r, DOT[1] + r)

@@ -5,6 +5,7 @@ needed and nothing changes for other accounts. Stdlib only, so --doctor can impo
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -75,10 +76,20 @@ def disable() -> None:
     _notify_shell()
 
 
-def status() -> str:
-    """"on", "off", or "stale" (present, but incomplete or for another copy). Never raises."""
-    if sys.platform != "win32":
-        return "off"
+def add() -> bool:
+    """`enable`, unless the entry is there or belongs to another copy of LocalFlow that still exists."""
+    if sys.platform != "win32" or is_enabled():
+        return False
+    for cmd in _commands():
+        files = re.findall(r'"([^"%]+)"', cmd)
+        if cmd.lower() != command().lower() and files and all(Path(f).is_file() for f in files):
+            return False
+    enable()
+    return True
+
+
+def _commands() -> list[str]:
+    """What Explorer would run now, for each file type that has the entry."""
     import winreg
 
     found = []
@@ -87,6 +98,12 @@ def status() -> str:
             found.append(winreg.QueryValue(winreg.HKEY_CURRENT_USER, _verb_key(ext) + r"\command"))
         except OSError:
             pass
+    return found
+
+
+def status() -> str:
+    """"on", "off", or "stale" (present, but incomplete or for another copy). Never raises."""
+    found = _commands() if sys.platform == "win32" else []
     if not found:
         return "off"
     want = command().lower()  # Windows paths ignore case, and Python reports the case that was typed

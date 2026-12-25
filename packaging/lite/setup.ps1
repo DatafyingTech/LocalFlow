@@ -1,4 +1,4 @@
-# Installs LocalFlow for this user, on a computer without an NVIDIA card. Called by "Install LocalFlow.bat".
+# Installs LocalFlow for this user, on a computer without an NVIDIA card. Called by "Install LocalFlow Lite.bat".
 param(
     [string]$Folder = '',   # install or update here
     [switch]$Yes,           # ask nothing: update what is there, start with Windows
@@ -11,6 +11,7 @@ $program = Join-Path $PSScriptRoot 'program'
 $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 function Test-LocalFlow($p) { $p -and (Test-Path -LiteralPath (Join-Path $p 'localflow\__init__.py')) }
+function Test-FullVersion($p) { Test-Path -Path (Join-Path ([Management.Automation.WildcardPattern]::Escape($p)) '.venv\Lib\site-packages\onnxruntime_gpu-*') }
 function Get-LocalFlowVersion($p) {
     if ((Get-Content -Raw -LiteralPath "$p\localflow\__init__.py") -match '__version__\s*=\s*["'']([^"'']+)') { $Matches[1] }
 }
@@ -62,7 +63,7 @@ function Get-TeamFile {
 }
 
 Write-Host ''
-Write-Host "  LocalFlow $(Get-LocalFlowVersion $program) for computers without an NVIDIA graphics card" -ForegroundColor White
+Write-Host "  LocalFlow Lite $(Get-LocalFlowVersion $program), for laptops and PCs without an NVIDIA graphics card" -ForegroundColor White
 Write-Host '  Dictation and call captions that stay on your computer.' -ForegroundColor Gray
 Write-Host ''
 if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') {
@@ -79,11 +80,20 @@ if ($update) {
         Write-Host "  $to is a git checkout. Update it with git pull." -ForegroundColor Yellow
         exit 1
     }
+    if (Test-FullVersion $to) {
+        Write-Host "  The full LocalFlow, which uses your NVIDIA card, is already in $to" -ForegroundColor Yellow
+        Write-Host '  You do not need Lite. To update it, double-click update.bat in that folder.' -ForegroundColor Yellow
+        exit 1
+    }
     Write-Host "  LocalFlow $(Get-LocalFlowVersion $to) is already in $to"
     Write-Host '  It will be updated. Your settings, history and transcripts stay.'
 } else {
     if (-not $to) { $to = "$env:USERPROFILE\LocalFlow" }
     Write-Host "  It will be installed in $to"
+    if (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA' }) {
+        Write-Host '  This computer has an NVIDIA card. With 4 GB of video memory or more, the full LocalFlow is faster' -ForegroundColor Yellow
+        Write-Host '  and more accurate here: https://github.com/DatafyingTech/LocalFlow#install' -ForegroundColor Yellow
+    }
 }
 Write-Host '  This takes a few minutes and downloads about 1 GB the first time.'
 Write-Host ''
@@ -95,7 +105,7 @@ $technician, $team = @(Get-Names $to)
 $preset = Get-TeamFile
 if (-not $Yes) {
     Write-Host ''
-    Write-Host '  A trial feature drafts an e-mail to the caller after a support call. Who would sign it?'
+    Write-Host '  LocalFlow can draft notes and an e-mail after a call. Which name goes under them?'
     $technician = Read-Name 'Your first and last name' $technician
     if (-not $preset) { $team = Read-Name 'Your team or company' $team }
 }
@@ -138,7 +148,7 @@ if (-not $NoShortcuts) {
     }
 }
 Write-Host ''
-Write-Host "  LocalFlow $(Get-LocalFlowVersion $to) is ready." -ForegroundColor Green
+Write-Host "  LocalFlow Lite $(Get-LocalFlowVersion $to) is ready." -ForegroundColor Green
 Write-Host '  Look for the small dark dot near the bottom of your screen.'
 if ($update) {
     Write-Host '  Click into any text box, hold Ctrl+Win, talk, and let go.'

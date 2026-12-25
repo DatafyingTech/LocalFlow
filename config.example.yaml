@@ -212,6 +212,7 @@ ui:
   pill_y: null
   hide_when_fullscreen: false   # hide the dot while a fullscreen app is in front (fixes some stutter)
   show_tour: true               # a short tour at the next start; LocalFlow switches this off when you have seen it
+  add_file_menu: true           # add "Transcribe with LocalFlow" to the right-click menu of audio and video files; done once, then off
 
 # ---------------------------------------------------------------- GPU sharing
 gpu:

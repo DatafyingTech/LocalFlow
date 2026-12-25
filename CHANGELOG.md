@@ -4,11 +4,26 @@ All notable changes to LocalFlow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.1] - 2026-12-25
+
+### Added
+
+- **The tour has a page of bonus features**: turn a recording into text with a right-click, change the sounds, pause LocalFlow when
+  the computer is slow, and dictate on your phone. To see the tour: right-click the dot, **Show the tour**.
+
+- **The version for laptops has a name: LocalFlow Lite.** It is a download of its own, for every computer without an NVIDIA card. The README
+  says who needs which version. Its setup tells you when the full version would suit your computer better, and never replaces a full one.
 
 ### Changed
 
+- **"Transcribe with LocalFlow" is in the right-click menu of audio and video files from the first start on.** You no longer have to
+  switch it on. After an update it is added once, and a message says so. To take it out: right-click the dot, **Right-click a file to
+  transcribe**. It then stays out. `ui.add_file_menu: false` in `config.yaml`, before the first start, keeps it from being added.
 - The demo clip shows how to transcribe a file from Explorer, and the README begins with a list of everything LocalFlow can do.
+
+### Fixed
+
+- When the graphics card was busy for a moment, dictation could stay on the slower processor for two minutes instead of a few seconds.
 
 ## [0.6.0] - 2026-12-25
 

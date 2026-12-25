@@ -169,17 +169,18 @@ class WithSpare:
             spare.stop.give_up()
             self._keep_spare_for_now()
             return card.value
+        error = card.error  # before it is told to stop, which ends it with an error as well
         card.stop.give_up()
         if stop is not None and stop.is_set():
             raise Stopped
-        if card.error is not None:
+        if error is not None:
             log.warning("speech recognition failed on the graphics card (%s)",
-                        str(card.error).splitlines()[0][:160] if str(card.error) else type(card.error).__name__)
+                        str(error).splitlines()[0][:160] if str(error) else type(error).__name__)
         if spare.error is not None:
             raise spare.error
         log.warning("speech recognition continues on the processor%s",
-                    "" if card.error else ": the graphics card is too slow, probably because its memory is full")
-        self._go_away(busy=card.error is None)
+                    "" if error else ": the graphics card is too slow, probably because its memory is full")
+        self._go_away(busy=error is None)
         return spare.value
 
     def _keep_spare_for_now(self) -> None:
