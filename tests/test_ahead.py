@@ -485,3 +485,12 @@ def test_the_engine_is_left_alone_while_somebody_else_needs_it():
     a, audio = recording(d, free=lambda: False)
     time.sleep(0.2)
     assert d.calls == 0 and a.finish(audio) == "hello there."
+
+
+def test_no_full_stop_before_a_small_letter_where_two_windows_meet():
+    from localflow.ahead import meet
+
+    assert meet("limit it to 10 requests.".split(), "make that 5".split()) == "limit it to 10 requests, make that 5".split()
+    for before, after in (("We are done.", "The rest can wait"), ("We sell more.", "iPhone sales are up"), ("Ask Dr.", "med school"),
+                          ("It ends at 5 p.m.", "on Friday"), ("Is it", "done"), ("", "so be it"), ("That is it.", "")):
+        assert meet(before.split(), after.split()) == before.split() + after.split()

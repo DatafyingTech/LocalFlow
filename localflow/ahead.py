@@ -94,6 +94,15 @@ def _ends_sentence(word: str) -> bool:
     return word.rstrip("\"')").endswith((".", "?", "!"))
 
 
+def meet(before: list[str], after: list[str]) -> list[str]:
+    """Both, one after the other. A window often ends with a full stop only because its audio ended there;
+    when the next one goes on with a small letter, a comma is meant."""
+    if before and after and after[0].islower() and re.fullmatch(r"[^.]{2,}[.?!]", before[-1]) \
+            and before[-1][:-1].lower() not in ("mr", "mrs", "ms", "dr", "st", "vs", "etc", "no", "prof", "approx"):
+        return [*before[:-1], before[-1][:-1] + ",", *after]
+    return [*before, *after]
+
+
 def join(before: list[str], after: list[str], overlap: int) -> list[str] | None:
     """One text from two that overlap: the last `overlap` words of `before` were heard again as the first
     ones of `after`, give or take one, when the later window began inside a word. That number comes from
@@ -113,7 +122,7 @@ def join(before: list[str], after: list[str], overlap: int) -> list[str] | None:
     if not same:
         return None
     seam = min(same, key=lambda i: abs(i - overlap / 2))  # each window is surest in its middle
-    return before[: len(before) - overlap + seam] + after[seam + shift:]
+    return meet(before[: len(before) - overlap + seam], after[seam + shift:])
 
 
 class Stitcher:
@@ -226,7 +235,7 @@ class Stitcher:
         return words
 
     def _final(self, words: list[str], size: int) -> None:
-        self.done += words
+        self.done = meet(self.done, words)
         self.start += size
         self._before, self._pauses, self._ended = [], [], None
 
@@ -286,7 +295,7 @@ class Stitcher:
         return self.text(self._words(audio)[0] if audio.size else self._before)
 
     def text(self, words: list[str]) -> str:
-        return " ".join([*self.done, *words])
+        return " ".join(meet(self.done, words))
 
 
 # -------------------------------------------------------------------------------- beside a recording

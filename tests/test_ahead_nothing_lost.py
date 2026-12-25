@@ -125,7 +125,7 @@ def distance(said, got):
 
 
 def check(speaker, text):
-    got = text.replace(".", "").split()
+    got = text.replace(".", "").replace(",", "").split()
     missing = len(speaker.said) - len(got)
     assert missing <= 0, f"{missing} of {len(speaker.said)} words are missing"
     # what is different is what was misheard, or cut in two where there was no pause
@@ -163,7 +163,7 @@ def test_a_word_missed_at_a_pause_comes_back_with_the_next_pass():
     for seed in range(30):
         rnd = random.Random(seed)
         s = Speaker(rnd.choice([anything, sentences_again, prices])(rnd), rnd, mishears=0, misses=0.3)
-        got = live(s, **CARD).replace(".", "").split()
+        got = live(s, **CARD).replace(".", "").replace(",", "").split()
         lost += max(0, len(s.said) - 2 - len(got))  # after the last half second there is no next pass
     assert lost == 0
 
