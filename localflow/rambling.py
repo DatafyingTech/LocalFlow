@@ -124,6 +124,8 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
                or last == "no" and first in ("there's", "there", "it's", "has", "have", "is"))  # "there's no, there's no sign"
     if is_number(first) or sum(map(is_number, said)) * 3 > k or "yes" in said or "no" in said and said[:2] != ["no", "one"] and not hanging and (starts or first != "no"):
         return False
+    if first == "don't" and k == 2 and w.paused(i + 1) and not hanging:
+        return False  # "Don't cry, don't cry", he whispered
     if first in _CALLS and not hanging and last not in PREPOSITIONS or " ".join(said) in ("i told you", "i love you", "i swear"):
         return False
     if all(w.text[w.start[x]].isupper() for x in range(i, i + k)):

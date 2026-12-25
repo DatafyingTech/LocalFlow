@@ -977,11 +977,58 @@ _MAYBE_SUBJECT = re.compile(r"^(?:(?:and|so|but|okay|ok),? )*(?:anyway|by the wa
                             r"one (?:more|last|other) thing|in addition|also),? ", re.IGNORECASE)
 
 
+# opens something new more often than not, and goes on with what was said before
+_OPENS = re.compile(
+    r"^(?:(?:so|and|okay|ok|now),? )?(?:here's|as of|next (?:milestone|step|meeting|week|month|up)|if (?:anyone|anybody|any of you|you)|either way|on (?:the other hand|top of that)|"
+    r"(?:we|i|they) (?:also|did|still)|also|for (?:now|the|those|anyone)|in the meantime|(?:yesterday|tomorrow|tonight)|(?:last|this) (?:week|night|month|morning|year|weekend)|"
+    r"after that|thank you|thanks|let me know|please|i'll (?:send|let|be)|i hope|what's left|can you|could you|would you|(?:what|how) about|the (?:other|good|bad|only|main) )\b",
+    re.IGNORECASE)
+_GOES_BACK = re.compile(r"^(?:that|that's|this|it|it's|its|they|they're|their|he|he's|she|she's|his|her|which|because|and|but|then|like|just|no|not|or|there's|those|these|"
+                        r"same|even|especially|you don't|you can|plus|otherwise|instead|both|neither|only)\b", re.IGNORECASE)
+_LONG, _USUAL = 100, 42  # words
+
+
+def _long_paragraphs(parts: list[str]) -> list[list[str]]:
+    """A long dictation in paragraphs of about 40 words, broken where something new seems to begin: by the first words of
+    a sentence, and by whether it takes up words of the one before."""
+    size = [len(p.split()) for p in parts]
+    words = [{plain(w)[:6] for w in p.split() if len(plain(w)) > 4} - _COMMON for p in parts]
+
+    def gain(i: int) -> float:
+        s = parts[i]
+        g = 3.0 if _NEW_SUBJECT.match(s) else 2.0 if _NEXT_POINT.match(s) or _MAYBE_SUBJECT.match(s) else 1.2 if _OPENS.match(s) else 0.0
+        if not g and _GOES_BACK.match(s):
+            g = -1.6
+        if size[i] < 5:
+            g -= 1.5
+        return g - 0.6 * min(2, len(words[i] & words[i - 1]))
+
+    best: list[tuple[float, int]] = [(0.0, 0)]
+    for end in range(1, len(parts) + 1):
+        options = []
+        for start in range(end):
+            n = sum(size[start:end])
+            cost = 1.3 * ((n - _USUAL) / _USUAL) ** 2 + (1.5 if n < 16 else 0)
+            options.append((best[start][0] - cost + (gain(start) if start else 0), start))
+        best.append(max(options))
+    cuts, end = [], len(parts)
+    while end:
+        cuts.append((best[end][1], end))
+        end = best[end][1]
+    return [parts[a:b] for a, b in reversed(cuts)]
+
+
+_COMMON = {"about", "there", "their", "would", "could", "should", "which", "because", "going", "really", "think", "thing", "things"[:6], "where", "after", "before"[:6],
+           "every", "still", "other", "people"[:6], "right", "these", "those", "doing", "being", "always"[:6]}
+
+
 def paragraphs(text: str, least_words: int = 35) -> str:
-    """A blank line where the speaker announces a new subject. Only in longer text."""
+    """A blank line where the speaker announces a new subject, only in longer text. A long one gets paragraphs anyway."""
     if "\n" in text or len(text.split()) < least_words:
         return text
     parts = sentences(text)
+    if len(text.split()) >= _LONG and len(parts) > 4:
+        return "\n\n".join(" ".join(g) for g in _long_paragraphs(parts))
     groups: list[list[str]] = [[]]
     for i, s in enumerate(parts):
         words = sum(len(x.split()) for x in groups[-1])

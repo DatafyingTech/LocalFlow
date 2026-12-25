@@ -374,6 +374,7 @@ def tidy(text: str, heard: str = "") -> str:
     text = re.sub(r"(?<!\.)([.!?])\s*,(?=\s|$)",
                   lambda m: m.group(0) if m.group(1) == "." and is_abbreviation(m.string, m.start()) else m.group(1), text)
     text = re.sub(r"\.(?: +\.)+(?=\s|$)", ".", text)
+    text = re.sub(r"(?i)\b([ap]\.m\.)\.(?!\.)", r"\1", text)
     # capitals: start of text and line, after a sentence end (not after "..." or "p.m."), a lone "i"
     if not cased:
         text = re.sub(r"(?<![\w.])i(?=[' ,?!]|$)", "I", text)
