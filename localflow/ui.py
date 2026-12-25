@@ -18,6 +18,7 @@ Both menus are built from one "menu spec" supplied by the app:
 from __future__ import annotations
 
 import ctypes
+import io
 import logging
 import math
 import queue
@@ -27,7 +28,7 @@ from typing import Callable
 
 from PIL import Image, ImageDraw
 
-from . import __version__, dotart
+from . import __version__, dotart, iconart
 from .layered import LayeredWindow, animations_wanted, on_a_monitor
 from .winfocus import monitor_rect
 
@@ -57,22 +58,34 @@ WS_EX_TOPMOST = 0x00000008
 WM_RBUTTONUP = 0x0205
 GWL_EXSTYLE = -20
 SYSTEM_DPI_AWARE = -2
+SM_CXSMICON = 49
 OFFSCREEN = -32000
 
 
-def make_icon(state: str, size: int = 64) -> Image.Image:
-    fg = STATES.get(state, STATES["idle"])[0]
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    if state == "paused":
-        d.ellipse((4, 4, size - 4, size - 4), outline=fg, width=6)
-    else:
-        d.ellipse((4, 4, size - 4, size - 4), fill=fg)
-    d.rounded_rectangle((size * 0.40, size * 0.20, size * 0.60, size * 0.55), radius=6, fill="white")
-    d.arc((size * 0.30, size * 0.30, size * 0.70, size * 0.68), 0, 180, fill="white", width=4)
-    d.line((size * 0.5, size * 0.68, size * 0.5, size * 0.80), fill="white", width=4)
-    d.line((size * 0.38, size * 0.80, size * 0.62, size * 0.80), fill="white", width=4)
-    return img
+def small_icon_size() -> int:
+    """How many pixels an icon in the taskbar has on this screen: 16 at 100%, 24 at 150%."""
+    try:
+        u32 = ctypes.WinDLL("user32")
+        u32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        u32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        before = u32.SetThreadDpiAwarenessContext(SYSTEM_DPI_AWARE)
+        try:
+            return max(16, u32.GetSystemMetrics(SM_CXSMICON))
+        finally:
+            u32.SetThreadDpiAwarenessContext(before)
+    except Exception as e:
+        log.debug("icon size: %s", e)
+        return 16
+
+
+def icon_handle(picture: Image.Image) -> int:
+    """A Windows icon that shows this picture pixel by pixel, or 0."""
+    png = io.BytesIO()
+    picture.save(png, "PNG")
+    make = ctypes.WinDLL("user32").CreateIconFromResourceEx
+    make.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32, ctypes.c_int, ctypes.c_int, ctypes.c_uint32]
+    make.restype = ctypes.c_void_p
+    return make(png.getvalue(), len(png.getvalue()), 1, 0x00030000, *picture.size, 0) or 0
 
 
 def no_activate(win) -> int:
@@ -622,13 +635,31 @@ class Tray:
 
         self._pystray = pystray
         self.menu_spec = menu_spec
-        self._icons = {s: make_icon(s) for s in STATES}
+        size = small_icon_size()
+        self._icons = {s: iconart.tray_icon(s, size) for s in STATES}
         self._state = "loading"
         self.icon = pystray.Icon(
             "LocalFlow", self._icons["loading"], f"LocalFlow {__version__} — loading", menu=pystray.Menu(self._items)
         )
 
         self._keep_menu_current()
+        self._keep_icon_sharp()
+
+    def _keep_icon_sharp(self) -> None:
+        """pystray makes an icon of 32 pixels, which Windows then shrinks. Hand over one that already fits."""
+        theirs = getattr(self.icon, "_assert_icon_handle", None)
+        if theirs is None or not hasattr(self.icon, "_icon_handle"):
+            return
+
+        def make() -> None:
+            if not self.icon._icon_handle:
+                try:
+                    self.icon._icon_handle = icon_handle(self.icon.icon) or None
+                except Exception as e:
+                    log.debug("tray icon: %s", e)
+                theirs()  # does nothing when there is one
+
+        self.icon._assert_icon_handle = make
 
     def _keep_menu_current(self) -> None:
         """pystray builds the menu once and shows that again. Build it when it is opened instead, or it

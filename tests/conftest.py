@@ -39,6 +39,13 @@ def _own_explorer_menu(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _own_shortcuts(monkeypatch):
+    """No test changes the shortcuts of this computer."""
+    shortcuts = pytest.importorskip("localflow.shortcuts")
+    monkeypatch.setattr(shortcuts, "_folders", lambda: [])
+
+
+@pytest.fixture(autouse=True)
 def _no_ollama(monkeypatch):
     """No test asks the Ollama of this computer for a model that writes notes."""
     notesmodel = sys.modules.get("localflow.notesmodel")

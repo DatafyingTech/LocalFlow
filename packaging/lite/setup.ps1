@@ -127,7 +127,7 @@ foreach ($part in 'localflow', 'tests', 'tools') {  # program files only, so tha
 Copy-Item -Path (Join-Path $program '*') -Destination $to -Recurse -Force
 
 $start = if ($NoAutostart) { '-NoAutostart' } else { '-Autostart' }
-& $powershell -NoProfile -ExecutionPolicy Bypass -File "$to\install.ps1" -Repo $to -CPU -SkipOllama -InstallPython $start
+& $powershell -NoProfile -ExecutionPolicy Bypass -File "$to\install.ps1" -Repo $to -CPU -SkipOllama -InstallPython -NoShortcuts $start
 if ($LASTEXITCODE -ne 0) {
     Write-Host ''
     Write-Host '  It did not finish. The reason is above. You can simply start this file again.' -ForegroundColor Red
@@ -137,15 +137,7 @@ if ($LASTEXITCODE -ne 0) {
 if ($technician -or $team) { Set-Names $to $technician $team }
 
 if (-not $NoShortcuts) {
-    $shell = New-Object -ComObject WScript.Shell
-    foreach ($place in 'Desktop', 'Programs') {
-        $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($place)) 'LocalFlow.lnk'))
-        $link.TargetPath = "$to\.venv\Scripts\pythonw.exe"
-        $link.Arguments = '-m localflow'
-        $link.WorkingDirectory = $to
-        $link.Description = 'Dictation and call captions that stay on your computer'
-        $link.Save()
-    }
+    & "$to\tools\shortcuts.ps1" -Folder $to -Places 'Desktop,Programs' -Repair
 }
 Write-Host ''
 Write-Host "  LocalFlow Lite $(Get-LocalFlowVersion $to) is ready." -ForegroundColor Green

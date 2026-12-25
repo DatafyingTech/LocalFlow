@@ -11,6 +11,7 @@ from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 SCRIPT = PROJECT_DIR / "tools" / "transcribe_file.py"
+ICON = PROJECT_DIR / "localflow" / "localflow.ico"
 LABEL = "Transcribe with LocalFlow"
 CLASSES = r"Software\Classes\SystemFileAssociations"
 VERB = "LocalFlowOfflineTranscribe"
@@ -56,6 +57,7 @@ def enable() -> None:
             winreg.SetValueEx(k, "", 0, winreg.REG_SZ, LABEL)
             # one file at a time: selecting twenty would start twenty speech models
             winreg.SetValueEx(k, "MultiSelectModel", 0, winreg.REG_SZ, "Single")
+            winreg.SetValueEx(k, "Icon", 0, winreg.REG_SZ, str(ICON))
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _verb_key(ext) + r"\command") as k:
             winreg.SetValueEx(k, "", 0, winreg.REG_SZ, cmd)
     _notify_shell()
@@ -86,6 +88,21 @@ def add() -> bool:
             return False
     enable()
     return True
+
+
+def add_icon() -> None:
+    """For an entry of ours from before LocalFlow had an icon."""
+    if sys.platform != "win32" or not is_enabled():
+        return
+    import winreg
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _verb_key(EXTENSIONS[-1])) as k:
+        try:
+            if winreg.QueryValueEx(k, "Icon")[0].lower() == str(ICON).lower():
+                return
+        except FileNotFoundError:
+            pass
+    enable()
 
 
 def _commands() -> list[str]:

@@ -10,8 +10,8 @@ from typing import Any, Callable
 
 from PIL import ImageTk
 
-from . import notesmodel
-from .ui import BG, BUTTON, FLOW_BLUE, STATES, TEXT, flat_button, make_icon, no_activate
+from . import iconart, notesmodel
+from .ui import BG, BUTTON, FLOW_BLUE, STATES, TEXT, flat_button, no_activate
 from .winfocus import monitor_rect, window_pid
 
 log = logging.getLogger("localflow.noteswindow")
@@ -41,8 +41,8 @@ class _Window:
         self.win.withdraw()
         self.win.title(title)
         self.win.configure(bg=BG)
-        self._icon = ImageTk.PhotoImage(make_icon("idle", 32), master=self.win)
-        self.win.iconphoto(False, self._icon)
+        self._icons = [ImageTk.PhotoImage(iconart.app_icon(n), master=self.win) for n in (16, 24, 32, 48)]
+        self.win.iconphoto(False, *self._icons)
         self.win.resizable(False, False)
         self.win.attributes("-topmost", True)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
