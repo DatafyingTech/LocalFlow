@@ -204,7 +204,7 @@ def _new_start(w: _Words, j: int) -> int | None:
         return begin  # "The kids want, the kids wanted to stay", "What time does, what time do", "He told me, he told us that"
     if last == "to" and n > 2 and old[0].split("'")[0] == low[new] in _SUBJECTS and low[new + 1] in asks and low[new + 2: new + 4] == old[-2:]:
         return begin  # "We're going to, we were going to paint"
-    if n > 1 and "'" in "".join(low[begin: new + n + 2]):
+    if n > 1 and same < n and "'" in "".join(low[begin: new + n + 2]):
         long = _spelled_out(old)
         if len(long) > 2 and _spelled_out(low[new: new + n + 2])[: len(long)] == long:
             return begin  # "The report isn't, the report is not finished", "I would love to, I'd love to help"
