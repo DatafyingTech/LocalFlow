@@ -17,7 +17,7 @@ STEP = 1 / 4096
 WORD = int(0.24 * SR)
 
 
-CPU = dict(once=True, min_s=8.0, rest=1.0)
+CPU = dict(once=True, min_s=3.0, rest=0.5, overlap_s=3.0, trust_s=0.7)
 
 
 class Speech:
@@ -29,7 +29,8 @@ class Speech:
         i = 0
         for w in script.split():
             if w == "|":
-                parts.append(np.zeros(int(pause * SR), np.float32))
+                ended = i and self.words[i - 1].endswith(".")
+                parts.append(np.zeros(int((pause if ended else min(pause, 0.4)) * SR), np.float32))
             else:
                 parts += [np.full(WORD, 0.1 + i * STEP, np.float32), np.zeros(int(gap * SR), np.float32)]
                 i += 1
@@ -210,6 +211,50 @@ def test_noise_is_not_taken_for_silence():
     assert s.runs
 
 
+def test_a_sentence_that_ended_at_a_clear_pause_is_not_heard_again():
+    script = " ".join(f"a{i}" for i in range(12)) + ". | " + " ".join(f"b{i}" for i in range(10)) + "."
+    for pause, again in ((0.8, False), (0.3, True)):  # a short pause is no end yet, so the next window starts earlier
+        s = Speech(script, pause=pause)
+        a, audio = live(s, **CPU)
+        s.runs.clear()
+        assert a.finish(audio).lower() == s.text and len(s.runs) == 1
+        assert (s.runs[0] > 10 * 0.26 + 1.0) == again
+
+
+def test_when_two_windows_do_not_agree_both_are_heard_as_one():
+    """The first one guessed a word that was still being said when it ended."""
+    said = [f"w{i}" for i in range(24)]
+    s = Speech(" ".join(said) + ".", pause=0.3)
+    windows = []
+
+    def decode(audio):
+        text = s.decode(audio)
+        words = text.split()
+        if not windows:
+            words[-4:] = ["three", "wrong", "words", "here"]
+        windows.append(audio.size)
+        out = Timed(" ".join(words))
+        out.times = text.times
+        return out
+
+    t = Stitcher(decode, once=True, overlap_s=2.0)
+    first = s.audio[: int(SR * (0.25 + 18 * 0.26))]
+    t.hear(first, at_pause=True)
+    assert t.start > 0 and t.needs == 0
+    assert t.finish(s.audio[t.start:]).lower() == s.text and windows[-1] == s.audio.size
+    assert t.start == 0
+
+
+def test_a_busy_processor_starts_later():
+    s = Speech(" ".join(f"w{i}" + (" |" if i % 7 == 6 else "") for i in range(40)))
+    busy = [True]
+    a, audio = live(s, until=6.5, **{**CPU, "min_s": lambda: 8.0 if busy[0] else 4.0})
+    assert s.runs == []
+    busy[0] = False
+    a, audio = live(s, until=6.5, **{**CPU, "min_s": lambda: 8.0 if busy[0] else 4.0})
+    assert len(s.runs) == 1
+
+
 def test_a_short_dictation_on_the_cpu_costs_nothing_extra():
     s = Speech("Send it | to Sarah. |")
     a, audio = live(s, **CPU)
@@ -222,7 +267,8 @@ def test_the_cpu_does_nothing_twice_but_the_overlap():
         a, audio = live(s, cost=0.6, **CPU)
         during = sum(s.runs)
         assert a.finish(audio) == s.text
-        assert during < 1.6 * audio.size / SR and sum(s.runs) - during <= ahead.MAX_WINDOW_S
+        # a pause every second is the dearest case; ordinary speech takes about 1.5 times its length
+        assert during < 2.1 * audio.size / SR and sum(s.runs) - during <= ahead.MAX_WINDOW_S
 
 
 def test_long_silence_moves_on():
@@ -309,7 +355,7 @@ def test_the_end_waits_for_one_that_is_nearly_done_if_nothing_is_done_twice():
             time.sleep(0.002)
         return s.decode(audio)
 
-    upto = int((40 * 0.26 + 0.25 + 0.4) * SR)
+    upto = int((40 * 0.26 + 0.25 + 0.3) * SR)
     blocks = [s.audio[i: i + 320] for i in range(0, upto, 320)]
     for cost, tries in ((0.001, 2), (1.0, 1)):  # nearly done; only just begun
         started.clear(), go_on.clear(), s.runs.clear()
@@ -334,7 +380,7 @@ def test_an_engine_that_cannot_stop_is_not_told_to():
         time.sleep(0.2)
         return s.decode(audio)
 
-    blocks = [s.audio[i: i + 320] for i in range(0, int(11.05 * SR), 320)]
+    blocks = [s.audio[i: i + 320] for i in range(0, int(10.95 * SR), 320)]
     a = Ahead(lambda n: blocks[n:], decode, stop=Told, stoppable=False, cost_s=lambda sec: sec, **CPU).start()
     assert started.wait(5)
     assert a.finish(s.audio).lower().rstrip(".") == s.text and told == [] and len(s.runs) == 2

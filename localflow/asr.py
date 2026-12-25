@@ -651,7 +651,9 @@ def create_engine(cfg: dict[str, Any], cpu_only: bool = False) -> Engine:
             engine = WithSpare(engine, lambda: cohere.CohereEngine(cfg, cpu_only=True), gpu.free_mb, cohere.VRAM_MB)
             engine.not_its_fault = (Stopped, cohere.Unsure)
         other = {**cfg, "asr": {**cfg["asr"], "engine": "parakeet"}}
-        return cohere.WithParakeet(engine, lambda: create_engine(other, cpu_only), lambda: parakeet_is_cached(cfg))
+        return cohere.WithParakeet(
+            engine, lambda help_out: ParakeetEngine(_for_processor(other), True) if help_out else create_engine(other, cpu_only),
+            lambda: parakeet_is_cached(cfg))
     if name == "parakeet":
         engine = ParakeetEngine(cfg, cpu_only)
         if cpu_only or not gpu.speech_on_nvidia():

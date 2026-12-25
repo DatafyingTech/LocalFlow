@@ -49,7 +49,8 @@ class Model:
 
 @pytest.fixture
 def pair(monkeypatch):
-    for name, value in dict(PATIENCE_S=0.1, PATIENCE_PER_S=0.0, CHECK_S=0.01, AWAY_S=0.05, MAX_AWAY_S=0.2).items():
+    for name, value in dict(PATIENCE_S=0.1, PATIENCE_PER_S=0.0, CHECK_S=0.01, AWAY_S=0.05, MAX_AWAY_S=0.2,
+                            AGAIN_S=(0.05, 0.05, 0.05)).items():
         monkeypatch.setattr(spare, name, value)
     made = []
 
@@ -131,10 +132,12 @@ def test_it_is_noticed_at_the_key_press(pair):
 
 def test_back_on_the_card_when_there_is_room_for_a_while(pair):
     pair.load()
-    pair.free = 3500  # it would fit, with too little left for others
+    pair.free = 100
     pair._card.block = threading.Event()
     pair.transcribe(AUDIO)
     pair._card.block.set()
+    until(lambda: not pair._card.loaded)
+    pair.free = 3500  # it would fit, with too little left for others
     time.sleep(0.3)
     assert not pair.on_gpu() and pair._card.loads == 1
     pair.free = 6000
@@ -230,6 +233,72 @@ def test_pause_while_the_model_is_on_its_way_back(pair):
     pair.unload()
     time.sleep(0.1)
     assert not pair._card.loaded
+
+
+def slow_once(pair, seconds=0.3):
+    """The card is busy with something else for a moment, and the processor wins."""
+    pair._card.block = threading.Event()
+    threading.Timer(seconds, pair._card.block.set).start()
+    assert pair.transcribe(AUDIO) == "from the processor" and not pair.on_gpu()
+
+
+def test_a_card_that_was_only_busy_is_back_within_a_moment(pair, monkeypatch):
+    monkeypatch.setattr(spare, "AWAY_S", 60.0)
+    monkeypatch.setattr(spare, "AGAIN_S", (0.1,) * 20)
+    pair._stay_s = 60.0
+    pair.load()
+    slow_once(pair)
+    until(pair.on_gpu)
+    assert pair._card.loads == 1 and pair._card.loaded  # it never left the card
+    monkeypatch.setattr(spare, "PATIENCE_S", 5.0)
+    assert pair.transcribe(AUDIO) == "from the card" and pair._spare is not None  # which is ready if it happens again
+
+
+def test_a_card_that_is_slow_again_at_once_is_left_for_long(pair, monkeypatch):
+    monkeypatch.setattr(spare, "AWAY_S", 60.0)
+    pair._stay_s = 60.0
+    pair.load()
+    slow_once(pair)
+    until(pair.on_gpu)
+    slow_once(pair)
+    until(lambda: not pair._card.loaded)
+    time.sleep(0.3)
+    assert not pair.on_gpu() and pair._card.loads == 1
+
+
+@pytest.mark.parametrize("trouble", ["full", "stays slow", "hangs", "fails"])
+def test_a_card_in_real_trouble_is_left_alone(pair, monkeypatch, trouble):
+    monkeypatch.setattr(spare, "AWAY_S", 60.0)
+    pair._stay_s = 60.0
+    pair.load()
+    if trouble == "full":
+        pair.free = 100
+        slow_once(pair)
+    elif trouble == "stays slow":
+        slow_once(pair, 0.15)
+        pair._card.wake = lambda: time.sleep(0.05)
+    elif trouble == "hangs":
+        pair._wait_for_card = lambda: None  # 60 s in real life
+        pair._card.block = threading.Event()
+        pair._card.transcribe = lambda audio, stop=None: pair._card.block.wait(20)
+        assert pair.transcribe(AUDIO) == "from the processor"
+    else:
+        pair._card.error = RuntimeError("CUDA failure 999")
+        assert pair.transcribe(AUDIO) == "from the processor"
+    until(lambda: not pair._card.loaded)
+    time.sleep(0.2)
+    assert not pair.on_gpu() and pair._card.loads == 1
+    if trouble == "hangs":
+        pair._card.block.set()
+
+
+def test_pause_while_a_busy_card_is_being_tried(pair, monkeypatch):
+    monkeypatch.setattr(spare, "AGAIN_S", (0.2,))
+    pair.load()
+    slow_once(pair, 0.15)
+    pair.unload()
+    time.sleep(0.4)
+    assert not pair._card.loaded and pair._card.loads == 1
 
 
 def test_which_engine_is_made(nvidia, monkeypatch):
