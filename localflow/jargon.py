@@ -22,13 +22,17 @@ pod pods cluster clusters node nodes container containers deployment deploy depl
 import table tables query database databases backup restore instance rows schema index site page app code browser cookies clear delete
 laptop laptops device devices policy policies computer computers file files folder folders document documents drive
 recovery windows host virtual machine clicked click link links suspicious spam scam security report traffic rule rules blocks block
-fire fires fired event request post send sends uses script scripts command run down cell cells state module modules
+fire fires fired event events request requests post send sends uses script scripts command run down cell cells state module modules
+test tests build builds error errors log logs handler handlers route routes component components function functions class method variable
+string strings array parameter parameters exception staging production release version feature features library dashboard menu form field button
+staged changes migration migrations job jobs cron retry retries query model models validation settings token tokens user users
 """.split()}
 _POINTS.update({w: 2 for w in """
 github gitlab bitbucket repo repos rebase codebase kubernetes docker kubectl namespace apache php webserver python pandas matplotlib scipy
 javascript typescript react html css api url endpoint payload json parse parses chrome firefox microsoft azure aws intune enroll enrolled sync
 syncs synced syncing administrator admin cmdlet encryption encrypted password passwords credentials malware port ports network router vpn vm vms
-sql markdown pipeline
+sql markdown pipeline backend frontend rails django flask redis postgres prisma pytest jest linter refactor async middleware localhost dockerfile
+webhook webhooks websocket websockets cli sdk npm yaml eslint nginx terraform config configs dropdown timeout timeouts endpoint endpoints apis css
 """.split()})
 
 _ANY, _FREE, _END = "any", "free", "end"  # what may come right after the phrase: anything | no noun | the end of the thought
@@ -42,6 +46,50 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"(on|to|from|in|via|into) get lab", r"\1 GitLab", 2, _FREE, ""),
     (r"(a|the|our|your|my|this|every) get (repo|repository|branch|commit)", r"\1 git \2", 0, _ANY, ""),
     (r"(run |do a |do )get (commit|push|pull|clone|rebase|stash|checkout)", r"\1git \2", 1, _FREE, ""),
+    (r"((?:last|latest|previous|first|next|single|every|each|bad|empty|new|recent) (?:\w+ )?)get (commits?|repos?|branch|branches)", r"\1git \2", 0, _FREE, ""),
+    (r"(?:dot )?(?:git|get) ignore( file)?", r".gitignore\1", 2, _FREE, ""),
+    (r"docker file(s?)", r"Dockerfile\1", 0, _ANY, ""),
+    (r"doc string(s?)", r"docstring\1", 0, _ANY, ""),
+    (r"web ?socket(s?)", r"WebSocket\1", 0, _ANY, ""),
+    (r"data dog", "Datadog", 0, _ANY, ""),
+    (r"fast api (app|apps|routes?|router|project|service|server|dependency|dependencies|backend|endpoints?)", r"FastAPI \1", 0, _FREE, "slow slower"),
+    (r"(using|with|in|on|into) fast api", r"\1 FastAPI", 1, _FREE, ""),
+    (r"(?:pi|py|pie|pay) ?n?dan(?:t?ic|tick)", "Pydantic", 0, _ANY, ""),
+    (r"pedantic (models?|settings|schemas?|validators?|classes|class)", r"Pydantic \1", 1, _FREE, "teacher professor"),
+    (r"(?:idipotenc|idempotenc|idem potenc|item potenc|i dem potenc)(y|ies)( keys?)?", r"idempotenc\1\2", 0, _ANY, ""),
+    (r"(?:idem|item|i dem) potent", "idempotent", 0, _ANY, ""),
+    (r"exponential back off", "exponential backoff", 0, _ANY, ""),
+    (r"drop down (menus?|lists?|box|boxes)", r"dropdown \1", 0, _ANY, ""),
+    (r"(a|the|this|that|each|every|new|first|second|another) drop down(s?)", r"\1 dropdown\2", 1, _FREE, "cliff hill stairs mountain"),
+    (r"(trailing|leading|extra|strip|trim) white space", r"\1 whitespace", 0, _ANY, ""),
+    (r"white space(?= (?:characters?|in the (?:string|file|code|line|name))\b)", "whitespace", 0, _ANY, ""),
+    (r"((?:request|connection|session|gateway|query|socket|read|idle|login|api|default|a|the) )time out(s?)(?! (?:of|for|to|from)\b)", r"\1timeout\2", 2, _FREE,
+     "coach referee player team teacher child kid"),
+    (r"end point(s?)", r"endpoint\1", 2, _FREE, "study trial patient patients trail hike line segment"),
+    (r"code base(s?)", r"codebase\1", 0, _ANY, ""),
+    (r"name space(s?)", r"namespace\1", 2, _FREE, ""),
+    (r"local host", "localhost", 2, _ANY, "restaurant party tour guide event"),
+    (r"type script", "TypeScript", 2, _FREE, "actor movie play"),
+    (r"(?:run |running |the |with )(?:pie|pi|py) tests?(?! (?:kitchen|recipe)\b)", lambda m: re.sub(r"(?i)(?:pie|pi|py) tests?$", "pytest", m.group(0)), 2, _FREE, "oven bake"),
+    (r"es lint", "ESLint", 0, _ANY, ""),
+    (r"(?:graph ?q ?l|graph cool)", "GraphQL", 0, _ANY, ""),
+    (r"mongo ?d ?b", "MongoDB", 0, _ANY, ""),
+    (r"(?:sequel|sql) (?:lite|light)", "SQLite", 1, _ANY, "movie film"),
+    (r"(?:sequel|sql) alchemy", "SQLAlchemy", 0, _ANY, ""),
+    (r"rest api(s?)", r"REST API\1", 0, _ANY, ""),
+    (r"o ?auth(?: (?:2|two))(?:\.0| point (?:0|o|oh|zero))?", "OAuth 2.0", 0, _ANY, ""),
+    (r"o auth", "OAuth", 0, _ANY, ""),
+    (r"super base", "Supabase", 2, _FREE, "military army"),
+    (r"fire base", "Firebase", 2, _FREE, "military army artillery soldiers"),
+    (r"(?:versel|vercell|versell)", "Vercel", 0, _ANY, ""),
+    (r"tail ?wind (css|class|classes|config)", r"Tailwind \1", 0, _ANY, ""),
+    (r"web pack", "webpack", 2, _FREE, ""),
+    (r"(?:node|next)(?: dot |\.)js", lambda m: m.group(0)[:4].capitalize() + ".js", 0, _ANY, ""),
+    (r"(?:view|vue) (?:dot )?js", "Vue.js", 0, _ANY, ""),
+    (r"(?:chron|crown|kron) jobs?", lambda m: "cron " + m.group(0).split()[-1].lower(), 1, _FREE, "dentist tooth teeth"),
+    (r"dot env( files?| variables?)?", r".env\1", 0, _ANY, ""),
+    (r"env (?:bars|wars|vors)", "env vars", 0, _ANY, ""),
+    (r"(?-i:ci) (config|pipeline|build|builds|job|jobs|server|checks?|run|runs)", r"CI \1", 0, _ANY, ""),
     (r"[ckq]u?berne(?:ts|tes|tis|tties)|kubernets", "Kubernetes", 0, _ANY, ""),
     (r"(?:cuba|cube|cooper|cuber|kuber|kube) (?:or nets|ernets|netties|nettis|nets)", "Kubernetes", 1, _ANY, ""),
     (r"cubectil|cubectl|kube ?ctl|cube ctl", "kubectl", 0, _ANY, ""),
@@ -82,7 +130,7 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"(?-i:CI,? ?CD)", "CI/CD", 0, _ANY, ""),
     (r"chat (?:g ?p ?t|g ?b ?t)", "ChatGPT", 0, _ANY, ""),
     (r"(microsoft|github) co-? ?pilot", r"\1 Copilot", 0, _FREE, ""),
-    (r"web hook(s?)", r"webhook\1", 1, _FREE, "spider fish wall hang coat"),
+    (r"web hook(s?)", r"webhook\1", 1, _ANY, "spider fish wall hang coat"),
     (r"fire wall(s?)", r"firewall\1", 2, _FREE, "brick garage garages smoke house paint painted"),
     (r"fishing (e-?mails?|link|links)", r"phishing \1", 2, _FREE, "club boat trip lake fish gear rod shop member members"),
     (r"(in|to|into|of|write|update|edit|the) (the |our )?read me", r"\1 \2README", 2, _END, "story book"),
@@ -116,7 +164,7 @@ def _in_sentence(text: str, own: list[re.Pattern[str]]) -> str:
                 return m.group(0)
             new = meant(m) if callable(meant) else m.expand(meant)
             # keep the capital of a sentence that opens with it, unless the word has its own spelling
-            return new[0].upper() + new[1:] if m.group(0)[0].isupper() and new[:1].islower() and new not in ("nginx", "kubectl") else new
+            return new[0].upper() + new[1:] if m.group(0)[0].isupper() and new[:1].islower() and new not in ("nginx", "kubectl") and new[0].isalpha() else new
         text = rule.sub(swap, text)
     return text
 

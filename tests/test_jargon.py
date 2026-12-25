@@ -280,3 +280,71 @@ def test_the_users_own_dictionary_wins():
 def test_a_neighbour_in_another_sentence_does_not_count():
     said = "The mayor got a poll request. The branch fell off the tree."
     assert clean(said) == said
+
+
+@pytest.mark.parametrize("heard, typed", [
+    ("Revert the last get commit and push again.", "Revert the last git commit and push again."),
+    ("Add the logs folder to the git ignore file in this repo.", "Add the logs folder to the .gitignore file in this repo."),
+    ("The docker file copies the wrong folder.", "The Dockerfile copies the wrong folder."),
+    ("Every function needs a doc string.", "Every function needs a docstring."),
+    ("The web socket drops after a minute.", "The WebSocket drops after a minute."),
+    ("The alerts come from data dog.", "The alerts come from Datadog."),
+    ("I'm building a fast API app with Postgres.", "I'm building a FastAPI app with Postgres."),
+    ("Validate the body with a pindanic model.", "Validate the body with a Pydantic model."),
+    ("Add a pedantic model for the request.", "Add a Pydantic model for the request."),
+    ("Use an item potency key for payments.", "Use an idempotency key for payments."),
+    ("The handler should be idem potent.", "The handler should be idempotent."),
+    ("Retry with exponential back off.", "Retry with exponential backoff."),
+    ("Put the cities in a drop down menu.", "Put the cities in a dropdown menu."),
+    ("The drop down in the form closes when I click it.", "The dropdown in the form closes when I click it."),
+    ("Strip trailing white space from every line.", "Strip trailing whitespace from every line."),
+    ("Raise the request time out in the config to 30 seconds.", "Raise the request timeout in the config to 30 seconds."),
+    ("Add an end point to the API that returns the user.", "Add an endpoint to the API that returns the user."),
+    ("Search the code base for that function.", "Search the codebase for that function."),
+    ("It runs on local host port 8080.", "It runs on localhost port 8080."),
+    ("Convert this component to type script and fix the build.", "Convert this component to TypeScript and fix the build."),
+    ("The tests run with pie test, so run the pie tests in the backend.", "The tests run with pytest, so run the pytest in the backend."),
+    ("The lint step uses es lint.", "The lint step uses ESLint."),
+    ("Write a graph QL query.", "Write a GraphQL query."),
+    ("Store it in mongo DB.", "Store it in MongoDB."),
+    ("The app uses sequel light as its database.", "The app uses SQLite as its database."),
+    ("Expose it as a rest API.", "Expose it as a REST API."),
+    ("Log in with O auth.", "Log in with OAuth."),
+    ("The site is hosted on versel.", "The site is hosted on Vercel."),
+    ("Write a next dot js page.", "Write a Next.js page."),
+    ("The crown job that sends the emails failed in production.", "The cron job that sends the emails failed in production."),
+    ("Put the key in the dot env file.", "Put the key in the .env file."),
+    ("Update the ci config to match.", "Update the CI config to match."),
+    ("The web hook handler returns an error.", "The webhook handler returns an error."),
+    ("Docker files should be small.", "Dockerfiles should be small."),
+])
+def test_words_of_developers(heard, typed):
+    assert clean(heard) == typed
+
+
+@pytest.mark.parametrize("said", [
+    "I need to get commitment from the team.",
+    "Can you get repo men to come?",
+    "We had a drop down the hill and he fell.",
+    "There is a lot of white space on the page and I like it.",
+    "The coach called a time out.",
+    "Take the time out of your day to rest.",
+    "The end point of the hike is a lake.",
+    "Our local host showed us the city.",
+    "Can you type script notes for the play?",
+    "We taste the pie tests at noon.",
+    "The crown job at the dentist cost a lot.",
+    "The army built a fire base there.",
+    "He is a pedantic teacher.",
+    "The rest of the day is free.",
+    "He gave me the first get well card.",
+    "A fast horse and a slow API.",
+    "Please drop down to the second line.",
+    "The dog ate the data sheet.",
+    "I read the last book and got it.",
+    "Please rest, appy will drive.",
+    "We ran out of time, so time out the kids.",
+    "The team lost the first time out there.",
+])
+def test_everyday_sentences_with_the_same_words_stay(said):
+    assert clean(said) == said
