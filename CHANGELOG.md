@@ -63,6 +63,14 @@ All notable changes to LocalFlow are documented here. The format follows
 - **Clear speech no longer comes back empty on computers without an NVIDIA card.** When you began to talk before the key was down,
   Parakeet sometimes left out a phrase or everything, or made a sentence up. LocalFlow now notices that and listens again. Should it still
   find no words, it tells you.
+- **A picture, file or table that you had copied is still on the clipboard after a dictation.** Only text was put back before.
+- **Corrections work the way people speak**: "starting at 9. Sorry, starting at 10" and "June third sorry, June tenth" are carried out too.
+  Sentences that only sound like one ("It ended at 9. Sorry, 10 people are waiting") stay.
+- **More lists, times and paragraphs in natural speech**: "Agenda for Monday. Introductions. Budget review. ..." becomes a list, "at 7.30" becomes "at 7:30",
+  and long dictations get paragraphs where a new subject begins.
+- Words that developers use are written right (Dockerfile, webhook, docstring, FastAPI, .env and others).
+- "My signature is hard to read" no longer puts a signature into the sentence.
+- LocalFlow tells you when a long text was cut in a full-screen program.
 - Words could get lost in a long speech when the same wording came back later.
 - The installer could end with "The unit tests failed" although everything was in place. It checks now that every part can be loaded,
   which takes a second instead of minutes.

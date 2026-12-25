@@ -249,7 +249,13 @@ def _nth(n: int) -> str:
 
 def _month_day(m: re.Match[str]) -> str:
     n = _day(m.group(2))
-    return m.group(0) if n > 31 or not m.group(1)[0].isupper() else f"{m.group(1)} {_nth(n)}"
+    return m.group(0) if n > 31 or m.group(1) in ("may", "march") or m.group(1).isupper() else f"{m.group(1).capitalize()} {_nth(n)}"
+
+
+# "February 19th and twentieth"
+_AND_DAY = re.compile(rf"\b((?:{_MONTH}) \d{{1,2}}(?:st|nd|rd|th) (?:and|to|through|or) (?:the )?)({_DAY})(?=\s*(?:$|[.,;:!?\n]))")
+# who pays in dollars means the weight: "£3,900 of food ... a $50 card"
+_WEIGHED = re.compile(r"£(\d+(?:,\d{3})*(?:\.\d+)?)(?![\d%]| ?(?:million|billion|thousand|k|m|bn)\b)")
 
 
 def _day_of(m: re.Match[str]) -> str:
@@ -303,6 +309,8 @@ def _dotted_time(m: re.Match[str]) -> str:
 def in_digits(text: str) -> str:
     """The text with its clear numbers in digits."""
     text = _DOTTED.sub(_dotted_time, _BOOKED.sub(r"\1\2:\3", _AM_PM_DOT.sub(r"\1:\2", text)))
+    if "£" in text and "$" in text:
+        text = _WEIGHED.sub(r"\1 pounds", text)
     text = re.sub(r"\bQ (one|two|three|four)\b", lambda m: "Q" + _DIGITS[m.group(1)], text)
     if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):
         return text
@@ -310,6 +318,7 @@ def in_digits(text: str) -> str:
     text = _AFTER_CUE.sub(lambda m: m.group(1) + "".join(_DIGITS[w] for w in m.group(2).lower().split()), text)
     text = _LETTER_AND.sub(_letter_and, text)
     text = _DAY_OF.sub(_day_of, _MONTH_DAY.sub(_month_day, text))
+    text = _AND_DAY.sub(lambda m: m.group(1) + _nth(_day(m.group(2))), text)
     found: list[_Number] = []
     for m in _RUN.finditer(text):
         n = _read(m, text)

@@ -105,3 +105,15 @@ def test_dates_after_a_month(said, typed):
 
 def test_a_number_that_belongs_to_an_ordinal_stays_with_it():
     assert in_digits("He turned twenty one on the twenty first.") == "He turned 21 on the twenty first."
+
+
+@pytest.mark.parametrize("said, wanted", [
+    ("The rate ends january twenty ninth. I checked.", "The rate ends January 29th. I checked."),
+    ("We meet February 19th and twentieth.", "We meet February 19th and 20th."),
+    ("Last year it was £3,900, and a gift card is $50.", "Last year it was 3,900 pounds, and a gift card is $50."),
+    ("It costs £20.", "It costs £20."),
+    ("We may second that.", "We may second that."),
+    ("He lives on May third street.", "He lives on May third street."),
+])
+def test_dates_in_small_letters_and_pounds_by_weight(said, wanted):
+    assert clean(said) == wanted
