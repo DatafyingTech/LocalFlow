@@ -38,7 +38,7 @@ upload use vacuum visit wait walk wash watch water weigh wipe work wrap write
 # what a step or a task may start with as well; elsewhere many of these are things ("the log", "a brush")
 ORDERS = VERBS | _set("""
 beat blend boil brew brush bend chop click combine confirm configure connect contact cool cover crack dig dip disable disconnect dissolve
-drag drain drill dry dust email enable erase exit fill flip flush fold freeze fry glue grate grease grill grind hammer hire inform insert
+drag drain drill dry dust email enable erase execute exit fill flip flush fold freeze fry glue grate grease grill grind hammer hire inform insert
 knead label lay learn line locate log login logout mark marinate mash melt mount mow navigate notify paint park peel pet pick polish post power practice
 prepare prime print proofread rake refill register release remember repot research reserve return rewire rinse roast roll rub sand scan
 schedule scoop scrape screw scroll scrub seal season secure separate sew shut sift simmer slice slide soak spray spread sprinkle squeeze

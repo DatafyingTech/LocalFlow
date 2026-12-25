@@ -24,7 +24,7 @@ _CONFIGURED = {
     "i mean": WEAK, "actually": WEAK,
 }
 _BUILT_IN = {
-    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "or actually": STRONG, "rather": WEAK, "make that": STRONG,
+    "no": WEAK, "sorry": WEAK, "wait": WEAK, "hold on": WEAK, "or rather": STRONG, "or actually": STRONG, "or no": STRONG, "rather": WEAK, "make that": STRONG,
     "make it": WEAK, "no make that": STRONG, "no make it": STRONG, "i'm sorry": WEAK, "excuse me": WEAK, "oh": WEAK,
 }
 # everyday words that correct something only when the speaker pauses after them: "Monday, no, Tuesday" does, "no Monday
@@ -215,6 +215,13 @@ def _resolve(text: str, cue: _Cue) -> str | None:
             return None  # "scratch that ticket"
     if not a and cue.start > 0 and not ordered:
         return None
+    if a and b and mark in (".", ",") and cue.phrases != ("no",) and a[0].low == b[0].low:
+        same = next((k for k in range(min(len(a), len(b))) if a[k].low != b[k].low), 0)
+        if mark == "." and len(cue.phrases) > 1 and (same > 2 or same > 1 and a[0].low in ORDERS) and len(a) <= 12:
+            return text[:a_start] + upper_first(text[b[0].start:])  # "The deadline is Friday. No, sorry, the deadline is Monday."
+    if (a and b and len(a) > 2 and len(b) > 2 and cue.strength >= STRONG and set_off and a[0].low in ORDERS and b[0].low in ORDERS
+            and [t.low for t in a[1:]] == [t.low for t in b[1: len(a)]]):
+        return text[:a_start] + upper_first(text[b[0].start:])  # "Email the client, wait no, call the client"
     if a and b and a[-1].low in ("the", "a", "an", "my", "your", "our", "their") and len(b) > 1 and mark in ("", ",") and follow.strip():
         # "close the, sorry, open the back window", "in the, no, on the shelf": what was broken off goes
         if len(a) > 1 and any(a[-2].low in kind and b[0].low in kind for kind in (ORDERS, PREPOSITIONS)):
@@ -234,7 +241,7 @@ def _resolve(text: str, cue: _Cue) -> str | None:
         return None  # "no Tuesday meetings", "wait 10 seconds", "let me rephrase the question"
     if cue.phrases == ("correction",) and not (set_off and follow.strip()):
         return None
-    in_list = text[a_start: cue.start].count(",") >= 2
+    in_list = text[a_start: cue.start].count(",") >= 2 or ":" in text[a_start: cue.start] and text[after: b_end].count(",") > 0
     fresh_sentence = mark in (".", "!") or bool(re.search(r"[.!]", text[cue.start: after]))
 
     def join(cut: int, new_end: int, kept: str = "", new: int = after) -> str:
@@ -473,11 +480,16 @@ def _one_word(text: str, cue: _Cue) -> str | None:
     return _joined(text, old.start, new.start, new.end, "", in_list=text[a[0].start: cue.start].count(",") >= 2, set_off=True)
 
 
+# "the Changs, wait, not the Changs, the Chungs"
+_NOT_THAT = re.compile(r"\b((?:the |a |an )?[\w']+), (?:oh )?(?:no|wait|sorry|actually|no,? wait|wait,? no),? not \1, (?=\w)", re.IGNORECASE)
+
+
 def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str, int]:
     """Carry out the clear corrections. Returns (text, how many)."""
     strengths = _strengths(strong, weak)
     pat = _pattern(strengths)
-    n = pos = 0
+    pos = 0
+    text, n = _NOT_THAT.subn("", text)
     for _ in range(200):
         cue = _next_cue(text, pos, pat, strengths)
         if cue is None:

@@ -118,7 +118,7 @@ _SIGN_NEXT = {"here", "there", "the", "this", "that", "these", "those", "a", "an
 _NEVER_FIRST = {"period", "full stop", "comma", "colon", "semicolon", "semi colon", "hyphen", "asterisk", "ampersand", "ellipsis",
                 "dot dot dot", "trademark", "underscore", "slash", "backslash", "plus sign", "equals sign", "percent sign"}
 _FILE = (r"(?:txt|pdf|docx?|xlsx?|pptx?|csv|json|xml|ya?ml|ini|log|md|exe|msi|zip|png|jpe?g|gif|svg|mp3|mp4|wav|py|js|ts|css|html?|sql|"
-         r"ps1|bat|cmd|sh|dll|iso|bak|env)")
+         r"ps1|bat|cmd|sh|dll|iso|bak|env|tsx|jsx|vue|rb|java|kt|cpp|cs|php|toml|conf|cfg|mov|webp|heic|bmp|tar|gz|rar|apk|dmg|ipynb)")
 _LINE_NEXT = {"of", "item", "items", "manager", "cook", "is", "was", "are", "has", "will", "should", "needs", "says", "talks",
               "covers", "explains", "describes", "starts", "begins", "ends", "looks", "reads"}
 _DOMAIN = r"(?:com|org|net|edu|gov|io|co|ai|app|dev|us|uk|ca|de|tech|info|biz)"
@@ -269,6 +269,11 @@ def _join_address(m: re.Match[str]) -> str:
     """ "sarah dot miller at example dot com", "clean underscore up dot py": the symbols of an address or a file name.
     A run of words and symbol words is one only if it holds a domain or the ending of a file."""
     parts = re.split(rf"[ \t]+({_JOIN})[ \t]+", m.group(0), flags=re.IGNORECASE)
+    first, sign = plain(parts[0]), parts[1].lower()
+    if first in FUNCTION_WORDS | VERBS and (sign == "slash" and len(parts) > 6 or sign == "dot" and re.fullmatch(r"env|git\w*|bash\w*|ssh|vscode|config|npmrc", plain(parts[2]))):
+        rest = "".join(_JOINS[" ".join(j.lower().split())] + w for j, w in zip(parts[1::2], parts[2::2]))
+        if "@" not in rest:
+            return f"{parts[0]} {rest}"  # "in slash var slash log", "copy dot env"
     words, joins = parts[::2], [" ".join(j.lower().split()) for j in parts[1::2]]
     before = m.string[: m.start()]
     lead = ""

@@ -72,6 +72,7 @@ _SUBJECTS = {"i", "he", "she", "we", "they"}
 _HANGING = _ARTICLES | _SUBJECTS | {"and", "or", "but", "because", "if", "that", "to"}
 _OPENERS = {"and", "but", "so", "well", "then", "now", "basically", "actually", "yeah", "okay", "anyway", "honestly", "maybe"}
 _INTRODUCES = {"that", "because", "if", "when", "while", "since"}  # a clause follows, so "the server, the server ..." is its subject
+_THINKS = {"think", "guess", "hope", "believe", "feel", "suppose", "thought"}
 _CLAUSE_STARTS = {"if", "when", "while", "because", "after", "before", "once", "what", "where", "you"}
 _SEARCHING = {"don't", "think", "guess", "mean", "forget", "forgot", "know", "can't", "wonder"}  # "the, I don't know, the blue one"
 _CALLS = {"thank", "come", "stop", "look", "hurry", "go", "wait", "bye", "knock", "ha", "la"}  # "come on, come on"
@@ -119,13 +120,16 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
                or last in ("just", "really", "probably") and first in _SUBJECTS | AUXILIARIES
                or last.endswith("n't") and first in _SUBJECTS or first == "who" and last in AUXILIARIES | MODALS
                or last == "no" and first in ("there's", "there", "it's", "has", "have", "is"))  # "there's no, there's no sign"
-    if is_number(first) or sum(map(is_number, said)) * 3 > k or "yes" in said or "no" in said and not hanging and (starts or first != "no"):
+    if is_number(first) or sum(map(is_number, said)) * 3 > k or "yes" in said or "no" in said and said[:2] != ["no", "one"] and not hanging and (starts or first != "no"):
         return False
     if first in _CALLS and not hanging and last not in PREPOSITIONS or " ".join(said) in ("i told you", "i love you", "i swear"):
         return False
     if all(w.text[w.start[x]].isupper() for x in range(i, i + k)):
         return False  # "New York, New York is a big city"
-    if not rest.isspace() and not (w.paused(after - 1) and (hanging or opens and (k > 3 or k > 2 and first in _CLAUSE_STARTS))):
+    if first == "the" and re.fullmatch(r"more|less|fewer|better|bigger|longer|sooner|faster|older|higher", said[1]) and not hanging:
+        return False  # "The more people come, the more people come back"
+    if not rest.isspace() and not (w.paused(after - 1) and (
+            hanging or k > 3 or opens and k > 2 and first in _CLAUSE_STARTS or w.low[after: after + k] == said)):
         return False
     if gap.isspace():
         if last in _ARTICLES and k < 5:
@@ -141,6 +145,8 @@ def _is_restart(w: _Words, i: int, k: int) -> bool:
         return False
     # "a lot better, a lot better than last year"; but "the day we met, we met twice", "that is what I said, what I said was wrong"
     clause = first in _SUBJECTS | {"it", "you", "there", "what", "who", "how", "that"} or last in ("it", "you")
+    if first in _SUBJECTS and last in MODALS - {"can", "will", "can't", "won't"} and i and w.low[i - 1] in _THINKS:
+        return True  # "I think we should, we should probably call"
     if not (starts or hanging) and (first in DETERMINERS or first not in FUNCTION_WORDS) and w.low[after] not in (
             PREPOSITIONS | {"that", "who", "which", "than", "where", "when", "if", "because"}):
         return False  # "I'd rather have a small one, a small one is easier to clean"
@@ -171,6 +177,8 @@ def _new_start(w: _Words, j: int) -> int | None:
     old, n, asks = low[begin: new], new - begin, AUXILIARIES | MODALS
     if begin == 0 and " ".join(old) in _PLANS and low[new] in _SUBJECTS and low[new + 1] not in _EXCUSES:
         return begin  # "I was going to, I think we should order pizza"
+    if 2 < n < 8 and w.runs(new, new + 3) and any(low[new + k: new + k + n] == old for k in (1, 2, 3)):
+        return begin  # "We should tell the, I think we should tell the client"
     if any(ch.isdigit() for ch in w.text[w.start[begin]: w.end[j]]) or low[new] in _SUBJECTS and low[new + 1] in _SEARCHING and (
             low[new: new + 2] != old[:2] and (low[new + 1] != "don't" or low[new + 2] in _SEARCHING | {"remember"})):
         return None
@@ -178,6 +186,10 @@ def _new_start(w: _Words, j: int) -> int | None:
     while same < n and new + same < len(low) and old[same] == low[new + same]:
         same += 1
     you = _SUBJECTS | {"you", "it"}
+    if n == 3 and same >= 2 and old[0] in ("where", "when", "what", "how", "why", "who") and old[1] in asks | {"did", "do", "does"} and last in you:
+        return begin  # "Where did you, where did we park?"
+    if n > 2 and same == n - 1 and low[new + n - 1].startswith(last + "'"):
+        return begin  # "Let me know when you, let me know when you're on your way"
     if n == 2 and old[0] in asks and last in you and low[new] in asks and low[new + 1] in you | {"this", "that", "there", "the"}:
         return begin  # "Do you, have you heard back from them?"
     if 1 < n < 4 and w.runs(new, new + 3) and old[0] in asks and old[1] in you and last in you | {"still", "maybe", "just"} and low[new] in (

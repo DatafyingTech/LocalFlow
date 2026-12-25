@@ -296,6 +296,7 @@ def collapse_repeats(text: str) -> str:
         return m.group(1) if small else m.group(0)
 
     text = re.sub(r"\b([A-Za-z])-(?:\1-)+(?=\1\w)", lambda m: "", text, flags=re.IGNORECASE)  # "w-w-we have"
+    text = re.sub(r"\b([A-Za-z])-(\1[a-z']+)\b", lambda m: m.group(2) if m.group(2).lower() in FUNCTION_WORDS else m.group(0), text, flags=re.IGNORECASE)
     text = drop_repeats(text)
     text = re.sub(r"\bI(?:,?[ \t]+I\b)+(?=[ \t]+[a-z'’]+(?![\w'’]*,))", "I", text)
     text = re.sub(r"\b([A-Za-z']{1,})(?:,?[ \t]+(\1)\b)+(?=[ \t]+\w)", one, text, flags=re.IGNORECASE)
