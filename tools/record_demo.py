@@ -1,6 +1,7 @@
 r"""Make the demo clip, docs/images/demo.mp4 and demo.gif, without recording a screen.
 
     python -m tools.record_demo --listen     # ask the real models, keep what they say in tools/demo_said.json
+    python -m tools.record_demo --listen file   # only the recording that is transcribed from Explorer
     python -m tools.record_demo              # draw the clip from that file
     python -m tools.record_demo --still 12.5 # one frame, at that second, to look at
 
@@ -49,6 +50,13 @@ CALL = [
     ("caller", "Oh, it just printed my page. It works now."),
     ("me", "Great. If it ever says offline again, restart the printer first and then call me."),
 ]
+MEETING = [
+    ("Female", "Okay, let us start. The new booking page goes live on Monday. Are the photos ready?"),
+    ("Male", "Almost. Two are still missing, the garden and the breakfast room. I will take them tomorrow morning."),
+    ("Female", "Good. Please send everything to Marco by noon, so that he can check the page on his phone."),
+    ("Male", "One more thing. Three guests asked for a later checkout. Can we offer that on Sundays?"),
+    ("Female", "Yes, let us try it for a month and look at the numbers in February. Thank you everyone, that is all for today."),
+]
 
 
 # ---------------------------------------------------------------- what the models say
@@ -58,6 +66,44 @@ def _speak(path: Path, text: str, voice: str) -> None:
               "[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); "
               f"$s.SetOutputToWaveFile('{path}', $f); $s.Speak('{text}'); $s.Dispose()")
     subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
+
+
+def listen_file() -> None:
+    """A made-up meeting as a real video file, through what the entry in Explorer's menu runs."""
+    import tempfile
+    import wave
+
+    from localflow import config, filetranscribe
+
+    cfg = config._deep_merge(config.DEFAULTS, {})
+    with tempfile.TemporaryDirectory() as folder:
+        sound = b""
+        for n, (voice, text) in enumerate(MEETING):
+            part = Path(folder, f"{n}.wav")
+            _speak(part, text, voice)
+            with wave.open(str(part)) as w:
+                sound += w.readframes(w.getnframes()) + bytes(2 * 8000)
+        with wave.open(str(Path(folder, "all.wav")), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(sound)
+        video = Path(folder, "Team meeting.mp4")
+        subprocess.run([ffmpeg(), "-loglevel", "error", "-f", "lavfi", "-i", "color=c=navy:s=640x360:r=25", "-i", str(Path(folder, "all.wav")),
+                        "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(video)], check=True)
+        times = []
+        for _ in range(3):
+            progress: list[str] = []
+            t = time.perf_counter()
+            text, warning = filetranscribe.transcribe(video, lambda: filetranscribe.load_engine(cfg),
+                                                      lambda s: progress.append(filetranscribe.clock(s)))
+            times.append(time.perf_counter() - t)
+        assert not warning, warning
+    said = json.loads(SAID.read_text(encoding="utf-8"))
+    said["file"] = {"name": video.name, "text": text.strip(), "progress": progress, "seconds": round(len(sound) / 32000, 1),
+                    "took": round(sorted(times)[1], 1)}
+    SAID.write_text(json.dumps(said, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(json.dumps(said["file"], indent=1), times)
 
 
 def listen() -> None:
@@ -106,6 +152,7 @@ def listen() -> None:
     said["notes"], said["email"], said["greet"] = draft.notes, draft.email, greet
     SAID.write_text(json.dumps(said, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(SAID.read_text(encoding="utf-8"))
+    listen_file()
 
 
 # ---------------------------------------------------------------- drawing
@@ -374,6 +421,134 @@ def notes(said: dict, saved: Image.Image) -> Scene:
     return shown + 1.5 + 0.35 * len(said["notes"]) + 4.5, draw
 
 
+def recording(said: dict) -> Scene:
+    """A right-click on a video in Explorer, the window that opens, and the text beside the video."""
+    name, text = said["name"], said["name"].rsplit(".", 1)[0] + ".txt"
+    rows = [("Garden.jpg", "Picture"), (name, "Video"), ("Plan.docx", "Document")]
+    menu = ["Open", "Open with", None, "Transcribe with LocalFlow", None, "Copy", "Delete", "Properties"]
+    left, top, row = 80, 180, 44
+    at = left + 190, top + 88 + row + 22  # on the name of the video
+    corner = at[0] + 6, at[1] + 6
+    heights = [13 if m is None else 36 for m in menu]
+    entry = corner[1] + 8 + sum(heights[:3]) + 18
+    clicked, over, press = 1.5, 2.5, 3.5
+    begin = press + 0.35
+    ticks = [begin + 1.1 + 0.8 * n for n in range(len(said["progress"]))]
+    saved = ticks[-1] + 0.6
+    opened = saved + 1.1
+
+    def icon(d: ImageDraw.ImageDraw, x: float, y: float, kind: str) -> None:
+        colour = {"Video": "#7c5cff", "Picture": "#22a06b", "Document": "#2f6fe0"}.get(kind, "#8a97a8")
+        d.rounded_rectangle((x, y, x + 22, y + 26), 4, fill=colour)
+        if kind == "Video":
+            d.polygon([(x + 8, y + 7), (x + 8, y + 19), (x + 17, y + 13)], fill="#ffffff")
+        else:
+            for k in range(3):
+                d.line((x + 5, y + 8 + 5 * k, x + 17, y + 8 + 5 * k), fill="#ffffff", width=2)
+
+    def files(f: Frame, t: float) -> None:
+        p = soft(t / 0.5)
+        f.put(card(560, 330), left - 40, top - 40, p)
+        layer = Image.new("RGBA", (W, H))
+        d = ImageDraw.Draw(layer)
+        d.text((left + 24, top + 36), "Recordings", font=font(20, True), fill=PAPER_INK, anchor="ls")
+        d.text((left + 62, top + 72), "Name", font=font(15), fill=PAPER_SOFT, anchor="ls")
+        d.text((left + 420, top + 72), "Type", font=font(15), fill=PAPER_SOFT, anchor="ls")
+        d.line((left + 20, top + 82, left + 540, top + 82), fill="#dde3ec")
+        there = rows + ([(text, "Text")] if t >= saved else [])
+        for n, (words, kind) in enumerate(there):
+            y = top + 88 + row * n
+            if (n == 1 and clicked - 0.05 <= t < saved) or n == 3:
+                d.rounded_rectangle((left + 14, y + 2, left + 546, y + row - 2), 6, fill="#d9f5e3" if n == 3 else "#dbe8ff")
+            icon(d, left + 26, y + 9, kind)
+            d.text((left + 62, y + row / 2), words, font=font(19, n == 3), fill=PAPER_INK, anchor="lm")
+            d.text((left + 420, y + row / 2), kind, font=font(17), fill=PAPER_SOFT, anchor="lm")
+        f.put(layer, 0, 0, p)
+
+    def context_menu(f: Frame, t: float) -> None:
+        p = min(1.0, max(0.0, (t - clicked) / 0.12)) * min(1.0, max(0.0, (press + 0.25 - t) / 0.12))
+        if p <= 0:
+            return
+        wide = 320
+        f.put(card(wide, sum(heights) + 16, "#ffffff", 9), corner[0] - 40, corner[1] - 40, p)
+        layer = Image.new("RGBA", (W, H))
+        d = ImageDraw.Draw(layer)
+        y = corner[1] + 8
+        for words, high in zip(menu, heights):
+            if words is None:
+                d.line((corner[0] + 12, y + 6, corner[0] + wide - 12, y + 6), fill="#dde3ec")
+            else:
+                ours = words == menu[3]
+                if ours and t >= over - 0.1:
+                    d.rounded_rectangle((corner[0] + 6, y + 1, corner[0] + wide - 6, y + high - 1), 6, fill="#2f6fe0")
+                d.text((corner[0] + 24, y + high / 2), words, font=font(18, ours), anchor="lm",
+                       fill="#ffffff" if ours and t >= over - 0.1 else PAPER_INK)
+            y += high
+        f.put(layer, 0, 0, p)
+
+    def console(f: Frame, t: float) -> None:
+        p = soft((t - begin) / 0.25) * (1 - soft((t - opened) / 0.3))
+        if p <= 0:
+            return
+        x, y = 680, 215
+        f.put(card(520, 260, "#10151f", 9), x - 40, y - 40, p)
+        f.text(x + 22, y + 32, "LocalFlow", 15, SOFT, much=p)
+        lines = [f"Transcribing {name}", "Everything stays on this PC. Keep this window open.", ""]
+        lines += [f"  {clock} of audio done" for at_, clock in zip(ticks, said["progress"]) if t >= at_]
+        for n, line in enumerate(lines):
+            f.text(x + 22, y + 74 + 28 * n, line, 18, INK, much=p)
+        if t >= saved:
+            f.text(x + 22, y + 74 + 28 * 6, f"Saved: {text}", 18, GREEN, much=p)
+
+    def page(f: Frame, t: float) -> None:
+        p = soft((t - opened) / 0.35)
+        if p <= 0:
+            return
+        x, y = 680, 180
+        f.put(card(520, 440), x - 40, y - 40 + 16 * (1 - p), p)
+        f.text(x + 26, y + 36, text, 17, PAPER_SOFT, much=p)
+        for n, line in enumerate(wrap(said["text"], font(20), 468)):
+            f.text(x + 26, y + 76 + 29 * n, line, 20, PAPER_INK, much=p)
+        q = soft((t - opened - 0.5) / 0.4)
+        f.text(left, 580, f"{said['took']:.0f} seconds", 44, GREEN, bold=True, much=q)
+        f.text(left, 612, f"for a {said['seconds']:.0f}-second video, on the processor of a desktop PC", 19, SOFT, much=q)
+
+    def draw(f: Frame, t: float) -> None:
+        f.heading("Right-click a recording, get the text", "Audio or video. Nothing is uploaded. Switch it on once in the menu of the dot.", t / 0.5)
+        files(f, t)
+        console(f, t)
+        page(f, t)
+        context_menu(f, t)
+        a, b = soft((t - 0.5) / 0.8), soft((t - clicked - 0.3) / 0.6)
+        x = 620 + (at[0] - 620) * a + (corner[0] + 284 - at[0]) * b
+        y = 620 + (at[1] - 620) * a + (entry - at[1]) * b
+        away = soft((t - press - 0.3) / 0.7)
+        f.pointer(x + 40 * away, y + 160 * away, min(1.0, max(0.0, (t - 0.4) / 0.2), max(0.0, (press + 1.0 - t) / 0.3)))
+        f.text(left, 640, "In Windows 11, choose “Show more options” first.", 19, SOFT, much=soft((t - clicked) / 0.3) * (1 - soft((t - opened) / 0.3)))
+
+    return opened + 4.2, draw
+
+
+MORE = [
+    ("Correct yourself", "“At 9. Sorry, at 10” becomes “At 10”."),
+    ("Whisper", "Quiet speech is turned up before it is read."),
+    ("Talk hands-free", "Click the dot and talk as long as you like."),
+    ("Type in games", "Works in full-screen programs, too."),
+    ("Teach it your words", "Names it should know, and phrases that expand."),
+    ("Paste it again", "Shift+Alt+Z brings back your last text."),
+]
+
+
+def more(f: Frame, t: float) -> None:
+    f.heading("And there is more", "All of it on your own computer.", t / 0.5)
+    for n, (words, below) in enumerate(MORE):
+        p = soft((t - 0.3 - 0.22 * n) / 0.35)
+        x, y = 80 + 570 * (n % 2), 180 + 140 * (n // 2) + 14 * (1 - p)
+        f.put(card(550, 116, "#1c2940"), x - 40, y - 40, p)
+        f.text(x + 28, y + 50, words, 26, INK, bold=True, much=p)
+        f.text(x + 28, y + 84, below, 19, SOFT, much=p)
+
+
 def tour(f: Frame, t: float) -> None:
     f.heading("New here? A short tour shows you around", "And one click pauses everything when a game needs the computer.", t / 0.5)
     page = tourart.Page("Talk instead of typing", "Hold [Ctrl+Win], talk, and let go. Try it and say:", say="Hello, this is my first dictation.",
@@ -417,8 +592,9 @@ def scenes(said: dict) -> list[Scene]:
     pictures = caption_pictures(said["call"])
     return [(2.8, title),
             dictation(one, "Hold two keys and talk", "Fillers disappear, punctuation appears.", said["engine"]),
+            recording(said["file"]),
             dictation(two, "A list becomes a list", "So do letters: greeting, paragraphs, signature.", said["engine"]),
-            call(said, pictures), notes(said, pictures["saved"]), (4.0, tour), (3.6, phone), (3.4, last)]
+            call(said, pictures), notes(said, pictures["saved"]), (5.0, more), (4.0, tour), (3.6, phone), (3.4, last)]
 
 
 # ---------------------------------------------------------------- the clip
@@ -442,11 +618,11 @@ def ffmpeg() -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--listen", action="store_true", help="ask the models again")
+    ap.add_argument("--listen", nargs="?", const="all", choices=("all", "file"), help="ask the models again")
     ap.add_argument("--still", type=float, nargs="*", help="only these seconds, as pictures in docs/images/_tmp")
     args = ap.parse_args()
     if args.listen:
-        listen()
+        (listen_file if args.listen == "file" else listen)()
         return 0
     film = scenes(json.loads(SAID.read_text(encoding="utf-8")))
     length = sum(s for s, _ in film)

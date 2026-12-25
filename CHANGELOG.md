@@ -6,6 +6,10 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The demo clip shows how to transcribe a file from Explorer, and the README begins with a list of everything LocalFlow can do.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

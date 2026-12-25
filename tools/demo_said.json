@@ -45,5 +45,15 @@
   "Will restart the printer if it goes offline again."
  ],
  "email": "Your printer was showing offline because it was still pointing at the old print server. I removed the old server and added it to the new one, which resolved the issue. The printer is now working correctly. If it goes offline again, please restart the printer first and then contact me.",
- "greet": "Dana"
+ "greet": "Dana",
+ "file": {
+  "name": "Team meeting.mp4",
+  "text": "Okay, let us start. The new booking page goes live on Monday. Are the photos ready? Almost. Two are still missing the garden and the breakfast room. I will take them tomorrow morning. Good. Please send everything to Marco by noon.\n\nSo that he can check the page on his phone. One more thing. Three guests asked for a later checkout. Can we offer that on Sundays? Yes, let us try it for a month and look at the numbers in February. Thank you, everyone, that is all for today.",
+  "progress": [
+   "0:20",
+   "0:40"
+  ],
+  "seconds": 40.1,
+  "took": 4.1
+ }
 }
