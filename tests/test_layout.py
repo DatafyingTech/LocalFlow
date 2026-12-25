@@ -183,6 +183,8 @@ def test_the_phone_gets_line_breaks_only_when_they_are_clearly_wanted():
 
 
 @pytest.mark.parametrize("text", [
-    "Bring snacks. No nuts, please, because of Ella.", "Bring snacks. Maybe chips, maybe fruit, whatever you like."])
-def test_a_remark_after_an_order_is_not_a_list(text):
+    "Bring snacks. No nuts, please, because of Ella.", "Bring snacks. Maybe chips, maybe fruit, whatever you like.",
+    "Get well soon, and rest, and drink a lot.", "Get ready, pack your bag, and call me.", "Step one is easy, step two is not.",
+    "The steps are steep, slippery, and dark."])
+def test_ordinary_sentences_that_look_like_lists(text):
     assert layout.make_lists(text) == (text, False)

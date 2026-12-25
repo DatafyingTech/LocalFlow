@@ -166,6 +166,8 @@ def _read(m: re.Match[str], text: str) -> _Number | None:
     left = plain((re.search(r"(\S+)\s*$", before) or [""])[0].strip())
     value, pair = _value(ws), _pair(ws)
     opens = not before.strip() or before.rstrip()[-1] in ".!?\n"
+    if _NTH_FOLLOWS.match(after):
+        return None  # "on the twenty first"
     if ws == ["nine", "one", "one"]:
         return _Number(start, end, "911", 911, True) if left in ("call", "called", "dial", "dialed", "calling") else None
     if ws == ["twenty", "four", "seven"]:
@@ -221,6 +223,7 @@ def _read(m: re.Match[str], text: str) -> _Number | None:
 _DAY_ENDS = re.compile(r"\s*(?:$|[.,;:!?\n]|(?:at|through|until|from|is|was|if|because|but)\b)", re.IGNORECASE)
 _WHICH_ONE = re.compile(r"\b(?:the|this|that|which|every|each|last|next|another|first|second|other) \w+ ?$", re.IGNORECASE)
 _ORDINAL = "|".join(ORDINALS)
+_NTH_FOLLOWS = re.compile(rf"[ -](?:{_ORDINAL}|hundredth|thousandth)\b", re.IGNORECASE)
 _LATE = {"eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15, "sixteenth": 16, "seventeenth": 17,
          "eighteenth": 18, "nineteenth": 19, "twentieth": 20, "thirtieth": 30}
 _DAY = rf"(?:(?:twenty|thirty)[ -](?:{_ORDINAL})|{'|'.join(_LATE)}|{_ORDINAL})"
@@ -310,7 +313,7 @@ def in_digits(text: str) -> str:
                     a.new = "$" + a.new
     if found:
         for n in found:  # "bake it at 375 degrees for forty minutes": one way of writing them
-            n.changed = n.changed or n.value >= 10 and n.value not in (100, 1000) and text[n.start].islower() and bool(
+            n.changed = n.changed or n.value >= 10 and (n.value not in (100, 1000) or text.startswith("one ", n.start)) and text[n.start].islower() and bool(
                 re.match(r" [a-z]", text[n.end:])) and _digits_near(text, n, found)
     out, pos = "", 0
     for n in found:

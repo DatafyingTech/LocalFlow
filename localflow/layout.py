@@ -337,7 +337,7 @@ _COLON = re.compile(r"^(?P<lead>[^:\n]{2,140}):\s+(?P<body>\S.*)$", re.DOTALL)
 _WHO = (r"(?:(?:i|we|you)(?:'ll| will| would)?(?: still| also| really| just| probably)* (?:need|have|want|should|must|ought|got)(?: to)?|"
         r"(?:i|we)'(?:ve got|d like|re going|m going) to|"
         r".*\bplease|(?:^|[,.] )(?:(?:please|okay|ok|so|also|and|then|now|let's|remember to|don't forget to|remind me to|make sure to)[ ,]*)*)")
-_SHOPPING = re.compile(rf"^(?P<lead>.*?{_WHO} ?(?:to )?(?P<verb>get|buy|pick up|order|pack|purchase|bring|grab))\s+(?P<body>\S.*)$",
+_SHOPPING = re.compile(rf"^(?P<lead>.*?{_WHO} ?(?:to )?(?P<verb>get(?! (?:well|better|ready|going|started|back|home|up|out|off|in|on|over|here|there|rid|used|lost|dressed|together|some rest|to)\b)|buy|pick up|order|pack|purchase|bring|grab))\s+(?P<body>\S.*)$",
                        re.IGNORECASE | re.DOTALL)
 _NEED = re.compile(r"^(?P<lead>(?:.*?[ ,])?(?:i|we|you)(?:'ll| will)?(?: still| also| really| just)* need)\s+(?!to\b|you\b|a lot\b)(?P<body>\S.*)$",
                    re.IGNORECASE | re.DOTALL)
@@ -406,6 +406,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
             if items:
                 return lead, items
             continue
+        if re.search(r"\bsteps\b", lead, re.IGNORECASE) and all(len(it.split()) == 1 for it in items):
+            continue  # "The steps are steep, slippery, and dark."
         if any(plain(it.split()[0]) in PREPOSITIONS for it in items):
             continue  # "on the table, in the box, and on the floor"
         if any(plain(w) in _TAIL | {"with", "based"} for w in items[0].split()[1:]) and not any(
@@ -528,6 +530,8 @@ def _steps(text: str, where: str) -> tuple[str, list[str], str] | None:
         limit = 20 if spoken else 40
         if any(not it or len(it.split()) > limit for it in items):
             continue
+        if pat is _STEP and all(re.search(r"\b(?:is|would be)\s*$", m.group(0)) for m in marks) and any(len(it.split()) == 1 for it in items):
+            continue  # "Step one is easy, step two is not."
         if spoken and any(len(sentences(it)) > 1 or plain(it.split()[0]) in PRONOUNS | AUXILIARIES for it in items):
             continue  # an argument in prose: "First, I want to thank everyone. Second, ..."
         if pat is _STEP_RUN and not all(plain(it.split()[0]) in ORDERS for it in items) or pat is _COUNT_RUN and (

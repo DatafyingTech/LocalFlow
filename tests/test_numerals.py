@@ -101,3 +101,7 @@ def test_a_number_after_a_month_that_counts_something_is_not_a_date(said):
     ("The party is March fifth, two thousand twenty six.", "The party is March 5th, 2026.")])
 def test_dates_after_a_month(said, typed):
     assert in_digits(said) == typed
+
+
+def test_a_number_that_belongs_to_an_ordinal_stays_with_it():
+    assert in_digits("He turned twenty one on the twenty first.") == "He turned 21 on the twenty first."
