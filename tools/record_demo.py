@@ -352,8 +352,8 @@ def notes(said: dict, saved: Image.Image) -> Scene:
         p = soft((t - shown) / 0.35)
         f.put(saved, (W - saved.width) // 2, 250, 1 - p)
         if p > 0:
-            f.put(card(1030, 400), 80 - 40, 175 - 40 + 20 * (1 - p), p)
-            y = 222
+            f.put(card(1030, 440), 80 - 40, 160 - 40 + 20 * (1 - p), p)
+            y = 207
             f.text(112, y, "Work notes", 21, "#2f6fe0", bold=True, much=p)
             y += 36
             for n, note in enumerate(said["notes"]):
@@ -366,7 +366,7 @@ def notes(said: dict, saved: Image.Image) -> Scene:
             y += 22
             f.text(112, y, "E-mail to the caller", 21, "#2f6fe0", bold=True, much=q)
             y += 36
-            for line in wrap(f"{said['greet']} {said['email']}", font(20), 960):
+            for line in [f"Hi {said['greet']}," if said["greet"] else "Hello,", *wrap(said["email"], font(20), 960)]:
                 f.text(112, y, line, 20, PAPER_INK, much=q)
                 y += 29
         buttons(f, ("headphones", "transcript", "notes_new"), t, opens, over, press, press + 0.5, 2)
