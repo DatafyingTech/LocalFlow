@@ -349,9 +349,18 @@ _OH = re.compile(rf"(?i)\b(at|by|until|till|from|around|about|before|after|past|
                  rf"{_GOES_ON}")
 
 
+_DAY_NAME = rf"(?:{'|'.join(WEEKDAYS)}|tomorrow|tonight|today)"
+_ALONE = re.compile(rf"(?i)((?:^|(?<=[.!?\n] ))(?:how|what) about |(?:^|(?<=[.!?\n] ))is |\b{_DAY_NAME},? (?:at )?|\balready |\bfrom (?:1[0-2]|[1-9])(?::[0-5]\d)? (?:to|until|till) )"
+                    rf"(1[0-2]|[1-9])[ .]?([0-5][05])(?=\s*(?:[.,!?]|$)(?!\d)| (?:okay|ok|good|fine|too early|too late|possible|better|all right|works?)\b)")
+_ALREADY = re.compile(rf"(?i)\b(already) ({'|'.join(w for w, v in NUMBER_WORDS.items() if 1 <= v <= 12)}) (ten|fifteen|twenty|thirty|forty|fifty)(?: (five))?(?=\s*(?:[.,!?]|$))")
+
+
 def _spaced(m: re.Match[str]) -> str:
-    around = re.split(r"[.!?\n]", m.string[: m.start()])[-1] + " " + re.split(r"[.!?\n]", m.string[m.end():])[0]
-    return m.group(0) if _A_VALUE.search(around) else f"{m.group(1)} {m.group(2)}:{m.group(3)}"
+    return m.group(0) if _A_VALUE.search(_around(m)) else f"{m.group(1)} {m.group(2)}:{m.group(3)}"
+
+
+def _around(m: re.Match[str]) -> str:
+    return re.split(r"[.!?\n]", m.string[: m.start()])[-1] + " " + re.split(r"[.!?\n]", m.string[m.end():])[0]
 
 
 def _oh(m: re.Match[str]) -> str:
@@ -365,6 +374,8 @@ def in_digits(text: str) -> str:
     text = _DOTTED.sub(_dotted_time, _BOOKED.sub(r"\1\2:\3", _AM_PM_DOT.sub(r"\1:\2", text)))
     if "£" in text and "$" in text and _SCALES.search(text) and not _PRICED.search(text):
         text = _WEIGHED.sub(r"\1 pounds", text)
+    text = _ALREADY.sub(lambda m: f"{m[1]} {NUMBER_WORDS[m[2].lower()]}:{NUMBER_WORDS[m[3].lower()] + (5 if m[4] else 0)}", text)
+    text = _ALONE.sub(lambda m: m[0] if _A_VALUE.search(_around(m)) else f"{m[1]}{m[2]}:{m[3]}", text)
     for rule in (_SET_FOR, _IT_IS, _THE_TRAIN):
         text = rule.sub(_spaced if rule is not _SET_FOR else r"\1\2:\3", text)
     text = _IT_WAS.sub(lambda m: f"{m[1]} {NUMBER_WORDS[m[2].lower()]}:{NUMBER_WORDS[m[3].lower()] + (5 if m[4] else 0)}", text)

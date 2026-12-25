@@ -507,9 +507,13 @@ def _phrase_start(a: list[_Tok]) -> int:
 
 _AGO = (r"(?:(?:last|next|this) (?:week|weekend|month|year|summer|winter|spring|fall|night|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
         r"(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+|a few|a couple of) (?:minutes?|hours?|days?|weeks?|months?|years?) (?:ago|earlier|later)|"
+        r"(?:(?:a )?quarter|half|five|ten|twenty) (?:past|to|after) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|1[0-2]|[1-9])|"
         r"yesterday|today|tomorrow|tonight|the day (?:before yesterday|after tomorrow))")
 _WHEN = re.compile(rf"\b({_AGO})$", re.IGNORECASE)
 _WHEN_ALL = re.compile(rf"({_AGO})(?=\s*(?:[.,!?]|$))", re.IGNORECASE)
+
+
+_PAST_THE_HOUR = re.compile(r"(?:(?:a )?quarter|half|five|ten|twenty) (?:past|to|after) (?:\w+)(?=\s*(?:[.,!?]|$))", re.IGNORECASE)
 
 
 def _across_the_stop(text: str, cue: _Cue) -> str | None:
@@ -524,6 +528,11 @@ def _across_the_stop(text: str, cue: _Cue) -> str | None:
         new = _WHEN_ALL.match(text, after)
         if new and new[1].lower() != when[1].lower() and re.search(r"\w\s+$", before[: when.start(1)]) and (before[-1] in ".," or set(cue.phrases) & _CLEAR):
             return text[: when.start(1)] + text[after:]
+    past = _PAST_THE_HOUR.match(text, after)
+    if past and before[-1] in ".,":  # "The shop closes at five. No, half past five."
+        old = re.search(r"\b(?:at|by|until|till|from|around|before|after) ((?:\w+|1[0-2]|[1-9])(?::[0-5]\d)?)$", before.rstrip(" ,."))
+        if old and is_number(old[1]):
+            return text[: old.start(1)] + text[after:]
     if before.endswith("?") and before.count("?") == 1 and set(cue.phrases) & {"sorry", "wait", "i mean", "no wait", "wait no"}:
         new = _across_the_stop(before[:-1] + "." + text[len(before):], cue)  # "At three o'clock? Sorry, four o'clock."
         return None if new is None else re.sub(r"[.!?](?=\s|$)", "?", new, count=1) if not re.search(r"\b[ap]\.m\.", new) else None
@@ -617,7 +626,8 @@ def _is_det(t: _Tok) -> bool:
     return t.low in DETERMINERS and t.raw != "A"  # "the A train"
 
 
-_SUBJECTS = {"i", "we", "he", "she", "they", "it", "you", "i'm", "we're", "he's", "she's", "they're", "it's", "you're", "there's", "i'll", "we'll", "i've", "we've"}
+_SUBJECTS = {"i", "we", "he", "she", "they", "it", "you", "i'm", "we're", "he's", "she's", "they're", "it's", "you're", "there's", "i'll", "we'll", "i've", "we've",
+             "nobody", "everybody", "everyone", "somebody", "someone", "nothing", "everything"}
 _WHOSE = {"my", "your", "his", "her", "our", "their"}
 
 
@@ -656,7 +666,7 @@ def _end_again(text: str, a: list[_Tok], b: list[_Tok], after: int) -> str | Non
                 same = old[0] if old[0].low == b[0].low else old[1]
                 fits = _is_det(same) or _is_name(same) or bool(_kind(other[0][0]) or other[0][0].raw == "A") and same.low not in FUNCTION_WORDS
                 if same is old[0] and same.low in _PLACE | {"with", "from", "to", "for", "more", "some"}:
-                    fits = other[0][0].raw.islower() and other[0][1].low not in ("least", "last", "first", "once", "all")  # "in sales. Sorry, in marketing"
+                    fits = (other[0][0].raw.islower() or _is_name(other[0][0]) and _is_name(other[0][1])) and other[0][1].low not in ("least", "last", "first", "once", "all")  # "in sales. Sorry, in marketing"
             if fits and n == len(a) and a[0].low in PRONOUNS and other[0][0] is old[1]:
                 fits = False  # "I think so. No, I know so."
             if fits and n == len(a) and n < 3 and a[0].low not in ORDERS:
@@ -679,7 +689,25 @@ def _own_clause(text: str, cue: _Cue) -> bool:
     after = re.compile(_GAP).match(text, cue.end).end()
     b = _tokens(text, after, next((e for e in sentence_ends(text) if e > after), len(text)))
     at = next((k for k, t in enumerate(b[:8]) if t.low in _SUBJECTS), 0)
-    return b[:1] != [] and b[0].low in PREPOSITIONS and at > 1 and at + 1 < len(b) and not re.search(r"[,;:]", text[b[0].start: b[at].start])
+    if not b or b[0].low not in PREPOSITIONS | DETERMINERS:
+        return False
+    a = _tokens(text, _sentence_start(text, cue.start), cue.start)
+    if [t.low for t in a[:2]] == [t.low for t in b[:2]]:
+        return False  # "The gym opens at 6. No, the gym opens at 7."
+    if at == 0:  # "the second room needs more work", "on Wednesday the hall stays closed"
+        at = next((k - 1 for k, t in enumerate(b[:9]) if k > 1 and k + 1 < len(b) and _does(t) and not _is_det(b[k - 1]) and b[k - 1].low not in _NOUNISH), 0)
+    elif b[0].low in DETERMINERS:
+        return False
+    return at > 0 and at + 1 < len(b) and not re.search(r"[,;:]", text[b[0].start: b[at].start])
+
+
+_STATES = {"belong", "count", "cost", "seem", "look", "mean", "need", "stay", "sound", "smell", "last", "matter", "live", "like", "want", "know", "think", "say",
+           "happen", "break", "fall", "hurt", "stop", "own", "hold", "include", "open", "close", "come", "go", "end", "begin", "leave", "arrive"}
+
+
+def _does(t: _Tok) -> bool:
+    """ "needs", "stays", "closes": what somebody or something does."""
+    return t.raw.islower() and any(t.low == v + e for e in ("s", "es") for v in (t.low[:-1], t.low[:-2]) if v in VERBS or v in _STATES)
 
 
 def _the_other_one(text: str, a: list[_Tok], b: list[_Tok]) -> str | None:
@@ -796,6 +824,12 @@ _NOT_THAT = re.compile(r"\b((?:the |a |an )?[\w']+)[.,] (?:oh )?(?:no|wait|sorry
 _TWICE = re.compile(r"([.,?] (?:No|Sorry|Wait|Actually),? [^.,;!?\n]{2,40}), (?:I mean|sorry)(?=[.!]|$)", re.IGNORECASE)
 
 
+_COUNT = r"(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+_SPAN = r"(?:hours?|minutes?|days?|weeks?|months?|years?|miles?|pounds?|cups?|inch(?:es)?|feet|dollars?)"
+_AND_A_HALF = re.compile(rf"\b{_COUNT}(?: and a half)? {_SPAN}[.,] (?:(?:sorry|no|wait|I mean|actually|no,? sorry|no,? wait|wait,? no),? )?({_COUNT} and a half {_SPAN}), (?:sorry|I mean)(?=[.!,]|$)|"
+                         rf"\b{_COUNT}(?: and a half)? {_SPAN}[.,] (?:sorry|no|wait|I mean|actually|no,? sorry|no,? wait|wait,? no),? ({_COUNT} and a half {_SPAN})(?=[.!,]|$)", re.IGNORECASE)
+
+
 def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str, int]:
     """Carry out the clear corrections. Returns (text, how many)."""
     strengths = _strengths(strong, weak)
@@ -803,6 +837,7 @@ def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str,
     pos = 0
     text, n = _NOT_THAT.subn("", text)
     text = _TWICE.sub(r"\1", text)
+    text = _AND_A_HALF.sub(lambda m: (m[1] or m[2])[0].lower() + (m[1] or m[2])[1:], text)  # "two hours. Two and a half hours, sorry."
     text, more = _it_was(text)
     n += more
     for _ in range(200):

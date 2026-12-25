@@ -133,3 +133,38 @@ def test_nothing_is_lost_or_turned_into_a_time(said):
 ])
 def test_a_dot_between_hours_and_minutes(said, typed):
     assert clean(said) == typed
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("We eat at noon on Sunday. Sorry, on Sunday nobody cooks here.", "We eat at noon on Sunday. Sorry, on Sunday nobody cooks here."),
+    ("We painted the first room. No, the second room needs more work.", "We painted the first room. No, the second room needs more work."),
+    ("The office opens at eight. Sorry, at eight nobody answers the phone.", "The office opens at eight. Sorry, at eight nobody answers the phone."),
+    ("I called on Friday. No, on Friday I slept all day.", "I called on Friday. No, on Friday I slept all day."),
+    ("She lives in the old house. Sorry, the old house belongs to her aunt.", "She lives in the old house. Sorry, the old house belongs to her aunt."),
+    ("We play on Tuesday. Sorry, on Wednesday the hall stays closed.", "We play on Tuesday. Sorry, on Wednesday the hall stays closed."),
+    ("The race starts at seven. No, at seven they hand out the numbers.", "The race starts at seven. No, at seven they hand out the numbers."),
+    ("The shop closes at five. No, half past five.", "The shop closes at half past five."),
+    ("We leave at quarter to nine. Sorry, quarter past nine.", "We leave at quarter past nine."),
+    ("Fly with Southwest. Sorry, with Alaska, on the third.", "Fly with Alaska, on the third."),
+    ("The room is under Baker. Sorry, under Barker.", "The room is under Barker."),
+    ("It takes one hour. One and a half hours, sorry.", "It takes one and a half hours."),
+    ("It takes two hours. Sorry, two and a half hours.", "It takes two and a half hours."),
+    ("How about 415?", "How about 4:15?"),
+    ("Is 630 okay?", "Is 6:30 okay?"),
+    ("See you Sunday, 8 15.", "See you Sunday, 8:15."),
+    ("Saturday, 9.30, at the pool.", "Saturday, 9:30, at the pool."),
+    ("My sister is coming at 6 45.", "My sister is coming at 6:45."),
+    ("It's already ten forty.", "It's already 10:40."),
+    ("It's already 10.40.", "It's already 10:40."),
+    ("The road is closed from 8 to 1130.", "The road is closed from 8 to 11:30."),
+    ("We'll land around 615.", "We'll land around 6:15."),
+    ("There were 415 people.", "There were 415 people."),
+    ("Room 415 is free.", "Room 415 is free."),
+    ("Is 630 enough?", "Is 630 enough?"),
+    ("He weighs 215.", "He weighs 215."),
+    ("The readies server is down.", "The Redis server is down."),
+    ("The browser shows a course error for the API.", "The browser shows a CORS error for the API."),
+    ("I found a course error in the syllabus.", "I found a course error in the syllabus."),
+])
+def test_two_sentences_never_run_into_one_and_more_times(said, typed):
+    assert clean(said) == typed

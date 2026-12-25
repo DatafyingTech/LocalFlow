@@ -1130,16 +1130,19 @@ class App:
         try:
             self.recorder.start()
         except Exception as e:
-            self.set_state("error", "Mic error")
-            log.error("recorder.start failed: %s", e)
-            sounds.play("error", self._volume())
-            self.tray.notify("No microphone could be opened, so nothing is being recorded. Is it plugged in, and may apps use it "
-                             "(Windows Settings > Privacy & security > Microphone)?")
+            self._no_microphone(e)
             return
         self._ahead = self._start_ahead()
         self.set_state("listening")
         sounds.play("start", self._volume())
         self._start_level_feed()
+
+    def _no_microphone(self, e: Exception) -> None:
+        self.set_state("error", "Mic error")
+        log.error("recorder.start failed: %s", e)
+        sounds.play("error", self._volume())
+        self.tray.notify("No microphone could be opened, so nothing is being recorded. Is it plugged in, and may apps use it "
+                         "(Windows Settings > Privacy & security > Microphone)?")
 
     def _start_level_feed(self) -> None:
         def feed():
@@ -1194,7 +1197,7 @@ class App:
                     self.recorder.start(chunked=chunked)
                     self._ahead = None if chunked else self._start_ahead()
             except Exception as e:
-                log.error("recorder.start failed: %s", e)
+                self._no_microphone(e)
                 return
             self.handsfree = True
             self.polish_mode = False

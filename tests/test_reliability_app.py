@@ -611,3 +611,23 @@ def test_two_dictations_in_a_row_do_not_run_together(monkeypatch, tmp_path):
     assert sent[-1] == "See you at 10." and say() == " See you at 10."
     app.cfg["inject"]["join_dictations"] = False
     assert say() == "See you at 10."
+
+
+@pytest.mark.parametrize("start", ["start_recording", "toggle_handsfree"])
+def test_no_microphone_is_said_out_loud(monkeypatch, tmp_path, start):
+    app = _bare_app(_LLMSpy(open_=True), "Hello.", tmp_path)
+    import localflow.__main__ as lf
+
+    def broken(**k):
+        raise OSError("no device")
+
+    played, told, states = [], [], []
+    monkeypatch.setattr(lf.sounds, "play", lambda name, *a: played.append(name))
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    app.recorder = types.SimpleNamespace(start=broken, recording=False)
+    app.tray = types.SimpleNamespace(notify=lambda text, *a: told.append(text))
+    app.ready, app.paused, app.handsfree, app.state = True, False, False, "idle"
+    app.set_state = lambda state, *a: states.append(state)
+    app._prepare_llm = lambda level: None
+    getattr(app, start)()
+    assert played == ["error"] and states == ["error"] and len(told) == 1 and "microphone" in told[0] and not app.handsfree
