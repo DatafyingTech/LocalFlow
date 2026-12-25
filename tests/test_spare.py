@@ -254,6 +254,20 @@ def test_a_card_that_was_only_busy_is_back_within_a_moment(pair, monkeypatch):
     assert pair.transcribe(AUDIO) == "from the card" and pair._spare is not None  # which is ready if it happens again
 
 
+def test_a_card_that_stops_at_once_when_told_to_is_not_taken_for_broken(pair, monkeypatch):
+    give_up, away = spare._Stop.give_up, []
+
+    def and_wait(self):
+        give_up(self)
+        pair._running.wait(5)  # the run on the card is over before the next line of `_race`
+
+    monkeypatch.setattr(spare._Stop, "give_up", and_wait)
+    monkeypatch.setattr(pair, "_go_away", lambda busy=False: away.append(busy))
+    pair.load()
+    pair._card.block = threading.Event()
+    assert pair.transcribe(AUDIO) == "from the processor" and away == [True]
+
+
 def test_a_card_that_is_slow_again_at_once_is_left_for_long(pair, monkeypatch):
     monkeypatch.setattr(spare, "AWAY_S", 60.0)
     pair._stay_s = 60.0

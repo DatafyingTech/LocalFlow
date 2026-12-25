@@ -50,7 +50,11 @@ def _write(path: Path, cfg: dict[str, Any], changes: dict[str, tuple[Any, Any]])
     """Change single lines, so that the comments in the file stay; the whole file if that does not work."""
     text = path.read_text(encoding="utf-8")
     for key, (old, new) in changes.items():
-        text = re.sub(rf"(?m)^(\s+{key}:[ \t]*){old}\b", rf"\g<1>{new}", text, count=1)
+        if re.search(rf"(?m)^\s+{key}:", text):
+            text = re.sub(rf"(?m)^(\s+{key}:[ \t]*){old}\b", rf"\g<1>{new}", text, count=1)
+        else:  # the file is older than this setting
+            section = next(name for name, part in cfg.items() if isinstance(part, dict) and key in part)
+            text = re.sub(rf"(?m)^{section}:[ \t]*(#.*)?\n", lambda m: f"{m[0]}  {key}: {new}\n", text, count=1)
     try:
         good = config.merged(yaml.safe_load(text) or {}) == cfg
     except yaml.YAMLError:

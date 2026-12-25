@@ -44,7 +44,7 @@ It works in **any** app that accepts typed text — browser, Slack, Word, VS Cod
 | | What you get | How |
 |---|---|---|
 | **Dictate anywhere** | Clean text in any program, also in full-screen games | Hold **Ctrl+Win**, talk, let go |
-| **[Turn a recording into text](#transcribe-a-file)** | A `.txt` next to your video or audio file | Right-click the file → **Transcribe with LocalFlow**. Switch it on once: right-click the dot → **Right-click a file to transcribe** |
+| **[Turn a recording into text](#transcribe-a-file)** | A `.txt` next to your video or audio file | Right-click the file → **Transcribe with LocalFlow** (on Windows 11 under **Show more options**) |
 | **[Caption a call](#caption-a-call)** | What both sides say, live, and a transcript with the caller's name | Hover over the dot, click the headphones |
 | **[Draft notes for a ticket](#notes-for-your-ticket)** (a trial) | Work notes and an e-mail to the caller, for you to check | Right-click the dot → **Call notes** |
 | **Talk hands-free** | One clean text after a long speech | Click the dot, or double-tap **Ctrl+Win** |
@@ -283,7 +283,7 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 | **Extra-polished version** | Hold **Ctrl+Win+Alt** instead (slower, rewrites for clarity) |
 | **The computer is slow, or a game needs the memory** | Right-click the dot → **Pause LocalFlow (frees memory)**. **Resume LocalFlow** brings it back in a few seconds. For a game, **Auto-pause in fullscreen apps** does it by itself |
 | **Caption a call** | Hover over the dot and click the headphones; click the square when it is over. [Details](#caption-a-call) |
-| **Transcribe a video or audio file** | Right-click the dot → **Right-click a file to transcribe** (once), then right-click the file in Explorer. [Details](#transcribe-a-file) |
+| **Transcribe a video or audio file** | Right-click the file in Explorer → **Transcribe with LocalFlow**. [Details](#transcribe-a-file) |
 | **Update to the latest version** | Double-click `update.bat` |
 | **It is stuck or misbehaving** | Right-click the dot → **Restart LocalFlow** |
 | **Change anything** | Right-click the dot or the tray icon |
@@ -429,10 +429,7 @@ if you saved some. Under **NOT SURE** stands what has a number, a name or a step
 
 Turn a recorded interview, meeting, voice memo or video into text, from File Explorer.
 
-**Turn it on once:** right-click the dot → **Right-click a file to transcribe**. It is off until you
-do. No administrator rights are needed.
-
-**Then, for any recording:**
+The entry is there from the first start on. No administrator rights are needed. For any recording:
 
 1. Right-click one audio or video file. On Windows 11, choose **Show more options** first (or hold
    **Shift** while you right-click).
@@ -442,6 +439,8 @@ do. No administrator rights are needed.
 The transcript is a plain `.txt` with the same name, next to the file. An existing file is never
 overwritten; the new one becomes `name (2).txt`. If the folder cannot be written to, the transcript
 goes to `%LOCALAPPDATA%\LocalFlow\transcripts` and the message says so.
+
+**You do not want the entry?** Right-click the dot and untick **Right-click a file to transcribe**. It stays out until you tick it again.
 
 If a recording is damaged or was only partly downloaded, you still get the readable part. For most
 formats, including MP4, MOV, MKV, WEBM, M4A, MP3 and FLAC, the message also tells you how much of it
@@ -653,7 +652,7 @@ never stops working.
 
 There is nothing in Add/Remove Programs. In this order:
 
-0. **Turn off the right-click menu**, if you turned it on: right-click the dot → untick
+0. **Turn off the right-click menu:** right-click the dot → untick
    **Right-click a file to transcribe**. If it is already unticked but Explorer still shows the
    entry, tick it and then untick it.
 1. **Turn off autostart.** Right-click the dot → untick **Start with Windows** (or
@@ -669,7 +668,7 @@ else, and uninstall Ollama itself from Windows Settings. Python also stays insta
 from Windows Settings if you only added it for LocalFlow. Delete `%LOCALAPPDATA%\LocalFlow` if it
 exists; it holds **your call transcripts and notes**, so keep a copy of the ones you need, the AI model for
 call notes, and recordings and transcripts that could not be saved anywhere else. Nothing else of
-LocalFlow's remains except, if you used the right-click menu, a few empty registry keys that do
+LocalFlow's remains except a few empty registry keys from the right-click menu that do
 nothing.
 
 ---
@@ -918,7 +917,8 @@ for `clip dropped`.
 <details>
 <summary><b>"Transcribe with LocalFlow" is missing, or does nothing</b></summary>
 
-On Windows 11 it is under **Show more options**. It appears only for the file types listed in
+On Windows 11 it is under **Show more options**. If it is not there either, right-click the dot and tick
+**Right-click a file to transcribe**. It appears only for the file types listed in
 [Transcribe a file](#transcribe-a-file), and only with one file selected.
 
 If you moved the LocalFlow folder, the entry still points at the old place and the menu shows it

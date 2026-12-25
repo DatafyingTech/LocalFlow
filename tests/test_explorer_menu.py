@@ -74,6 +74,25 @@ def test_folder_typed_in_another_case_is_the_same_folder(scratch, monkeypatch):
     assert em.status() == "on"
 
 
+@windows_only
+def test_it_is_added_where_there_is_none(scratch):
+    assert em.add() and em.status() == "on"
+    assert not em.add() and em.status() == "on"
+
+
+@windows_only
+def test_another_copy_that_still_exists_keeps_the_entry(scratch, monkeypatch, tmp_path):
+    (tmp_path / "python.exe").touch()
+    script = tmp_path / "transcribe_file.py"
+    script.touch()
+    with monkeypatch.context() as m:
+        m.setattr(em, "command", lambda: f'"{tmp_path / "python.exe"}" -I "{script}" "%1"')
+        em.enable()
+    assert not em.add() and em.status() == "stale"
+    script.unlink()  # that copy was deleted, and its entry leads nowhere
+    assert em.add() and em.status() == "on"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="non-Windows behaviour")
 def test_elsewhere_it_is_simply_off():
     assert em.status() == "off"

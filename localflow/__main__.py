@@ -702,6 +702,26 @@ class App:
 
         threading.Thread(target=_run, name="autostart", daemon=True).start()
 
+    FILE_MENU_HINT = (f'Right-click an audio or video file and choose "{explorer_menu.LABEL}". '
+                      'On Windows 11 it is under "Show more options".')
+
+    def _add_file_menu(self) -> None:
+        """The entry for files is there from the first start on. After that it is up to the user."""
+        if not self.cfg["ui"].get("add_file_menu"):
+            return
+        self.cfg["ui"]["add_file_menu"] = False
+        try:
+            oldconfig._write(self.cfg_path, self.cfg, {"add_file_menu": ("true", "false")})
+            added = explorer_menu.add()
+        except OSError as e:
+            log.warning("could not add the entry to Explorer's menu: %s", e)
+            return
+        if added:
+            log.info("Explorer menu -> on")
+            if not self.cfg["ui"].get("show_tour"):  # which tells it too
+                self.tray.notify(f"{self.FILE_MENU_HINT}\nTo take it out: right-click the dot, Right-click a file to transcribe.",
+                                 "New: turn a recording into text")
+
     def toggle_explorer_menu(self) -> None:
         """Add / remove "Transcribe with LocalFlow" in Explorer's right-click menu."""
         want = not explorer_menu.is_enabled()
@@ -715,11 +735,7 @@ class App:
             self.tray.notify(f"Could not change the right-click menu: {e}")
             return
         log.info("Explorer menu -> %s", "on" if want else "off")
-        self.tray.notify(
-            f'Right-click an audio or video file and choose "{explorer_menu.LABEL}". '
-            'On Windows 11 it is under "Show more options".'
-            if want else "Removed from the right-click menu."
-        )
+        self.tray.notify(self.FILE_MENU_HINT if want else "Removed from the right-click menu.")
 
     def set_volume(self, level: int) -> None:
         self.cfg["ui"]["sounds"] = level > 0
@@ -1088,6 +1104,7 @@ class App:
         log.info("LocalFlow %s ready.", __version__)
         if self.startup_notice:
             self.tray.notify(self.startup_notice, "LocalFlow: clean-up")
+        self._add_file_menu()
         self.tour.offer()
         self.calls.recover()
         threading.Thread(target=self._fetch_models, name="model-fetch", daemon=True).start()

@@ -58,16 +58,33 @@ def test_the_words_of_the_menu_are_the_ones_in_the_menu(app):  # noqa: F811
     labels = [it[1] for it in app.menu_spec() if it[0] != "sep"]
     pause = everything(tour.page(app, "pause"))
     assert "Pause LocalFlow (frees memory)" in labels and "**Pause LocalFlow (frees memory)**" in pause
-    assert "**Auto-pause in fullscreen apps**" in pause and "**Show the tour**" in told(app) and "Show the tour" in labels
+    bonus = everything(tour.page(app, "bonus"))
+    assert {"Sounds", "Auto-pause in fullscreen apps", "Phone setup"} <= set(labels)
+    assert all(f"**{w}**" in bonus for w in ("Sounds", "Auto-pause in fullscreen apps", "Phone setup", "Transcribe with LocalFlow"))
+    assert "**Show the tour**" in told(app) and "Show the tour" in labels
     app.paused = True
     assert "**Resume LocalFlow**" in everything(tour.page(app, "pause"))
 
 
 def test_the_notes_are_part_of_it_only_when_they_are_switched_on(app):  # noqa: F811
-    assert "notes" in tour.steps(app) and "of 7" in tour.full_page(app, "welcome").count
+    assert "notes" in tour.steps(app) and "of 8" in tour.full_page(app, "welcome").count
     app.cfg["call"]["notes"] = False
-    assert "notes" not in tour.steps(app) and "of 6" in tour.full_page(app, "welcome").count
-    assert "of 7" in tour.full_page(app, "notes").count  # switched off while the tour is there
+    assert "notes" not in tour.steps(app) and "of 7" in tour.full_page(app, "welcome").count
+    assert "of 8" in tour.full_page(app, "notes").count  # switched off while the tour is there
+
+
+def test_whoever_took_the_entry_for_files_out_is_told_how_to_get_it_back(app, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(tour.explorer_menu, "status", lambda: "off")
+    assert "Right-click a file to transcribe" in [it[1] for it in app.menu_spec() if it[0] == "check"]
+    assert "**Right-click a file to transcribe**" in everything(tour.page(app, "bonus"))
+
+
+def test_the_menu_is_pointed_at_where_the_step_says(app):  # noqa: F811
+    at = {name: app.menu_spec()[tour._menu_entry(app, name)][1] for name in ("pause", "bonus")}
+    assert at == {"pause": "Pause LocalFlow (frees memory)", "bonus": "Sounds"}
+    app.paused = True
+    assert tour._menu_entry(app, "pause") is None and tour._menu_entry(app, "calls") is None
+    assert "**" not in tour.page(app, "bonus", in_menu=True).text
 
 
 def test_consent_drafts_and_the_download_are_mentioned(app, monkeypatch):  # noqa: F811
@@ -579,7 +596,7 @@ def test_a_click_on_the_dot_or_the_bubble_does_not_keep_the_keyboard(show, app, 
     assert back == [1]
 
 
-@pytest.mark.parametrize("down, then", [(-0x8000, "ready"), (0, "pause")])
+@pytest.mark.parametrize("down, then", [(-0x8000, "bonus"), (0, "pause")])
 def test_a_click_beside_the_menu_closes_it_and_counts(show, monkeypatch, down, then):
     t = show("pause")
     t._menu = (AWAY - 300, AWAY - 200, AWAY - 100, AWAY - 180), (AWAY - 300, AWAY - 400, AWAY - 100, AWAY)

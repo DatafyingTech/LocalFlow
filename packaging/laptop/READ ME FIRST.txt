@@ -25,8 +25,8 @@ USE
   Longer texts       Click the dot, talk, click it again.
   Caption a call     Move the mouse over the dot and click the headphones. Click the square to
                      stop: the transcript opens. Use a headset for the best result.
-  Text from a file   Right-click the dot > Right-click a file to transcribe (once). Then right-click an
-                     audio or video file > Transcribe with LocalFlow. The text is saved beside it.
+  Text from a file   Right-click an audio or video file > Transcribe with LocalFlow. The text is saved
+                     beside it.
                      In Windows 11, choose "Show more options" first.
   Notes for a ticket A trial, off by default. Right-click the dot > Call notes > Try call notes.
                      It needs about 3.8 GB of free memory and makes mistakes: read every line.
