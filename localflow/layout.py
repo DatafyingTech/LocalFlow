@@ -549,6 +549,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         starts = [plain(it.split()[0]) in VERBS | _HAPPENED for it in items if it]
         if pat is leadin_re and len(items[-1].split()) > 1 and starts[-1:] == [True] and sum(starts) == 1:
             continue  # "The following people, my boss, my wife, and my dog, know the truth"
+        if pat is _NOUN_IS and any(re.match(r"(?:\w+(?:less|ful|ous|able|ive|ic|ing)|very|mostly|too|quite)$|(?:very|mostly|too|quite) ", it) for it in items):
+            continue  # "Things to do in Rome are endless, exciting, and mostly free."
         if pat is _NOUN_IS and re.match(r"(?:given|made|kept|taken|done|shown|written|held|due|not|also|now|always|very|too|so|up|well)\b", body, re.IGNORECASE):
             continue  # "Priority is given to ..."
         if how == "phrase" and lead.lower().endswith("following") and not kind and not re.search(r"(?i)following[,:]", sentence) and max(
@@ -1039,7 +1041,7 @@ def _under_heading(heading: str, parts: list[str]) -> tuple[tuple[str, list[str]
 
 
 _TAIL_START = {"if", "when", "because", "unless", "until", "while", "although", "as", "since", "please", "thanks", "thank", "before", "after", "so", "whenever", "whether"}
-_SAYS_MORE = re.compile(r"\b(?:bugs|issues|notes|questions|requirements|symptoms|problems|steps)\b", re.IGNORECASE)
+_SAYS_MORE = re.compile(r"\b(?:bugs|issues|notes|questions|requirements|symptoms|problems|steps|rules|errors|findings|results|warnings|takeaways)\b", re.IGNORECASE)
 
 
 def _fits(item: str, lead: str) -> bool:
@@ -1048,6 +1050,8 @@ def _fits(item: str, lead: str) -> bool:
     if low and "question" in lead.lower() and low[0] in _ASKS and len(low) < 13:
         return True
     if not low or len(low) > 12 or low[0] in _TAIL_START | CONJUNCTIONS or not re.search(r"\w", item):
+        return False
+    if low[0] == "like":
         return False
     if low[0] in ORDERS or _SAYS_MORE.search(lead) and low[0] not in _LINKING:
         return True
@@ -1066,6 +1070,11 @@ def _below(lead: str, parts: list[str]) -> tuple[list[str], int]:
     first = parts[0]
     if "," in first and not first.endswith("?") or "question" in lead.lower() and "," in first:
         items = _split_items(first.rstrip("?"))[0]
+        says = [bool(AUXILIARIES & {plain(w) for w in it.split()}) for it in items]
+        if plain(items[0].split()[0]) in PRONOUNS:
+            return [], 0  # "Notes in hand, he walked up, smiled, and began."
+        if any(says) and sum(says) * 2 < len(says) and says[-1] and max(len(it.split()) for it in items) > 4:
+            return [], 0  # "Notes: the graph, the nodes, and the edges are shared"
         if len(items) > 2 and all(_fits(it, lead) for it in items):
             orders = _orders_in(first)
             items = orders if len(orders) >= len(items) else items
@@ -1082,7 +1091,8 @@ def _below(lead: str, parts: list[str]) -> tuple[list[str], int]:
         else:
             break
         used += 1
-    return (items, used) if len(items) > 2 else ([], 0)
+    told = sum(plain(it.split()[0]) in PRONOUNS for it in items) * 2 > len(items)  # "Travel notes. We left early. It rained. We came back late."
+    return (items, used) if len(items) > 2 and not told else ([], 0)
 
 
 _REMARKS = {"thanks", "thank", "please", "ok", "okay", "yes", "no", "bye", "that's"}
@@ -1118,7 +1128,8 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
         found, used = None, 1
         head = headings.split(s)
         if head and head != headings.UNSURE and ":" not in s:
-            items, n = _below(head[0], ([head[1]] if head[1] else []) + parts[i + 1:]) if head[1] or i + 1 < len(parts) else ([], 0)
+            unmarked = head[1] and s[len(head[0]):][:1] == " " and head[1][0].islower() and len(head[1].split(",")[0].split()) > 5
+            items, n = ([], 0) if unmarked else _below(head[0], ([head[1]] if head[1] else []) + parts[i + 1:]) if head[1] or i + 1 < len(parts) else ([], 0)
             if items:
                 found, used = (head[0], items), n + (not head[1])
         if not found and head != headings.UNSURE:

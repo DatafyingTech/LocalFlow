@@ -19,7 +19,8 @@ UNSURE = ("", "")
 _CLEAR = frozenset("""ingredients supplies materials symptoms medications medicines requirements tasks chores errands goals priorities reminders
 notes topics questions steps repairs items ideas pros cons issues bugs options objectives highlights features benefits allergies groceries
 drinks snacks sides gifts expenses exercises attendees participants to-dos todos necessities essentials toiletries accessories instructions
-list checklist gear""".split())
+effects contents rules causes duties responsibilities warnings advantages disadvantages measurements contacts deadlines activities toppings errors
+findings results takeaways demands wishes list checklist gear""".split())
 # these also stand before another noun ("menu prices", "recipe books"), so the next word has to look like an item
 _LOOSE = frozenset("""agenda menu recipe equipment inventory itinerary homework plan plans parts tools order orders workout books songs movies guests rooms
 to-do schedule clothes furniture""".split())
@@ -43,10 +44,11 @@ def _words(text: str) -> list[re.Match[str]]:
 
 
 _NO_NAME = frozenset("good great nice bad no any many few more most some other such these those this that all both same different".split())
+_VERBS_TOO = frozenset("features notes issues orders plans drinks steps highlights benefits lists books rooms guests parts".split())
 _NOUNS_TOO = frozenset("study repair work visit call test paint order cook travel move plan check list record drill".split())
 
 
-def _core(low: list[str]) -> int:
+def _core(low: list[str], said: list[str]) -> int:
     """How many words the name of the list takes, 0 when it is none: "packing list", "things to bring", "what we still need"."""
     if low[:2] == ["things", "to"] and low[2:3] and low[2] in _TO_DO:
         return 4 if low[2] == "pick" and low[3:4] == ["up"] else 3
@@ -62,6 +64,11 @@ def _core(low: list[str]) -> int:
     if low[:1] and (low[0] in _NO_NAME or low[0] in ORDERS and not (low[0].endswith("ing") and len(low[0]) > 5) and low[0] not in _NOUNS_TOO):
         return 0  # "Good questions.", "Bring snacks."
     for k in range(min(3, len(low))):
+        if k and low[k] in _VERBS_TOO and low[0] not in ("next", "main", "daily", "first", "last", "final", "key") and low[k + 1:k + 2] and low[k + 1] not in _LINKS and len(said) > k + 1:
+            return 0  # "The app features a parser, ..."
+        if k and low[0].endswith("ing") and low[0] not in ("shopping", "packing", "baking", "camping", "reading", "cleaning", "wedding", "hiking", "sewing", "painting") and (
+                low[k] in ("questions", "issues", "tasks", "notes", "goals", "tools", "bugs", "plans")):
+            return 0  # "Answering questions, helping others, ..."
         if low[k] in _NAMES_FOR_IT and not (low[k + 1:k + 2] and low[k + 1] in ("list", "items", "supplies", "ideas", "gear")):
             return k + 1
         if k and low[k] in _PLACES:
@@ -94,8 +101,10 @@ def _starts_item(words: list[str], k: int, orders: bool, *, sure: bool = False) 
     if plain(before) in PREPOSITIONS | DETERMINERS | CONJUNCTIONS | TITLES or before.endswith("'s"):
         return False
     after = words[k + 1] if k + 1 < len(words) else ""
+    if k == 1 and w[0].isupper() and not w.isupper() and after[:1].islower() and plain(before) in _LOOSE:
+        return True  # "Menu Clam chowder, ..."
     named = before[0].isupper() and not before.isupper() and k > 1  # "for Norway wool socks", "for Norway Wool socks"
-    if named and low not in FUNCTION_WORDS | _ENDS and (w[0].islower() or after[:1].islower() and plain(after) not in FUNCTION_WORDS | _ENDS
+    if named and low not in FUNCTION_WORDS | _ENDS and (w[0].islower() or after[:1].islower() and plain(after) not in (FUNCTION_WORDS | _ENDS) - DETERMINERS
                                                         or low in ORDERS):
         return True
     if low in _NEW and not sure:
@@ -115,9 +124,9 @@ def split(text: str) -> tuple[str, str] | None:
     found = _words(text[begin:])
     said = [m.group(0) for m in found]
     low = [plain(w) for w in said]
-    n = _core(low)
-    if not n:
-        return None
+    n = _core(low, said)
+    if not n or any(not re.search(r"\w", w) for w in said):
+        return None  # "Notes ----- This function ..."
     mark = text[begin + found[-1].end():][:1]
     body = text[begin + found[-1].end():].lstrip(" ,.:")
     pieces = [plain(p.split()[0]) for p in re.split(r"[,.] (?:and )?", body) if p.split()]
@@ -126,6 +135,8 @@ def split(text: str) -> tuple[str, str] | None:
     def cut(k: int) -> tuple[str, str]:
         return text[: begin + found[k - 1].end()], text[begin + found[k].start():]
 
+    if body and not re.match(r"[\w\"'(]", body) or not re.search(r"\w", body) and body:
+        return None
     whole = (text[: begin + found[-1].end()], body)
     k = n
     if k == len(low):
@@ -177,4 +188,6 @@ def split(text: str) -> tuple[str, str] | None:
         return None if low[k].endswith("s") or low[k] in ORDERS | PAST else UNSURE
     if _goes_on(said[k]) and not (orders and low[k] in ORDERS):
         return None  # "Ingredients matter", "Symptoms usually start with ..."
+    if said[k][0].islower() and not _starts_item(said, k, orders) and not _is_known(pieces[:1]) and low[n - 1] != "list" and low[0] not in ("things", "what", "to"):
+        return UNSURE  # "Priorities shift, people leave": is the next word an item or a verb?
     return cut(k)
