@@ -1053,6 +1053,8 @@ def _fits(item: str, lead: str) -> bool:
         return False
     if low[0] == "like":
         return False
+    if low[0] == "her" and len(low) > 1:
+        low = low[1:]
     if low[0] in ORDERS or _SAYS_MORE.search(lead) and low[0] not in _LINKING:
         return True
     if low[0] in PRONOUNS | AUXILIARIES | MODALS | PREPOSITIONS or len(low) > 9 or set(low[1:]) & (AUXILIARIES | MODALS | PAST - {"left", "felt"} | {"need", "went", "won"}):
@@ -1071,7 +1073,7 @@ def _below(lead: str, parts: list[str]) -> tuple[list[str], int]:
     if "," in first and not first.endswith("?") or "question" in lead.lower() and "," in first:
         items = _split_items(first.rstrip("?"))[0]
         says = [bool(AUXILIARIES & {plain(w) for w in it.split()}) for it in items]
-        if plain(items[0].split()[0]) in PRONOUNS:
+        if plain(items[0].split()[0]) in PRONOUNS - {"her"}:
             return [], 0  # "Notes in hand, he walked up, smiled, and began."
         if any(says) and sum(says) * 2 < len(says) and says[-1] and max(len(it.split()) for it in items) > 4:
             return [], 0  # "Notes: the graph, the nodes, and the edges are shared"
@@ -1132,7 +1134,7 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
             items, n = ([], 0) if unmarked else _below(head[0], ([head[1]] if head[1] else []) + parts[i + 1:]) if head[1] or i + 1 < len(parts) else ([], 0)
             if items:
                 found, used = (head[0], items), n + (not head[1])
-        if not found and head != headings.UNSURE:
+        if not found and (head != headings.UNSURE or ":" in s):
             found = _enumeration(s, where, leadin_re)
         if head == headings.UNSURE and ":" not in s:  # the first item cannot be told from the heading: no list
             prose += (" " if prose else "") + s

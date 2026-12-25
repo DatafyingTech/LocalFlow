@@ -94,6 +94,11 @@ def _goes_on(word: str) -> bool:
     return word[0].islower() and (low in _SAYS | AUXILIARIES | MODALS | PAST or low.endswith("ed") and len(low) > 4)
 
 
+def _sentence(verb: str) -> tuple[str, str] | None:
+    """ "The options are red, blue, and green" may still be a list, "ingredients matter, ..." is none."""
+    return None if verb in ("is", "are", "was", "were", "include", "includes") else UNSURE
+
+
 def _starts_item(words: list[str], k: int, orders: bool, *, sure: bool = False) -> bool:
     """Does an item begin at word k? The word before it is the last one of the heading. `sure`: only by an amount, a capital
     after small letters, an order; not because the word is a known thing."""
@@ -164,6 +169,8 @@ def split(text: str) -> tuple[str, str] | None:
         k += 1
         while k < len(low) and low[k] in DETERMINERS | {"next", "first", "new"} and low[k + 1:]:
             k += 1
+        if low[k:] and low[k].endswith("ing") and low[k + 1:k + 2] and low[k + 1] in DETERMINERS and low[k + 2:]:
+            k += 2  # "steps for closing the shop"
         if k >= len(low):
             return UNSURE
         for j in range(k + 1, min(k + 4, len(low))):
@@ -173,7 +180,7 @@ def split(text: str) -> tuple[str, str] | None:
                 return cut(j)  # "Recipe for apple cake 3 apples": not at "cake"
         for j in range(k + 1, len(low)):
             if _goes_on(said[j]) and not (orders and low[j] in ORDERS):
-                return None
+                return _sentence(low[j])
             if _starts_item(said, j, orders):
                 if mark and len(low) == k + 2 and j == k + 1 and said[j].isalpha() and said[j - 1][0].islower() and said[j][0].islower() and (
                         low[j] not in ORDERS or not orders) and low[j] not in FUNCTION_WORDS:
@@ -187,7 +194,7 @@ def split(text: str) -> tuple[str, str] | None:
     if low[k - 1] in _LOOSE | _PLACES and not _starts_item(said, k, orders):
         return None if low[k].endswith("s") or low[k] in ORDERS | PAST else UNSURE
     if _goes_on(said[k]) and not (orders and low[k] in ORDERS):
-        return None  # "Ingredients matter", "Symptoms usually start with ..."
+        return _sentence(low[k])  # "Ingredients matter", "Symptoms usually start with ..."
     if said[k][0].islower() and not _starts_item(said, k, orders) and not _is_known(pieces[:1]) and low[n - 1] != "list" and low[0] not in ("things", "what", "to"):
         return UNSURE  # "Priorities shift, people leave": is the next word an item or a verb?
     return cut(k)
