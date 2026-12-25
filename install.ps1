@@ -8,7 +8,7 @@ What it does:
   3. offers an optional AI model for rewording (Ollama, 3.3 GB); the answer defaults to no
   4. writes config.yaml (from config.example.yaml when present)
   5. downloads the speech model (0.5 to 2.5 GB, one time) into .\models and runs the smoke test
-  6. runs the unit tests
+  6. checks that every part of the program can be loaded
 
 Everything is idempotent: re-running skips work that is already done.
 
@@ -741,10 +741,11 @@ if ($wantAuto) {
 }
 
 # ---------------------------------------------------------------- 7. tests
-Step "Running unit tests"
-& $venvPy -m pytest -q tests
-if ($LASTEXITCODE -ne 0) { Die "The unit tests failed." "That is a bug - please open an issue and paste the output above." }
-Ok "tests passed"
+Step "Checking the program"
+Push-Location -LiteralPath $root
+try { & $venvPy -c "from localflow import ahead, call, captions, cleanup, cohere, dotart, inject, notesmodel, tour, ui, voice, __main__" } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0) { Die "A part of LocalFlow cannot be loaded." "That is a bug - please open an issue and paste the output above." }
+Ok "every part can be loaded"
 
 # ---------------------------------------------------------------- 7b. restart after an update
 $restarted = $false

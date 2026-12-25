@@ -61,7 +61,10 @@ def test_repo_is_derived_from_the_configured_model(tmp_path):
     assert whisper_model_repo(cfg(tmp_path, "not-a-model")) == ""
 
 
-def test_engine_name_defaults_to_parakeet(tmp_path):
+def test_engine_name_defaults_to_parakeet(monkeypatch):
+    from localflow import cohere
+
+    monkeypatch.setattr(cohere, "installed", lambda: False)  # a finished install has it
     assert engine_name({"asr": {}}) == "parakeet"
     assert engine_name({"asr": {"engine": "WHISPER"}}) == "whisper"
 

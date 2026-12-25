@@ -304,7 +304,7 @@ def test_pause_while_a_busy_card_is_being_tried(pair, monkeypatch):
 def test_which_engine_is_made(nvidia, monkeypatch):
     from localflow import config
 
-    cfg = {"asr": dict(config.DEFAULTS["asr"])}
+    cfg = {"asr": {**config.DEFAULTS["asr"], "engine": "parakeet"}}
     monkeypatch.setattr(asr, "model_is_cached", lambda c: True)
     e = asr.create_engine(cfg)
     assert isinstance(e, WithSpare) and e.name == "parakeet" and e.quant is None and e.need_mb > 2500

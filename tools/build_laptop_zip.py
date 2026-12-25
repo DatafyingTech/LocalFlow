@@ -1,7 +1,7 @@
 """Build the ZIP for computers without an NVIDIA card: python tools/build_laptop_zip.py [output folder] [--team NAME]
 
 `--team` presets the name under the e-mails after a call, for a ZIP that is only for one team. Do not publish that one.
-It holds the committed program files, a setup to double-click, and only the tests that the installer runs.
+It holds the committed program files, a setup to double-click, and only the speech test that the installer runs.
 """
 from __future__ import annotations
 
@@ -16,9 +16,6 @@ ROOT = Path(__file__).resolve().parent.parent
 LEFT_OUT = ("android/", "docs/", "packaging/", "tests/", ".github/", "tools/record_demo.py", "tools/build_laptop_zip.py",
             ".gitattributes", ".gitignore", "update.bat")
 TESTS = ("tests/__init__.py", "tests/smoke_asr.py")
-LOADS = '''def test_the_program_can_be_loaded():
-    from localflow import ahead, call, captions, cleanup, dotart, ui  # noqa: F401
-'''
 CRLF = (".bat", ".ps1", "FIRST.txt")
 
 
@@ -41,7 +38,6 @@ def build(out: Path, team: str = "") -> Path:
         for name, data in files.items():
             if name in TESTS or not name.startswith(LEFT_OUT):
                 add(f"program/{name}", data)
-        add("program/tests/test_loads.py", LOADS.encode())
         here = "packaging/laptop/"
         add("program/Uninstall LocalFlow.bat", files[here + "Uninstall LocalFlow.bat"])
         add("program/tools/uninstall.ps1", files[here + "uninstall.ps1"])
