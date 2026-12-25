@@ -776,6 +776,8 @@ def _titled(lead: str, items: list[str], question: bool) -> list[str]:
         return items  # "Tools we need on the truck, a circular saw, ..."
     if set(low) & (AUXILIARIES | MODALS | PRONOUNS | CONJUNCTIONS - {"since"}):
         return []
+    if len(low) < 4 and len(items) > 3 and not whole and _all_goods(items) and not _known(low[-1]) and low[0] not in FUNCTION_WORDS | VERBS:
+        return items  # "Hardware store, sandpaper, masking tape, primer, two paint rollers"
     if not known and not (low[0].endswith("s") and low[0] not in FUNCTION_WORDS | VERBS):
         return []
     if lead.split()[-1][0].isupper() and items[0][0].isupper():
@@ -787,6 +789,15 @@ def _titled(lead: str, items: list[str], question: bool) -> list[str]:
     if known:
         return items if len(low) > 1 or len(items) > 3 else []
     return items if len(items) > 3 and len(low) > 2 and low[1] in ("for", "to", "since", "from", "on") and not whole else []
+
+
+def _known(name: str) -> bool:
+    return name.lower() in GOODS or name.lower() + "s" in GOODS
+
+
+def _all_goods(items: list[str]) -> bool:
+    """Are most of these things that people put on lists?"""
+    return sum(_known(it[_AMOUNT.match(it).end():]) for it in items) * 3 >= len(items) * 2
 
 
 _NOTES = re.compile(r"^(?:things to (?:tell|ask|say|know|remember)\b[\w' ]{0,30}|(?:(?:my|our|some|the) )?(?:[a-z]+ )?(?:notes|issues|questions|reminders|bugs|"
@@ -867,6 +878,11 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
             more = list(itertools.takewhile(lambda p: p.endswith("?"), parts[i + 1:]))
             if len(more) > 1:
                 found, used = (asked.group(1), [asked.group(2), *more]), 1 + len(more)
+        if not found and i + 1 < len(parts) and s.endswith(".") and len(s.split()) < 4 and not {plain(w) for w in s.split()} & (
+                FUNCTION_WORDS | VERBS) and not _known(s.rstrip(".").split()[-1]):
+            goods = _split_items(parts[i + 1])[0]
+            if len(goods) > 3 and _all_goods(goods):
+                found, used = (s.rstrip("."), goods), 2  # "Toiletries. Toothbrush, toothpaste, shampoo, and a razor."
         if not found and i + 1 < len(parts):
             notes = _under_notes(s, parts[i + 1:])
             if notes:

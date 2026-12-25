@@ -5,6 +5,7 @@ only a known thing can be told from the next one. A word that also joins with th
 from __future__ import annotations
 
 GOODS = frozenset("""
+soap dish|razor blades|cotton swabs|q-tips|makeup remover|nail clippers|comb|contact solution|turkey club|veggie wrap|fish tacos|club sandwich|grilled cheese|
 milk|eggs|egg|bread|butter|cheese|yogurt|rice|pasta|spaghetti|noodles|flour|sugar|salt|pepper|honey|jam|cereal|oatmeal|coffee|tea|water|beer|wine|
 soda|bacon|ham|sausage|sausages|chicken|beef|pork|turkey|fish|salmon|tuna|shrimp|apples|bananas|oranges|grapes|strawberries|blueberries|lemons|limes|
 pears|peaches|avocados|tomatoes|potatoes|onions|garlic|carrots|celery|lettuce|spinach|broccoli|cucumbers|mushrooms|peppers|corn|beans|peas|cabbage|

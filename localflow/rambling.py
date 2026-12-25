@@ -77,7 +77,7 @@ _CLAUSE_STARTS = {"if", "when", "while", "because", "after", "before", "once", "
 _SEARCHING = {"don't", "think", "guess", "mean", "forget", "forgot", "know", "can't", "wonder"}  # "the, I don't know, the blue one"
 _CALLS = {"thank", "come", "stop", "look", "hurry", "go", "wait", "bye", "knock", "ha", "la"}  # "come on, come on"
 _SMALL = (DETERMINERS | PREPOSITIONS | PRONOUNS | MODALS | AUXILIARIES | {"because", "if", "when", "what", "how", "so",
-          "want", "think", "need", "know", "maybe", "just"}) - {"over"}
+          "want", "think", "need", "know", "maybe", "just", "said"}) - {"over"}
 _SAID = re.compile(r"[\w'\u2019]+(?:[-.,:/@&][\w'\u2019]+)*")
 _PAUSE = re.compile(r"\s*(?:,|\.\.\.|\u2026|\s[-\u2013\u2014]+(?=\s)|\u2014)\s*")
 
@@ -198,9 +198,23 @@ def _new_start(w: _Words, j: int) -> int | None:
         return begin  # "The kids want, the kids wanted to stay", "What time does, what time do", "He told me, he told us that"
     if last == "to" and n > 2 and old[0].split("'")[0] == low[new] in _SUBJECTS and low[new + 1] in asks and low[new + 2: new + 4] == old[-2:]:
         return begin  # "We're going to, we were going to paint"
+    if n > 1 and "'" in "".join(low[begin: new + n + 2]):
+        long = _spelled_out(old)
+        if len(long) > 2 and _spelled_out(low[new: new + n + 2])[: len(long)] == long:
+            return begin  # "The report isn't, the report is not finished", "I would love to, I'd love to help"
+    if n > 1 and low[new] == old[0] and _with_one_more(old, low[new: new + n + 1]):
+        return begin  # "I ordered, I already ordered the paint"
+    if n > 2 and same == n - 1 and w.runs(new, new + n) and (last in _HOW_MANY or is_number(last) and is_number(low[new + n - 1])):
+        return begin  # "We don't have any, we don't have enough chairs", "There are three, there are four boxes"
+    if n > 2 and same == n - 1 and last in _MUSING and low[new + n - 1] in _MUSING:
+        return begin  # "I was thinking, I was wondering if ..."
     if n > 2 and same == n - 1 and low[new + n - 1].startswith(last + "'"):
         return begin  # "Let me know when you, let me know when you're on your way"
-    if n == 2 and old[0] in asks and last in you and low[new] in asks and low[new + 1] in you | {"this", "that", "there", "the"}:
+    if n == 3 and old[0] in asks and old[1] in you and last in _TAKES_MORE and low[new] in asks and low[new + 1] in you and w.runs(new, new + 3):
+        return begin  # "Do you want, would you like some tea?"
+    if n == 3 and old[0] in _ARTICLES and old[0] == low[new] and last in PREPOSITIONS and low[new + 2] == last and w.runs(new, new + 3):
+        return begin  # "The guy from, the woman from the bank"
+    if n == 2 and old[0] in asks and last in you | {"there"} and low[new] in asks and low[new + 1] in you | {"this", "that", "there", "the"}:
         return begin  # "Do you, have you heard back from them?"
     if 1 < n < 4 and w.runs(new, new + 3) and old[0] in asks and old[1] in you and last in you | {"still", "maybe", "just"} and low[new] in (
             _SUBJECTS | {"i'd", "i'll", "i'm", "what", "when", "where", "how", "why", "do", "can", "could", "is", "are"}):
@@ -264,6 +278,27 @@ _SOFTER = {("can", "could"), ("will", "would"), ("may", "might"), ("should", "co
 _WEAKER = {("should", "might"), ("must", "should"), ("can", "should"), ("could", "should"), ("would", "could"), ("could", "might")}
 _BE = {"is", "are", "was", "were"}
 _TAKES_MORE = {"get", "have", "want", "need", "take", "make", "find"}
+
+
+_HOW_MANY = {"any", "some", "many", "much", "enough", "several", "no", "every", "each"}
+_MUSING = {"thinking", "wondering", "hoping", "going", "trying", "saying", "looking", "planning", "wanting"}
+_BETWEEN = {"already", "ever", "just", "actually", "probably", "exactly", "only", "finally", "recently"}  # not "still" or "always": "she loves him, she still loves him"
+_LONG = {"n't": "not", "'d": "would", "'ll": "will", "'re": "are", "'m": "am", "'ve": "have", "'s": "is"}
+
+
+def _spelled_out(words: list[str]) -> list[str]:
+    """["isn't"] -> ["is", "not"]"""
+    out: list[str] = []
+    for x in words:
+        end = next((e for e in _LONG if x.endswith(e) and len(x) > len(e)), None)
+        out += [{"wo": "will", "ca": "can"}.get(x[: -len(end)], x[: -len(end)]), _LONG[end]] if end else [x]
+    return out
+
+
+def _with_one_more(old: list[str], new: list[str]) -> bool:
+    """Is `new` the same words with one adverb more ("I ordered", "I already ordered")?"""
+    k = next((k for k, (a, b) in enumerate(zip(old, new)) if a != b), None)
+    return k is not None and (new[k] in _BETWEEN or new[k] == "really" and old[-1] in VERBS) and new[:k] + new[k + 1:] == old
 
 
 def _slip(a: str, b: str) -> bool:

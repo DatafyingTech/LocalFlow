@@ -148,7 +148,10 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
             if lead and trail == ",":
                 if re.match(r"(?:like|you know),", text[m.end():]):
                     return ", "  # another filler follows
-                if _OPENING.search(before) or _between_items(text, m.start(), m.end()):
+                clause = re.split(r"[.!?,;\n]", before)[-1].split()
+                follow = re.match(r"([\w'’]+)(,?)", text[m.end():])
+                again = follow and clause and (plain(follow.group(1)) == plain(clause[0]) and len(clause) > 1 or plain(follow.group(1)) in ("no", "sorry", "wait") and follow.group(2))
+                if again or _OPENING.search(before) or _between_items(text, m.start(), m.end()):  # "we might have to, uh, we might need to"
                     return ", "  # "Hi Karen, um, thanks"
                 return " "  # "I think, uh, we" -> "I think we"
             return " " if lead is None else lead
