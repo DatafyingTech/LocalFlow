@@ -188,6 +188,16 @@ def _new_start(w: _Words, j: int) -> int | None:
     you = _SUBJECTS | {"you", "it"}
     if n == 3 and same >= 2 and old[0] in ("where", "when", "what", "how", "why", "who") and old[1] in asks | {"did", "do", "does"} and last in you:
         return begin  # "Where did you, where did we park?"
+    if n == 2 and old[0] == low[new] == "there" and last in _BE and low[new + 1] in _BE and w.runs(new, new + 3):
+        return begin  # "There is, there are three boxes left"
+    if n == 3 and same == 2 and old[0] in asks and old[1] in you and last in VERBS and low[new + 2] in VERBS and w.runs(new, new + 3):
+        return begin  # "Can you send, can you forward me the contract?"
+    if n > 2 and same == n - 1 and w.runs(new, new + n) and (
+            low[new + n - 1] in (last + "ed", last + "d", last + "s") or last in {"does", "do", "did"} and low[new + n - 1] in {"does", "do", "did"}
+            or n == 3 and old[0] in _SUBJECTS and {last, low[new + 2]} <= {"me", "us", "him", "her", "them", "you"}):
+        return begin  # "The kids want, the kids wanted to stay", "What time does, what time do", "He told me, he told us that"
+    if last == "to" and n > 2 and old[0].split("'")[0] == low[new] in _SUBJECTS and low[new + 1] in asks and low[new + 2: new + 4] == old[-2:]:
+        return begin  # "We're going to, we were going to paint"
     if n > 2 and same == n - 1 and low[new + n - 1].startswith(last + "'"):
         return begin  # "Let me know when you, let me know when you're on your way"
     if n == 2 and old[0] in asks and last in you and low[new] in asks and low[new + 1] in you | {"this", "that", "there", "the"}:

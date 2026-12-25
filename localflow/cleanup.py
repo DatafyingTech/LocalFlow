@@ -25,7 +25,7 @@ from .jargon import correct_jargon
 from .numerals import in_digits
 from .rambling import drop_repeats, tidy_rambling
 from .spoken import spoken_punctuation
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, MONTHS, PAST, PREPOSITIONS, PRONOUNS, TITLES, WEEKDAYS, _set, is_abbreviation,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, MONTHS, PAST, PREPOSITIONS, PRONOUNS, TITLES, VERBS, WEEKDAYS, _set, is_abbreviation,
                     is_number, plain, sentence_ends, two_clauses, upper_first)
 
 # Said twice in a row, these are always a stutter.
@@ -42,7 +42,7 @@ _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
 _ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until", "honestly", "basically", "anyway"}
 _GOES_ON = PRONOUNS | DETERMINERS | AUXILIARIES | {"yeah", "so", "what", "how", "when", "where", "did", "do", "can", "could", "would", "here's"}
 # with a pause between them: words that nobody says twice for effect ("very, very", "never, never" and "no, no" are not here)
-_PAUSED = _set("""at for of with without to from about into between during against after before than as unless although though while whereas
+_PAUSED = _set("""at for of with without to from about into between during against behind beside near above below across along toward after before than as unless although though while whereas
 whether until since any every just also already usually probably normally generally possibly apparently currently recently eventually
 originally actually basically honestly obviously hopefully certainly mostly mainly especially often sometimes perhaps maybe
 needs wants has goes says looks works makes takes gets comes seems costs knows thinks means keeps
@@ -156,7 +156,7 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
         # set off on both sides these two are fillers as well: "he said that, like, the parts are late"
         text = re.sub(r"(?<=\w)(?:,? like, you know,|, like,|, you know,(?: like,)?) (?=\w)", _drop_aside, text)
         # "he had like a really bad cold": nothing is compared after these verbs; "the rent is, I mean, higher"
-        text = re.sub(r"(?i)\b((?:have|has|had|need|needs|needed|want|wants|wanted|got|bought|brought) )like (?=(?:a|an|some)\b(?! (?:hole|dog)\b))", r"\1", text)
+        text = re.sub(r"(?i)\b((?:have|has|had|need|needs|needed|want|wants|wanted|got|bought|brought) )like (?=(?:a|an|some|this \w+|these \w+)\b(?! (?:hole|dog)\b)[^,.]* )", r"\1", text)
         text = re.sub(r"(?i)\b(is|are|was|were|it's|be|been), i mean, (?=(\w+))",
                       lambda m: m.group(0) if m.group(2).lower() in AUXILIARIES | MODALS | DETERMINERS | PRONOUNS else m.group(1) + " ", text)
     for ph in phrases:
@@ -196,7 +196,8 @@ def _drop_aside(m: re.Match) -> str:
     if "like" in said:
         inserted = before not in _BE | PREPOSITIONS and re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
         verb = follow in MODALS | AUXILIARIES | {"just", "totally", "literally", "really", "completely", "actually"}  # "so I, like, couldn't hear"
-        verb = verb or before in PRONOUNS and (follow in PAST or follow.endswith("ed"))  # "and then he, like, left"
+        verb = verb or before in PRONOUNS and (follow in PAST or follow.endswith("ed")) or (  # "and then he, like, left", "can you, like, give me"
+            follow in VERBS and re.search(r"(?i)\b(?:can|could|would|will|did|do) (?:you|we|i|they|he|she)$", text[: m.start()]))
         if (before in PRONOUNS and not verb or before == "like" or _SENSES.search(before) or follow in _COMPARED or inserted
                 or before in _BE and follow in DETERMINERS and not re.search(r"\b(?:it|he|she|they|this|that) \w+$|'s$", text[: m.start()])):
             return m.group(0)
@@ -235,8 +236,12 @@ def _paused_stutter(w: str, before: str, rest: str) -> bool:
         return follow not in _PLACES and not re.match(r"(?:[ \t]+[\w'’]+){1,2}(?:[.,;!?]|$)", rest)  # "I heard something, something strange."
     if w in _PAUSED:
         return True
-    if w in _AFTER_SUBJECT:
-        return last in ("i", "he", "she", "we", "they")
+    if w in _AFTER_SUBJECT or w in PAST or w.endswith("ed"):
+        return last in ("i", "he", "she", "we", "they", "nobody", "somebody", "everybody") and follow != "and"
+    if w in MODALS - {"never", "not"}:  # "the package should, should arrive"
+        return last not in PRONOUNS | DETERMINERS | CONJUNCTIONS and follow not in PRONOUNS and "?" not in re.split(r"[.!\n]", rest)[0] and before[-1:].isalpha()
+    if last in MODALS | {"to"} and w in VERBS and last != "not":
+        return follow in PREPOSITIONS | DETERMINERS | PRONOUNS | {"more", "some", "any"}  # "we need to order, order more paper"
     # "Our landlord, landlord is coming": the subject of the clause, and then its verb
     clause = re.split(r"[.!?;,\n]", before)[-1].split()
     return len(clause) == 1 and plain(clause[0]) in DETERMINERS and follow in AUXILIARIES | MODALS and w not in FUNCTION_WORDS
@@ -258,7 +263,8 @@ def collapse_repeats(text: str) -> str:
             follow = (re.match(r"[ \t]+([\w'’]+)", m.string[m.end():]) or ["", ""])[1].lower()
             if w in ("so", "okay", "ok", "hey") and follow in _GOES_ON:
                 return m.group(1)  # "So so the thing is", but "So, so many people"
-        if w in ("when", "where", "that") and "," in m.group(0) and re.match(r"[ \t]+(?:i|he|she|we|they|you|it)\b", m.string[m.end():]):
+        if w in ("when", "where", "that") and "," in m.group(0) and re.match(
+                r"[ \t]+(?:[Ii]|he|she|we|they|you|it|the|my|our|your)\b", m.string[m.end():]):
             return m.group(1)  # "it trips when, when she runs the dryer"
         if "," in m.group(0):
             if _paused_stutter(w, before, m.string[m.end():]):

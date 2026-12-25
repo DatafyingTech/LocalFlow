@@ -190,6 +190,8 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     single = len(nxt_raw) == 1 and h.mode in ("spaced", "join", "punct")
     if p1 in _ABOUT_THE_WORD or nxt in _THING_AFTER:
         return False
+    if h.phrase == "dash" and nxt and p1 not in DETERMINERS and len(re.findall(r"\bdash\b", text, re.IGNORECASE)) > 2:
+        return True  # it announces items: "what I need from you dash signed lease dash proof of income dash ..."
     if p1 == "one" and p2 in {"least", "exactly", "only", "just", "than", "with", "the", "most"}:
         return False
     if p1 in DETERMINERS:

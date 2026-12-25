@@ -81,36 +81,6 @@ KINDS: dict[str, frozenset[str]] = {
                  "teaspoons minutes hours days weeks months years seconds dollars cents euros"),
 }
 
-# Groceries that are often said without a pause between them ("milk eggs bread and orange juice"). Words that join
-# with the one before them (soup, sauce, juice, oil) are only here together with it.
-GOODS = frozenset("""
-milk|eggs|egg|bread|butter|cheese|yogurt|rice|pasta|spaghetti|noodles|flour|sugar|salt|pepper|honey|jam|cereal|oatmeal|coffee|tea|water|
-beer|wine|soda|bacon|ham|sausage|sausages|chicken|beef|pork|turkey|fish|salmon|tuna|shrimp|apples|bananas|oranges|grapes|strawberries|
-blueberries|lemons|limes|pears|peaches|avocados|tomatoes|potatoes|onions|garlic|carrots|celery|lettuce|spinach|broccoli|cucumbers|
-mushrooms|peppers|corn|beans|peas|cabbage|zucchini|ginger|basil|parsley|cilantro|ketchup|mustard|mayonnaise|mayo|vinegar|pickles|olives|
-nuts|almonds|crackers|cookies|chocolate|popcorn|bagels|tortillas|buns|napkins|detergent|soap|shampoo|conditioner|toothpaste|deodorant|
-batteries|sponges|bleach|diapers|wipes|tissues|matches|candles|charcoal|ice|orange juice|apple juice|tomato sauce|soy sauce|hot sauce|
-olive oil|vegetable oil|peanut butter|cream cheese|sour cream|ice cream|whipped cream|cottage cheese|ground beef|ground turkey|
-chicken breast|chicken breasts|chicken thighs|potato chips|tortilla chips|hot dogs|hot dog buns|hamburger buns|green onions|red onions|
-green beans|black beans|sweet potatoes|bell peppers|baby spinach|baking soda|baking powder|brown sugar|maple syrup|almond milk|oat milk|
-soy milk|toilet paper|paper towels|paper plates|dish soap|hand soap|laundry detergent|trash bags|garbage bags|light bulbs|dog food|cat food|
-cat litter|coffee filters|cumin|turmeric|cardamom|sumac|paprika|cinnamon|nutmeg|oregano|thyme|rosemary|curry powder|chili powder|bay leaves|cloves|
-vanilla|mint|dill|sage|chives|mackerel|haddock|squid|mussels|cod|trout|crab|lobster|clams|scallops|sardines|anchovies|halibut|
-pencils|pens|erasers|glue|scissors|rulers|crayons|markers|notebooks|folders|binders|glue sticks|index cards|construction paper|sticky notes|
-printer paper|paper clips|staples|highlighters|envelopes|stamps|sticky tape|colored pencils|pencil sharpener|lunch box|
-toothbrush|charger|passport|sunglasses|swimsuit|sunscreen|socks|underwear|pajamas|sandals|sneakers|jeans|t-shirts|sweater|raincoat|hat|gloves|
-scarf|towel|towels|flashlight|tent|sleeping bag|sleeping bags|bug spray|first aid kit|water bottle|phone charger|rain jacket|hiking boots|
-running shoes|tripod|lens cloth|spare battery|memory cards|memory card|headphones|laptop|umbrella|hairbrush|razor|razors|mouthwash|dental floss|
-body wash|hand sanitizer|lotion|pacifier|bottles|baby food|baby wipes|blanket|blankets|pillow|pillows|bibs|onesies|
-wood glue|sandpaper|wall anchors|paint rollers|paint brushes|painter's tape|duct tape|electrical tape|masking tape|nails|screws|wood screws|bolts|
-washers|hammer|screwdriver|pliers|wrench|tape measure|drill bits|zip ties|extension cord|caulk|spackle|primer|drop cloth|work gloves|
-potting soil|mulch|fertilizer|grass seed|garden hose|balloons|streamers|cups|plates|forks|spoons|knives|paper cups|plastic cups|tablecloth|cake|
-ice cubes|squash|pretzels|popsicles|eggplant|leeks|radishes|beets|turnips|parsnips|pumpkin|plums|cherries|kiwis|melons|cantaloupe|apricots|figs|dates|raisins|walnuts|pecans|cashews|
-peanuts|oats|granola|quinoa|couscous|tofu|hummus|salsa|guacamole|feta|mozzarella|parmesan|cheddar|ravioli|macaroni|lasagna noodles|breadcrumbs|yeast|
-cornstarch|cocoa powder|chocolate chips|marshmallows|graham crackers|pancake mix|waffles|croissants|muffins|donuts|pita bread|garlic bread|
-soap bars|juice boxes|sparkling water|iced tea|lemonade|cranberry juice|tomato paste|chicken broth|fish sticks|frozen peas|frozen pizza|cauliflower|asparagus|watermelon|pineapple|mangoes|raspberries|kale|lentils|chips|aluminum foil|plastic wrap
-""".replace("\n", "").split("|"))
-
 TITLES = _set("mr mrs ms miss dr prof professor sir madam father sister pastor judge captain coach uncle aunt")
 _ABBREVIATIONS = _set("mr mrs ms dr prof st jr sr vs etc inc ltd corp co dept approx ave blvd rd apt e.g i.e a.m p.m ph.d")
 _CAN_END = _set("etc inc ltd corp co jr sr a.m p.m ph.d")  # an abbreviation that may also be the last word of a sentence
