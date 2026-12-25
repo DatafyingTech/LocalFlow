@@ -1135,20 +1135,27 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
 
     while i < len(parts):
         s = parts[i]
-        found, used = None, 1
+        found, used, named = None, 1, False
         head = headings.split(s)
         if head and head != headings.UNSURE and ":" not in s:
             unmarked = head[1] and s[len(head[0]):][:1] == " " and head[1][0].islower() and len(head[1].split(",")[0].split()) > 5
             items, n = ([], 0) if unmarked else _below(head[0], ([head[1]] if head[1] else []) + parts[i + 1:]) if head[1] or i + 1 < len(parts) else ([], 0)
             if items:
-                found, used = (head[0], items), n + (not head[1])
-        if not found and (head != headings.UNSURE or ":" in s):
+                found, used, named = (head[0], items), n + (not head[1]), True
+        opening = None if found or where == "chat" else headings.split_opening(s)
+        inside = opening and opening[1] and s[len(opening[0]):][:1] == " "  # the border was found without a mark: surer than the first comma
+        if not found and not inside and (head != headings.UNSURE or ":" in s):
             found = _enumeration(s, where, leadin_re)
-        if not found and where != "chat" and (opening := headings.split_opening(s)):
+        if not found and opening:
             items, n = _any_items(([opening[1]] if opening[1] else []) + parts[i + 1:]) if opening[1] or i + 1 < len(parts) else ([], 0)
             joined_or = re.search(r"\bor [^,.]*\.?$", opening[1] or "")  # "check the type for a series, an index, or a frame"
             if not joined_or and headings.alike(opening[0], items, "," in s):
                 found, used = (opening[0], items), n + (not opening[1])
+        if found and s.startswith(found[0]) and s[len(found[0]):][:1] in (",", " ", ".") and headings.holds_an_item(
+                found[0], s[len(found[0]):].strip(" ,."), named or s[len(found[0]):] == "."):
+            found, head = None, headings.UNSURE
+        if found and used == 1 and s.startswith(found[0] + ",") and headings.ends_a_sentence(found[1]):
+            found, head = None, headings.UNSURE
         if head == headings.UNSURE and ":" not in s:  # the first item cannot be told from the heading: no list
             prose += (" " if prose else "") + s
             i += 1
@@ -1181,6 +1188,8 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
             orders, n = _planned(s, parts[i + 1:])
             if orders:
                 found, used = (s.rstrip(".: "), orders), 1 + n
+        if found and s == found[0] + "." and headings.holds_an_item(found[0], known=True):
+            found, used = None, 1  # "Problems with the elevator Stuck doors. A loud hum. ..."
         if found:
             lead, items = found
             last = items[-1].split()
@@ -1225,7 +1234,7 @@ _OPENS = re.compile(
     r"(?:today|nowadays|these days|back then)|(?:one|the next|the following) (?:day|night|morning|evening|week|month|summer|winter|spring|fall|year)|what (?:we|i|they) |after that|thank you|thanks|let me know|please|i'll (?:send|let|be)|i hope|what's left|can you|could you|would you|(?:what|how) about|the (?:other|good|bad|only|main) )\b",
     re.IGNORECASE)
 _GOES_BACK = re.compile(r"^(?:that|that's|this|it|it's|its|they|they're|their|he|he's|she|she's|his|her|which|because|and|but|then|like|just|no|not|or|there's|those|these|"
-                        r"same|even|especially|(?:some|most|many|all|one|two|three|none|both|each|half|neither) of (?:them|it|those|these)|the (?:rest|others)|"
+                        r"same|even|especially|the (?:first|second|third|last|next|other) one|(?:some|most|many|all|one|two|three|none|both|each|half|neither) of (?:them|it|those|these)|the (?:rest|others)|"
                         r"you don't|you can|plus|otherwise|instead|both|neither|only)\b", re.IGNORECASE)
 # says that something else comes now: this counts more than the length
 _ANNOUNCED = re.compile(r"^(?:(?:now|okay|ok|so|and|but|then),? )*(?:next,|on the [\w-]+(?: [\w-]+)? (?:side|front)\b|when it comes to|(?:the |my |our )(?:first|second|third|fourth|next|other|"
@@ -1250,8 +1259,8 @@ def _long_paragraphs(parts: list[str]) -> list[list[str]]:
 
     def gain(i: int) -> float:
         s = parts[i]
-        if re.match(r"(?:so )?(?:the )?first\b", s, re.IGNORECASE):
-            return 1.0  # often right after "there are a few things to settle"
+        if re.match(r"(?:so )?(?:the |my |our )?first(?:ly|,| of all| (?:thing|point|problem|issue|question|topic|reason|step|part|item)\b)", s, re.IGNORECASE):
+            return 0.0  # often right after "there are a few things to settle"
         if _ANNOUNCED.match(s) or _NEW_SUBJECT.match(s) or _NEXT_POINT.match(s):
             return 5.0
         shared = len(words[i] & (words[i - 1] | words[max(0, i - 2)]))
@@ -1261,19 +1270,20 @@ def _long_paragraphs(parts: list[str]) -> list[list[str]]:
             g = 0.3  # "The bees are a sad story.": nobody spoke of them before
         if g < 0 and _GOES_BACK.match(s) or shared and g < 2:
             g -= 2.0
-        if size[i] < 5:
+        if size[i] < 5 and g != 0.3:
             g -= 1.5
         if i > 1 and (size[i - 1] < 20 and _is_opening(parts[i - 1]) or size[i - 1] < 6):
             g -= 2.5  # "On Sunday it rained the whole day. We played cards ...": the first sentence only sets the scene
         return g
 
+    gains = [0.0] + [gain(i) for i in range(1, len(parts))]
     best: list[tuple[float, int]] = [(0.0, 0)]
     for end in range(1, len(parts) + 1):
         options = []
         for start in range(end):
             n = sum(size[start:end])
             cost = 2.5 * ((_SHORT - n) / _SHORT) ** 2 + (2.0 if n < 14 else 0) if n < _SHORT else ((n - _ENOUGH) / 25) ** 2 if n > _ENOUGH else 0.0
-            options.append((best[start][0] - cost + (gain(start) if start else 0), start))
+            options.append((best[start][0] - cost + gains[start], start))
         best.append(max(options))
     cuts, end = [], len(parts)
     while end:

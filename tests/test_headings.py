@@ -162,3 +162,25 @@ def test_an_announced_step_starts_a_paragraph():
         "take the flat for two years.",
         "Finally, the neighbors. We met the woman from the third floor and she was very kind. She told us that the house is quiet."]
     assert clean(" ".join(parts)) == "\n\n".join(parts)
+
+
+@pytest.mark.parametrize("said", [
+    "Colors for the nursery pale yellow, mint green, soft gray, white, and a light blue.",
+    "Evening routine for the baby warm bath, clean pajamas, one short story, and lights out.",
+    "What to pack rain boots, a towel, dry clothes, and a spare rope.",
+    "Allergies in the group peanuts, shellfish, bee stings, and pollen.",
+    "Sounds to record rain on the roof, a train, footsteps on gravel, and a bell.",
+    "Rules for the pool, the gym, the sauna, and the roof are posted at the desk.",
+    "Topics for the interview, the book, and the tour were sent last week.",
+])
+def test_no_list_when_the_heading_may_hold_the_first_item(said):
+    """Without a pause nobody can tell where the heading ends: the sentence stays."""
+    assert clean(said) == said
+
+
+def test_the_first_one_starts_no_paragraph():
+    text = ("We looked at three dogs in the shelter on Saturday and the kids loved all of them. The first one was very good with Tim, but he pulled on the leash "
+            "the whole way. The second one was friendly and slept on my feet. The third one barked at the mailman and at a bus. We could not decide, and we drove "
+            "home without a dog. The kids were sad, and we promised to come back on Wednesday after school. The shelter is open until six on that day, and the "
+            "lady at the desk said that she would keep the first two for us until then.")
+    assert "\n\nThe first one" not in clean(text) and "\n\nThe second one" not in clean(text)

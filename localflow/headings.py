@@ -258,6 +258,61 @@ def _particular(said: list[str], low: list[str], n: int) -> bool:
     return bool(after) and (low[n + 1] in DETERMINERS or low[-1] in _ENDS or after[0][0].isupper() and not re.search(r"[a-z][A-Z]|^[A-Z]+$", after[0]))
 
 
+def holds_an_item(heading: str, rest: str = "", known: bool = False) -> bool:
+    """May the first item be in this heading, said without a pause? "Colors for the nursery pale yellow, mint green, ..."
+    known: the heading was recognised by its name, or a full stop ends it."""
+    said = heading.split()
+    low = [plain(w) for w in said]
+    n = _opening(said)
+    if any(j > 1 and low[j - 1] not in FUNCTION_WORDS and j + 1 < len(low) and (w in NUMBER_WORDS or w in _BEGINS and said[j][0].isupper()) for j, w in enumerate(low)):
+        return True  # "Spare keys one at the neighbor's"
+    if not rest and any(j > 2 and w[0].isupper() and w[1:].islower() and said[j - 1][0].islower() and low[j - 1] not in FUNCTION_WORDS and said[j + 1][0].islower()
+                        for j, w in enumerate(said[:-1])):
+        return True  # "Problems with the elevator Stuck doors." and more sentences after it
+    if len(low) < 3:
+        return False
+    if rest and low[-1] in ("up", "out", "off", "down") and low[-2] in ORDERS and low[-3] not in FUNCTION_WORDS:
+        return True  # "Tasks for the volunteer set up | the tables"
+    if rest and low[0] not in ORDERS and low[-1] in (ORDERS | {"sit"}) - {"list"} and low[-2] not in FUNCTION_WORDS and (
+            plain(rest.split()[0]) in DETERMINERS or low[-3:-2] and low[-3] in DETERMINERS and low[-1] not in _ENDS):
+        return True  # "Notes for the painter use | the matte white", "Training plan for the puppy sit, stay, ..."
+    if rest and low[-3:-2] and low[-3] in DETERMINERS and low[-1] in GOODS and low[-1] not in _ENDS:
+        return True  # "Allergies in the group peanuts, shellfish, ..."
+    if known or not n:
+        return False
+    tail = low[n:]
+    if low[0] in _ASK_WORDS | {"next"} or low[n - 2] == "to":  # "what to pack", "sounds to record"
+        if low[0] == "what" and len(tail) == 2 and low[2] in _TO_SOMEBODY and tail[0] in DETERMINERS:
+            return False
+        if tail and tail[0] in ("this", "next", "today", "tomorrow", "tonight"):
+            return len(tail) > 2  # "bugs to fix this sprint"
+        if tail and (tail[0] not in _LINKS or low[0] == "where"):
+            return True
+    part: list[str] = []
+    for w, x in [*zip(tail, said[n:]), ("for", "for")]:
+        if w not in _LINKS:
+            part += [x] if part or w not in DETERMINERS and not is_number(x) else []
+            continue
+        if len(part) > 2 or len(part) == 2 and not (
+                plain(part[1]) in _ENDS | _PLACES_TOO or part[0].endswith(("'s", "s'")) or plain(part[0]) in _WHICH or part[0][0].isupper() and part[1][0].isupper()):
+            return True
+        part = []
+    return False
+
+
+def ends_a_sentence(items: list[str]) -> bool:
+    """Does the last item carry the verb of the whole sentence? "Rules for the pool, the gym, and the roof are posted at the desk" """
+    said = [{plain(w) for w in it.split()[1:]} & _IS for it in items]
+    return len(items) > 1 and bool(said[-1]) and not any(said[:-1]) and all(plain(it.split()[0]) in DETERMINERS for it in items) and items[-1][-1] != "?"
+
+
+_IS = frozenset("is are was were has have had will would can could should must might".split())
+_PLACES_TOO = frozenset("sale fair concert reunion station room building report team club".split())
+_TO_SOMEBODY = frozenset("ask tell give show send get buy".split())
+_WHICH = frozenset("""first second third fourth last next new old big small main back front upper lower left right top bottom good bad long short other whole living
+dining guest summer winter spring fall christmas birthday holiday""".split()) | WEEKDAYS
+
+
 def split_opening(text: str) -> tuple[str, str] | None:
     """(heading, rest) for a heading without a name of a list. With a mark after it the heading ends there; without one only a
     capital after small letters or an amount tells where the first item begins."""
@@ -265,12 +320,11 @@ def split_opening(text: str) -> tuple[str, str] | None:
     begin = start.end()
     if start.group("here"):
         return None
-    found = _words(text[begin:])
+    found = _words(text[begin: begin + 300])  # a heading is short, however long the sentence is
     said = [m.group(0) for m in found]
     n = _opening(said)
-    if not n or any(not re.search(r"\w", w) for w in said) or said[0][0].islower() and re.search(r"[A-Z]", text):
+    if not n or len(low := [plain(w) for w in said]) and len(low[0]) < 2 or any(not re.search(r"\w", w) for w in said) or said[0][0].islower() and re.search(r"[A-Z]", text):
         return None
-    low = [plain(w) for w in said]
     mark = text[begin + found[-1].end():][:1]
     k = n
     if k < len(low) and low[k] in _LINKS or low[0] in _ASK_WORDS or low[0] == "next":
@@ -292,6 +346,8 @@ def split_opening(text: str) -> tuple[str, str] | None:
             return None
     plain_name = n == 2 == len(low) and not is_number(said[0]) and low[0] not in _ASK_WORDS  # "Spare keys": only as a sentence of its own
     if not mark or plain_name and mark != "." or mark != "." and not _particular(said, low, n) or len(said) > 8 or _verb(said[1:] if low[0] not in _ASK_WORDS else said[3:]):
+        return None
+    if mark == "," and holds_an_item(" ".join(said)):
         return None
     return text[: begin + found[-1].end()], text[begin + found[-1].end():].lstrip(" ,.:")
 
@@ -326,5 +382,5 @@ def alike(heading: str, items: list[str], in_sentence: bool = False) -> bool:
     return not (len(low) == 2 and low[0] not in _ASK_WORDS and sum(pairs) * 2 >= len(words))
 
 
-_LIKE_THAT = frozenset("including namely such i.e e.g i.e. e.g. etc shared using based given called like some all".split())
+_LIKE_THAT = frozenset("vol no. pp pp. including namely such i.e e.g i.e. e.g. etc shared using based given called like some all".split())
 _NOT_ITEMS = frozenset("then so please thanks thank see back off yes sorry bye okay ok well now maybe if when because let's".split())
