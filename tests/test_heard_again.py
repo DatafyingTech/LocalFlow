@@ -1,4 +1,5 @@
 """Parakeet sometimes writes nothing for clear speech, or makes a sentence up: then it hears the audio again."""
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +16,8 @@ GOOD = ["▁so", "▁this", "▁is", "▁all"], [0.2, 0.9, 1.6, 2.4]
 def hear(monkeypatch):
     """hear(first answer, second answer) -> (text, how often the model was asked)"""
     monkeypatch.setattr(voice, "_detector", lambda a: (np.abs(a.reshape(-1, callaudio.FRAME)).max(axis=1) > 0.01).astype(np.float32))
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", SimpleNamespace(RunOptions=SimpleNamespace))  # it is not needed for a made-up model
 
     def run(*answers, audio=THREE):
         asked = []
