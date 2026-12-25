@@ -32,8 +32,10 @@ def _own_appdata(monkeypatch, tmp_path_factory):
 def _own_explorer_menu(monkeypatch):
     """No test changes the right-click menu of this computer."""
     menu = pytest.importorskip("localflow.explorer_menu")
+    if sys.platform != "win32":
+        return
     monkeypatch.setattr(menu, "enable", lambda real=menu.enable: real() if "LocalFlowTest" in menu.CLASSES else None)
-    monkeypatch.setattr(menu, "status", lambda real=menu.status: real() if "LocalFlowTest" in menu.CLASSES or sys.platform != "win32" else "on")
+    monkeypatch.setattr(menu, "status", lambda real=menu.status: real() if "LocalFlowTest" in menu.CLASSES else "on")
 
 
 @pytest.fixture(autouse=True)
