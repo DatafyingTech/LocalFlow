@@ -45,6 +45,9 @@ schedule scoop scrape screw scroll scrub seal season secure separate sew shut si
 steam strain stretch study stuff swap swipe switch tap tape taste tell tidy tie toast toss touch transfer trim twist unfold uninstall
 unlock unmount unpack unscrew untie verify warm wax weed whisk wind zip
 """)
+# past tense that does not end in -ed; "read", "cut" and "put" may be orders
+PAST = _set("went came got took made sold rose fell grew ran left felt kept lost won gave found told said thought knew saw heard bought brought "
+            "paid sent spent held stood began broke chose drove ate drank flew forgot slept spoke wrote threw wore met died")
 WEEKDAYS = _set("monday tuesday wednesday thursday friday saturday sunday")
 MONTHS = _set("january february march april may june july august september october november december")
 NUMBER_WORDS = {w: i for i, w in enumerate(
@@ -91,7 +94,21 @@ olive oil|vegetable oil|peanut butter|cream cheese|sour cream|ice cream|whipped 
 chicken breast|chicken breasts|chicken thighs|potato chips|tortilla chips|hot dogs|hot dog buns|hamburger buns|green onions|red onions|
 green beans|black beans|sweet potatoes|bell peppers|baby spinach|baking soda|baking powder|brown sugar|maple syrup|almond milk|oat milk|
 soy milk|toilet paper|paper towels|paper plates|dish soap|hand soap|laundry detergent|trash bags|garbage bags|light bulbs|dog food|cat food|
-cat litter|coffee filters|squash|pretzels|popsicles|eggplant|cauliflower|asparagus|watermelon|pineapple|mangoes|raspberries|kale|lentils|chips|aluminum foil|plastic wrap
+cat litter|coffee filters|cumin|turmeric|cardamom|sumac|paprika|cinnamon|nutmeg|oregano|thyme|rosemary|curry powder|chili powder|bay leaves|cloves|
+vanilla|mint|dill|sage|chives|mackerel|haddock|squid|mussels|cod|trout|crab|lobster|clams|scallops|sardines|anchovies|halibut|
+pencils|pens|erasers|glue|scissors|rulers|crayons|markers|notebooks|folders|binders|glue sticks|index cards|construction paper|sticky notes|
+printer paper|paper clips|staples|highlighters|envelopes|stamps|sticky tape|colored pencils|pencil sharpener|lunch box|
+toothbrush|charger|passport|sunglasses|swimsuit|sunscreen|socks|underwear|pajamas|sandals|sneakers|jeans|t-shirts|sweater|raincoat|hat|gloves|
+scarf|towel|towels|flashlight|tent|sleeping bag|sleeping bags|bug spray|first aid kit|water bottle|phone charger|rain jacket|hiking boots|
+running shoes|tripod|lens cloth|spare battery|memory cards|memory card|headphones|laptop|umbrella|hairbrush|razor|razors|mouthwash|dental floss|
+body wash|hand sanitizer|lotion|pacifier|bottles|baby food|baby wipes|blanket|blankets|pillow|pillows|bibs|onesies|
+wood glue|sandpaper|wall anchors|paint rollers|paint brushes|painter's tape|duct tape|electrical tape|masking tape|nails|screws|wood screws|bolts|
+washers|hammer|screwdriver|pliers|wrench|tape measure|drill bits|zip ties|extension cord|caulk|spackle|primer|drop cloth|work gloves|
+potting soil|mulch|fertilizer|grass seed|garden hose|balloons|streamers|cups|plates|forks|spoons|knives|paper cups|plastic cups|tablecloth|cake|
+ice cubes|squash|pretzels|popsicles|eggplant|leeks|radishes|beets|turnips|parsnips|pumpkin|plums|cherries|kiwis|melons|cantaloupe|apricots|figs|dates|raisins|walnuts|pecans|cashews|
+peanuts|oats|granola|quinoa|couscous|tofu|hummus|salsa|guacamole|feta|mozzarella|parmesan|cheddar|ravioli|macaroni|lasagna noodles|breadcrumbs|yeast|
+cornstarch|cocoa powder|chocolate chips|marshmallows|graham crackers|pancake mix|waffles|croissants|muffins|donuts|pita bread|garlic bread|
+soap bars|juice boxes|sparkling water|iced tea|lemonade|cranberry juice|tomato paste|chicken broth|fish sticks|frozen peas|frozen pizza|cauliflower|asparagus|watermelon|pineapple|mangoes|raspberries|kale|lentils|chips|aluminum foil|plastic wrap
 """.replace("\n", "").split("|"))
 
 TITLES = _set("mr mrs ms miss dr prof professor sir madam father sister pastor judge captain coach uncle aunt")

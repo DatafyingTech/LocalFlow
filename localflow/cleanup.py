@@ -25,7 +25,7 @@ from .jargon import correct_jargon
 from .numerals import in_digits
 from .rambling import drop_repeats, tidy_rambling
 from .spoken import spoken_punctuation
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, MODALS, PREPOSITIONS, PRONOUNS, TITLES, is_abbreviation,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, MONTHS, PAST, PREPOSITIONS, PRONOUNS, TITLES, WEEKDAYS, _set, is_abbreviation,
                     is_number, plain, sentence_ends, two_clauses, upper_first)
 
 # Said twice in a row, these are always a stutter.
@@ -41,6 +41,14 @@ _SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "who", "there", "to"}
 # a pause between two of these is a stutter as well ("just, just roll it back"); "in, in his socks" may be meant
 _ALWAYS_STUTTER = {"just", "every", "since", "nobody", "somebody", "everybody", "if", "maybe", "until", "honestly", "basically", "anyway"}
 _GOES_ON = PRONOUNS | DETERMINERS | AUXILIARIES | {"yeah", "so", "what", "how", "when", "where", "did", "do", "can", "could", "would", "here's"}
+# with a pause between them: words that nobody says twice for effect ("very, very", "never, never" and "no, no" are not here)
+_PAUSED = _set("""at for of with without to from about into between during against after before than as unless although though while whereas
+whether until since any every just also already usually probably normally generally possibly apparently currently recently eventually
+originally actually basically honestly obviously hopefully certainly mostly mainly especially often sometimes perhaps maybe
+needs wants has goes says looks works makes takes gets comes seems costs knows thinks means keeps
+something someone somebody everyone everybody nobody anything anyone""")
+_AFTER_SUBJECT = _set("want need think know got said went took made put")
+_PLACES = PREPOSITIONS | {"but"}
 _BEFORE_SUBJECT = {"that", "because", "if", "when", "and", "but", "so", "while", "since"}
 _SMALL_WORDS = _NEVER_TWICE | _SELDOM_TWICE | PRONOUNS | DETERMINERS | PREPOSITIONS
 
@@ -147,6 +155,10 @@ def remove_fillers(text: str, fillers: Iterable[str], phrases: Iterable[str] = (
         text = pat.sub(repl, text)
         # set off on both sides these two are fillers as well: "he said that, like, the parts are late"
         text = re.sub(r"(?<=\w)(?:,? like, you know,|, like,|, you know,(?: like,)?) (?=\w)", _drop_aside, text)
+        # "he had like a really bad cold": nothing is compared after these verbs; "the rent is, I mean, higher"
+        text = re.sub(r"(?i)\b((?:have|has|had|need|needs|needed|want|wants|wanted|got|bought|brought) )like (?=(?:a|an|some)\b(?! (?:hole|dog)\b))", r"\1", text)
+        text = re.sub(r"(?i)\b(is|are|was|were|it's|be|been), i mean, (?=(\w+))",
+                      lambda m: m.group(0) if m.group(2).lower() in AUXILIARIES | MODALS | DETERMINERS | PRONOUNS else m.group(1) + " ", text)
     for ph in phrases:
         if ph:
             text = _phrase_re(ph).sub("", text)
@@ -184,6 +196,7 @@ def _drop_aside(m: re.Match) -> str:
     if "like" in said:
         inserted = before not in _BE | PREPOSITIONS and re.match(r"[\w'’]+(?: [\w'’]+){0,2},(?! (?:you know|like),)", text[m.end():])  # "he knows, like, his brother, the way"
         verb = follow in MODALS | AUXILIARIES | {"just", "totally", "literally", "really", "completely", "actually"}  # "so I, like, couldn't hear"
+        verb = verb or before in PRONOUNS and (follow in PAST or follow.endswith("ed"))  # "and then he, like, left"
         if (before in PRONOUNS and not verb or before == "like" or _SENSES.search(before) or follow in _COMPARED or inserted
                 or before in _BE and follow in DETERMINERS and not re.search(r"\b(?:it|he|she|they|this|that) \w+$|'s$", text[: m.start()])):
             return m.group(0)
@@ -203,6 +216,35 @@ def _between_items(text: str, start: int, end: int) -> bool:
     return "," in sentence or bool(re.search(r"\b(?:and|or)\b", text[end: end + 60])) or text[end - 2: end + 4] == ", and"
 
 
+def _paused_stutter(w: str, before: str, rest: str) -> bool:
+    """Is a word that is said again after a pause a stutter ("unless, unless it rains", "at, at 7")? `before` and `rest`
+    are the text around the two words."""
+    last = plain((re.search(r"([\w'’]+)$", before) or [""])[0])
+    follow = re.match(r"[ \t]+([\w'’]+)", rest)
+    follow = plain(follow.group(1)) if follow else ""
+    if two_clauses(before) or follow in ("who", "which"):
+        return False  # "what are you looking at, at this hour?"
+    if w in ("on", "in"):  # "he put his coat on, on the way out" needs both
+        return last in ("meet", "start", "leave", "open", "close", "arrive", "land", "due", "is", "are") and (
+            follow in WEEKDAYS | MONTHS or is_number(follow))
+    if w in ("after", "before") and last in _TIMES:
+        return False  # "the day after, after lunch"
+    if w == "with" and re.match(r"(?:[ \t]+[\w'’]+){1,3},", rest):
+        return False
+    if w.startswith(("some", "any", "every", "nobody")) and w not in ("any", "every"):
+        return follow not in _PLACES and not re.match(r"(?:[ \t]+[\w'’]+){1,2}(?:[.,;!?]|$)", rest)  # "I heard something, something strange."
+    if w in _PAUSED:
+        return True
+    if w in _AFTER_SUBJECT:
+        return last in ("i", "he", "she", "we", "they")
+    # "Our landlord, landlord is coming": the subject of the clause, and then its verb
+    clause = re.split(r"[.!?;,\n]", before)[-1].split()
+    return len(clause) == 1 and plain(clause[0]) in DETERMINERS and follow in AUXILIARIES | MODALS and w not in FUNCTION_WORDS
+
+
+_TIMES = {"day", "night", "week", "month", "year", "morning", "evening", "hour", "minutes", "days", "weeks", "months", "years", "hours"}
+
+
 def collapse_repeats(text: str) -> str:
     """Stutters: "the the" -> "the", "we should, we should go" -> "we should go"."""
     def one(m: re.Match) -> str:
@@ -218,6 +260,11 @@ def collapse_repeats(text: str) -> str:
                 return m.group(1)  # "So so the thing is", but "So, so many people"
         if w in ("when", "where", "that") and "," in m.group(0) and re.match(r"[ \t]+(?:i|he|she|we|they|you|it)\b", m.string[m.end():]):
             return m.group(1)  # "it trips when, when she runs the dryer"
+        if "," in m.group(0):
+            if _paused_stutter(w, before, m.string[m.end():]):
+                return m.group(1)
+            if w in PREPOSITIONS and not (w in ("on", "at", "in") and before[-1:].isdigit()):
+                return m.group(0)
         if w in ("on", "at", "in") and re.search(r"\d$", before):
             return m.group(1)  # "we open at 7 on, on weekdays"
         if w in ("is", "was", "are") and "," in m.group(0):  # "the door is, is open", but "my question is, is it open?"

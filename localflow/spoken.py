@@ -294,9 +294,14 @@ def _is_mailbox(word: str, before: str) -> bool:
     return bool(sent) and plain(word) not in FUNCTION_WORDS | VERBS | {"home", "work", "school", "someone"}
 
 
+_SAID_DASH = re.compile(r"(?:^|(?<=[,.:;!?]))\s*dash\b,?\s+(?!(?:of|cams?|boards?|lights?|through|out|off)\b)", re.IGNORECASE)
+
+
 def spoken_punctuation(text: str) -> str:
     # the speech model sometimes glues the command to the address: "bob at signexample.com"
     text = re.sub(rf"\bat sign(?=[\w-]+\.{_DOMAIN}\b)", "at sign ", text, flags=re.IGNORECASE)
+    if len(_SAID_DASH.findall(text)) > 1:  # "Findings: dash, cracked tile, dash, blocked exit"
+        text = _SAID_DASH.sub(" - ", text).lstrip()
     text = _ADDRESS_RUN.sub(_join_address, text)
     hits = _hits(text)
     if hits:
