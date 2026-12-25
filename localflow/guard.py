@@ -14,7 +14,7 @@ import re
 from typing import Iterable
 
 from . import corrections
-from .words import (AUXILIARIES, DETERMINERS, FUNCTION_WORDS, MODALS, NEGATIONS, PRONOUNS, WORD,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, NEGATIONS, PRONOUNS, WORD,
                     is_number, plain, sentence_ends, two_clauses)
 
 # ---------------------------------------------------------------- which sentences need a model
@@ -88,6 +88,7 @@ _FILLERS = {"um", "uh", "uhm", "umm", "erm", "er", "hmm", "ah", "basically"}
 _LIKE_IS_MEANT = {"i", "we", "you", "they", "would", "i'd", "we'd", "you'd", "they'd", "to", "look", "looks", "looked", "feel", "feels",
                   "felt", "sound", "sounds", "sounded", "something", "anything", "nothing", "more", "not", "don't", "doesn't",
                   "didn't", "seem", "seems", "much", "who", "people", "really", "also", "just", "things"}
+_IS = {"is", "are", "was", "were", "be", "been", "being", "am", "s", "re", "m"}
 _AGREE = [{"a", "an"}, {"is", "are"}, {"was", "were"}, {"has", "have"}, {"don't", "doesn't"}, {"isn't", "aren't"},
           {"wasn't", "weren't"}]
 _MARKS = set(" \t\n,.;:!?")
@@ -140,11 +141,12 @@ def _may_drop(w: _Words, i: int, j: int) -> bool:
         p = w.key[k - 1] if k else ""
         if x in _FILLERS and not (len(w.raw[k]) > 1 and w.raw[k].isupper()):  # "the UM campus"
             k += 1
-        elif x == "like" and (p not in _LIKE_IS_MEANT or "," in w.gap[k + 1] or "," in w.gap[k]):
+        elif x == "like" and ("," in w.gap[k + 1] or "," in w.gap[k] or p not in _LIKE_IS_MEANT and not (
+                p.split("'")[-1] in _IS and k + 1 < len(w) and w.key[k + 1] in DETERMINERS)):  # "he was like a brother to me"
             k += 1
         elif x in _OPENERS and (opens and all(y in _OPENERS | _FILLERS for y in w.key[i:k])):
             k += 1
-        elif pair in (("you", "know"), ("i", "mean")) and k + 2 <= j and (
+        elif pair in (("you", "know"), ("i", "mean")) and k + 2 <= j and p not in ("what", "if", "that", "do", "as") and (
                 "," in w.gap[k] or "," in w.gap[min(k + 2, len(w))] or comma_after or comma_before):
             k += 2
         elif pair in (("sort", "of"), ("kind", "of")) and k + 2 <= j and p not in DETERMINERS | {"what", "some", "any", "same"}:
@@ -179,6 +181,10 @@ def _regions(w: _Words) -> list[tuple[int, int, int, int]]:
             continue
         if all(p in corrections._NEED_PAUSE for p in cue.phrases) and end < len(w) and not re.search(r"[,.!;:\u2014-]", w.gap[end]):
             continue  # "no Monday meetings, no Tuesday meetings"
+        if cue.phrases == ("no",) and end < len(w) and w.key[end] in ("and", "or", "nor"):
+            continue  # "I told him no, and I told her no"
+        if first and w.key[first] == "i" and w.key[first - 1] in CONJUNCTIONS | {"what", "that", "if", "because", "when"}:
+            continue  # "I said what I said, and I meant what I said"
         back = first
         while back > 0 and first - back < 14 and (back == first or not re.search(r"[.!?\n]", w.gap[back])):
             back -= 1
@@ -196,6 +202,8 @@ def _corrected(w: _Words, i: int, j: int, regions: list[tuple[int, int, int, int
         if not all(k in gone for k in range(first, end)):
             continue  # the model left the cue in the text, so nothing was corrected
         said_before = set(w.key[back:first])
+        if not any(k in gone for k in range(back, first)):
+            said_before = set()  # nothing was replaced: "I said what I said, and I meant what I said"
         fine = True
         for k in range(i, j):
             if back <= k < end:

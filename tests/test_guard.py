@@ -113,3 +113,17 @@ def test_a_correction_goes_with_the_sentence_before_it():
     text = "The roof is new. Send the bill to the office. No wait, I think they moved."
     (a, b), = guard.parts_for_model(text)
     assert text[a:b] == "Send the bill to the office. No wait, I think they moved."
+
+
+@pytest.mark.parametrize("said, wrote", [
+    ("I said what I said, and I meant what I said.", "I said what I said."),
+    ("I was like a brother to him, and he was like a brother to me.", "I was a brother to him, and he was a brother to me.")])
+def test_what_was_repeated_on_purpose_stays(said, wrote):
+    assert guard.merge(said, wrote)[0] == said
+
+
+@pytest.mark.parametrize("said, wrote", [
+    ("It was like really hot.", "It was really hot."), ("It was, like, a mess.", "It was a mess."),
+    ("Meet me Monday, I meant Tuesday.", "Meet me Tuesday."), ("Send it to Bob, I mean, to Alice.", "Send it to Alice.")])
+def test_fillers_and_corrections_still_go(said, wrote):
+    assert guard.merge(said, wrote)[0] == wrote
