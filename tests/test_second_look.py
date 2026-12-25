@@ -66,6 +66,7 @@ def test_corrections_times_and_words(said, typed):
     "I have it from 9 20 year old men.",
     "The score was 9 15 at half time.",
     "Open to page 9 15 lines down.",
+    "Wrong number. Sorry. Bye.",
     "The kitchen is done. No, the bathroom is not.",
     "Your brother is tall. No, my brother is short.",
     "The soup is hot. Sorry, the bread is cold.",

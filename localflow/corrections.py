@@ -37,7 +37,7 @@ _GAP = r"[\s,.!;:\u2013\u2014-]*"
 _ERASE_NOT_BEFORE = {"off", "itch", "idea", "one", "part", "from", "surface", "plan", "for", "line", "word", "item"}
 _ERASE_NOT_AFTER = MODALS | {"to", "i", "we", "you", "they", "please", "and", "or", "just", "i'll", "we'll", "let's", "i'd",
                              "would", "should", "can", "said", "say", "says", "not"}
-_REACTIONS = {"really", "seriously", "wow", "honestly", "thanks", "sorry", "sure", "maybe", "right", "way", "problem",
+_REACTIONS = {"bye", "goodbye", "hello", "hi", "hey", "okay", "really", "seriously", "wow", "honestly", "thanks", "sorry", "sure", "maybe", "right", "way", "problem",
               "worries", "idea", "doubt", "need", "longer", "matter", "later", "never", "always", "everything", "nothing"}
 
 
@@ -812,6 +812,10 @@ def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str,
         if cue.phrases[-1].endswith("wait") and re.search(r"\.\s*$", text[: cue.start]) and re.match(r"\s+\w", text[cue.end:]):
             pos = cue.end
             continue  # "We parked at the hotel. No, wait at the museum for me."
+        alone = cue.phrases[-1] in ("sorry", "i'm sorry") and re.match(r"\.\s+(\S+)", text[cue.end:])  # "Wrong number. Sorry. Bye."
+        if alone and not _kind(_tokens(alone[1] + " ", 0, len(alone[1]) + 1)[0] if WORD.match(alone[1]) else _tokens("x", 0, 1)[0]):
+            pos = cue.end
+            continue
         if cue.strength < ERASE and _own_clause(text, cue):
             pos = cue.end
             continue
