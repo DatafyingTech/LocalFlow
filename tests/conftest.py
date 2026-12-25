@@ -50,6 +50,7 @@ def _own_clipboard(monkeypatch):
     inject = sys.modules.get("localflow.inject")
     if inject is not None:
         monkeypatch.setattr(inject, "_clip_get", lambda: None)
+        monkeypatch.setattr(inject.clipboard, "keep", lambda: None)
 
 
 @pytest.fixture(autouse=True)

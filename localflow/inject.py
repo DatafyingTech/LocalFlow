@@ -39,7 +39,7 @@ from ctypes import wintypes
 import pyperclip
 from pynput.keyboard import Controller, Key
 
-from . import winfocus
+from . import clipboard, winfocus
 
 log = logging.getLogger("localflow.inject")
 
@@ -251,6 +251,15 @@ def _clip_get() -> str | None:
         return None
 
 
+def _clip_read() -> str | clipboard.Formats | None:
+    """What has to come back after the paste: text, or a picture, files or a table in all their formats."""
+    return clipboard.keep() or _clip_get()
+
+
+def _clip_restore(previous: str | clipboard.Formats) -> bool:
+    return _clip_set(previous) if isinstance(previous, str) else clipboard.put_back(previous)
+
+
 def _clip_set(text: str) -> bool:
     for _ in range(5):  # clipboard can be briefly locked by another app
         try:
@@ -262,7 +271,7 @@ def _clip_set(text: str) -> bool:
     return False
 
 
-_seen: tuple[int, str | None] | None = None  # (sequence number, text) of the clipboard
+_seen: tuple[int, str | clipboard.Formats | None] | None = None  # (sequence number, content) of the clipboard
 _looking = threading.Lock()
 
 
@@ -281,7 +290,7 @@ def look_at_clipboard() -> None:
             _seen = None
             for _ in range(3):
                 before = _clip_number()
-                text = _clip_get()
+                text = _clip_read()
                 if before and _clip_number() == before:
                     _seen = before, text
                     return
@@ -289,12 +298,12 @@ def look_at_clipboard() -> None:
     threading.Thread(target=look, name="clipboard", daemon=True).start()
 
 
-def _clip_before() -> str | None:
+def _clip_before() -> str | clipboard.Formats | None:
     """What is on the clipboard now, from the last look if it has not changed since."""
     global _seen
     with _looking:
         seen, _seen = _seen, None
-        return seen[1] if seen is not None and seen[0] == _clip_number() else _clip_get()
+        return seen[1] if seen is not None and seen[0] == _clip_number() else _clip_read()
 
 
 def _press_enter() -> None:
@@ -344,7 +353,7 @@ def inject(
             t = t.rstrip("\r\n")  # never end with a newline: a chat box would send the message
             if scancode_max_chars and len(t) > scancode_max_chars:
                 log.warning("scancode typing capped at %d of %d chars (inject.scancode_max_chars)", scancode_max_chars, len(t))
-                t = t[:scancode_max_chars]
+                t = t[:scancode_max_chars].rsplit(" ", 1)[0]
             ok = type_scancodes(t, delay_ms=scancode_delay_ms, newlines=scancode_newlines)
             if press_enter:  # only when the user literally said "press enter"
                 time.sleep(max(enter_delay_ms, 20) / 1000)
@@ -390,10 +399,10 @@ def inject(
 
     if prev is not None:
 
-        def _restore(expected: str = text, previous: str = prev) -> None:
+        def _restore(expected: str = text, previous: str | clipboard.Formats = prev) -> None:
             try:
                 if _clip_get() == expected:  # only if nobody else changed it meanwhile
-                    _clip_set(previous)
+                    _clip_restore(previous)
             except Exception as e:
                 log.debug("clipboard restore failed: %s", e)
 

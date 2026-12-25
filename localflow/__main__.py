@@ -1647,6 +1647,9 @@ class App:
         )
         if not pasted:
             self.tray.notify("Paste failed — the text is on your clipboard (Ctrl+V).")
+        elif method == "scancode" and 0 < int(icfg.get("scancode_max_chars", 500)) < len(text.strip()):
+            self.tray.notify("Only the first part was typed here: long texts are cut in full-screen programs. "
+                             "To get all of it, go to another window and paste the last text again.")
         self._after_state(ok=pasted)
 
     # ------------------------------------------------------------------ phone API
