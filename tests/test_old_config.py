@@ -85,3 +85,26 @@ def test_a_new_install_has_nothing_to_settle(tmp_path):
     before = path.read_text(encoding="utf-8")
     assert oldconfig.settle(cfg, path, tmp_path / "none.jsonl", tmp_path / "none.log") == ""
     assert path.read_text(encoding="utf-8") == before and cfg["cleanup"]["level"] == "none"
+
+
+@pytest.mark.parametrize("key, value", [("allow_cpu_fallback", True), ("parakeet_quantization", "int8")])
+def test_changing_one_setting_keeps_the_explanations(tmp_path, key, value):
+    from localflow import config
+
+    path = tmp_path / "config.yaml"
+    config.load(path)  # made from config.example.yaml
+    before, settings = path.read_text(encoding="utf-8"), config.load(path)
+    config.change("asr", key, value, path)
+    after = path.read_text(encoding="utf-8")
+    settings["asr"][key] = value
+    assert config.load(path) == settings
+    assert after.count("#") == before.count("#") > 20 and len(after.splitlines()) == len(before.splitlines())
+
+
+def test_changing_a_setting_that_is_not_in_the_file(tmp_path):
+    from localflow import config
+
+    path = tmp_path / "config.yaml"
+    path.write_text("ui:\n  sounds: false\nconfig_version: 2\n", encoding="utf-8")
+    config.change("asr", "allow_cpu_fallback", True, path)
+    assert config.load(path)["asr"]["allow_cpu_fallback"] is True and config.load(path)["ui"]["sounds"] is False

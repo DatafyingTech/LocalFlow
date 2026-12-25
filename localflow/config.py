@@ -282,6 +282,29 @@ def _update(p: Path, text: str, data: dict[str, Any]) -> None:
         log.warning("could not update %s: %s", p.name, e)
 
 
+def change(section: str, key: str, value: Any, path: Path | str | None = None) -> None:
+    """Change one setting and leave everything else in the file as it is, its explanations too."""
+    p = Path(path) if path else CONFIG_PATH
+    cfg = load(p)
+    text = p.read_text(encoding="utf-8")
+    want = yaml.safe_load(text) or {}
+    if not isinstance(want.get(section), dict):
+        want[section] = {}
+    want[section][key] = value
+    said = yaml.safe_dump(value, allow_unicode=True).split("\n")[0]
+    new = re.sub(rf"(?m)(^{re.escape(section)}:[^\n]*\n(?:[ \t#][^\n]*\n|\n)*?[ \t]+{re.escape(key)}:[ \t]*)[^\s#]+", lambda m: m.group(1) + said, text, count=1)
+    try:
+        if yaml.safe_load(new) == want:
+            tmp = p.with_suffix(".yaml.tmp")
+            tmp.write_text(new, encoding="utf-8")
+            os.replace(tmp, p)
+            return
+    except yaml.YAMLError:
+        pass
+    cfg.setdefault(section, {})[key] = value  # not in the file, or an unusual layout: then without the explanations
+    save(cfg, p)
+
+
 def save(cfg: dict[str, Any], path: Path | str | None = None) -> None:
     p = Path(path) if path else CONFIG_PATH
     p.parent.mkdir(parents=True, exist_ok=True)

@@ -657,18 +657,18 @@ Step "Configuration"
 if ($LASTEXITCODE -ne 0) { Die "Could not create config.yaml." "See the error above." }
 
 if ($cpuMode) {
-    & $venvPy -c "from localflow import config; c=config.load(); c['asr']['allow_cpu_fallback']=True; config.save(c); print('    asr.allow_cpu_fallback: true (CPU mode)')"
+    & $venvPy -c "from localflow import config; config.change('asr', 'allow_cpu_fallback', True); print('    asr.allow_cpu_fallback: true (CPU mode)')"
     Info "Speech recognition will run on the CPU. For another language than English, set"
     Info "  asr.engine: whisper,  asr.whisper_model: small  and  asr.whisper_compute_type: int8  in config.yaml"
 }
 
 if ($useInt8) {
-    & $venvPy -c "from localflow import config; c=config.load(); c['asr']['parakeet_quantization']='int8'; config.save(c); print('    asr.parakeet_quantization: int8 (Low VRAM mode)')"
+    & $venvPy -c "from localflow import config; config.change('asr', 'parakeet_quantization', 'int8'); print('    asr.parakeet_quantization: int8 (Low VRAM mode)')"
 } elseif ($FullPrecision) {
-    & $venvPy -c "from localflow import config; c=config.load(); c['asr']['parakeet_quantization']='fp32'; config.save(c); print('    asr.parakeet_quantization: fp32 (full precision)')"
+    & $venvPy -c "from localflow import config; config.change('asr', 'parakeet_quantization', 'fp32'); print('    asr.parakeet_quantization: fp32 (full precision)')"
 } elseif ($cpuMode -and $gpuOk) {
     # LocalFlow picks int8 by itself when there is no NVIDIA card; here there is one that is not used
-    & $venvPy -c "from localflow import config; c=config.load(); a=c['asr']; a['parakeet_quantization']=a['parakeet_quantization'] or 'int8'; config.save(c); print('    asr.parakeet_quantization: ' + a['parakeet_quantization'])"
+    & $venvPy -c "from localflow import config; q=config.load()['asr']['parakeet_quantization'] or 'int8'; config.change('asr', 'parakeet_quantization', q); print('    asr.parakeet_quantization: ' + q)"
 }
 $modelSize = & $venvPy -c "from localflow import asr, config; print(asr.download_size(config.load()))"
 
