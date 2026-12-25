@@ -281,20 +281,31 @@ def _letter_and(m: re.Match[str]) -> str:
 
 
 # the speech model writes some times with a dot or with nothing: "at 9.30 in the morning", "at 14.45", "the bus leaves at 745"
-_DOTTED = re.compile(r"(?i)\b(?P<before>[\w'’]+ )?(?P<at>at|by|until|till|from|around|about|before|after|to) (?P<h>2[0-3]|1\d|0?\d)(?P<dot>\.?)(?P<m>[0-5]\d)"
+_DOTTED = re.compile(r"(?i)\b(?P<before>[\w'’]+ )?(?P<at>at|by|until|till|from|around|about|before|after|to) (?P<h>2[0-3]|1\d|0?\d)(?P<dot>[. ]?)(?P<m>[0-5]\d)"
                      r"(?!\d|[.:,]\d|%|-)")
 _AM_PM_DOT = re.compile(r"(?i)\b(1[0-2]|0?[1-9])\.([0-5]\d)(?=\s*[ap]\.?m\b)")
 _BOOKED = re.compile(r"(?i)(\b(?:reservation|appointment|booking)\b[^.!?\n]* )(1[0-2]|[1-9])\.([0-5][05])(?=\s*(?:[.!?]?$|[.!?]\s))")
 _PART_OF_DAY = re.compile(r"(?i)\s*(?:in the (?:morning|afternoon|evening)|tonight|tomorrow|today|at night|sharp|o'clock)\b")
 _APPOINTMENT = re.compile(r"(?i)\b(?:meet\w*|appointment|reservation|class|flight|train|bus|lunch|dinner|breakfast|call|game|show|movie|doctor|dentist|vet|opens?|closes?|"
-                          r"leaves?|arrives?|lands?|starts?|begins?|ends?|pick|party|interview|alarm|home|church|school)\b")
+                          r"leaves?|arrives?|lands?|starts?|begins?|ends?|pick|party|interview|alarm|home|church|school|"
+                          r"wake|see you|be (?:there|here|back|ready)|come|ready|free|available|busy|visit|practice|lesson|session|shift|concert|ferry|boat|plane|taxi|"
+                          r"delivery|check[ -]?(?:in|out)|shop|store|office|library|gym|doors?)\b")
+_FROM_TO = re.compile(r"(?i)\b(between) (1[0-2]|[1-9])\.([0-5][05]) and (1[0-2]|[1-9])(?:\.([0-5][05]))?(?!\d|[.:]\d|%)")
 _A_DAY = re.compile(rf"(?i)\b(?:tomorrow|tonight|today|{'|'.join(WEEKDAYS)})\b")
 _A_VALUE = re.compile(r"(?i)\b(?:stocks?|shares?|prices?|priced|euros?|dollars?|rates?|index|yield|score|average|version|build|ratio|level|percent|odds|valued|rated|sold|"
-                      r"trading|traded|sells?|stands|stood|inflation|room|page|gate)\b")
+                      r"trading|traded|sells?|stands|stood|inflation|room|page|gate|costs?|weighs?|inch(?:es)?|feet|meters|pounds|million|billion|per)\b")
+
+
+def _between_times(m: re.Match[str]) -> str:
+    before, after = re.split(r"[.!?\n]", m.string[: m.start()])[-1], m.string[m.end():]
+    if _A_VALUE.search(before + " " + re.split(r"[.!?\n]", after)[0]) or not _CLOCK_AFTER.match(after) or before.strip() and not (
+            _APPOINTMENT.search(before) or _A_DAY.search(before + after)):
+        return m.group(0)
+    return f"{m.group(1)} {m.group(2)}:{m.group(3)} and {m.group(4)}" + (f":{m.group(5)}" if m.group(5) else "")
 
 
 def _dotted_time(m: re.Match[str]) -> str:
-    at, h, mm, dotted = m.group("at").lower(), int(m.group("h")), int(m.group("m")), bool(m.group("dot"))
+    at, h, mm, dotted = m.group("at").lower(), int(m.group("h")), int(m.group("m")), m.group("dot") == "."
     after, sentence = m.string[m.end():], re.split(r"[!?\n]|\.\s", m.string[: m.start("at")])[-1]
     around = sentence + " " + re.split(r"[.!?\n]", after)[0]
     planned = bool(_APPOINTMENT.search(sentence))
@@ -308,6 +319,7 @@ def _dotted_time(m: re.Match[str]) -> str:
 
 def in_digits(text: str) -> str:
     """The text with its clear numbers in digits."""
+    text = _FROM_TO.sub(_between_times, text)
     text = _DOTTED.sub(_dotted_time, _BOOKED.sub(r"\1\2:\3", _AM_PM_DOT.sub(r"\1:\2", text)))
     if "£" in text and "$" in text:
         text = _WEIGHED.sub(r"\1 pounds", text)

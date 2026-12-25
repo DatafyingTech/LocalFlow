@@ -136,9 +136,11 @@ def test_snippet_whole_dictation_with_trailing_period(cfg):
 
 
 def test_snippet_mid_sentence(cfg):
-    r = clean("thanks and then my signature and done", cfg)
-    assert r.text == "Thanks and then Best regards,\nAlex and done"
-    assert r.snippet_fired
+    r = clean("thanks for the help. my signature", cfg)  # several lines: only at the end of a sentence
+    assert r.text.endswith("Best regards,\nAlex") and r.snippet_fired
+    for said in ["Where is my signature?", "Thanks and then my signature and done"]:
+        r = clean(said, cfg)
+        assert r.text == said and not r.snippet_fired
 
 
 def test_a_snippet_of_several_lines_is_not_put_into_a_sentence_about_it(cfg):
