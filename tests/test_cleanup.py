@@ -141,6 +141,12 @@ def test_snippet_mid_sentence(cfg):
     assert r.snippet_fired
 
 
+def test_a_snippet_of_several_lines_is_not_put_into_a_sentence_about_it(cfg):
+    r = clean("My signature is hard to read.", cfg)
+    assert r.text == "My signature is hard to read." and not r.snippet_fired
+    assert clean("Thanks for the help. My signature.", cfg).text == "Thanks for the help. Best regards,\nAlex"
+
+
 def test_snippet_not_partial(cfg):
     assert clean("sig shortly", cfg).text == "Sig shortly"
     assert clean("sig short", cfg).text == "-- A"

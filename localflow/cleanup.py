@@ -342,10 +342,11 @@ def apply_snippets(text: str, snippets: dict[str, str] | None) -> tuple[str, boo
         # whole dictation is just the trigger (optionally with a trailing period)
         if re.fullmatch(rf"{pat.pattern}[.!?]?", text.strip(), re.IGNORECASE):
             return str(exp), True
-        new = pat.sub(_lit(str(exp)), text)
+        end = r"(?=\s*(?:[.!?,;:]|(?:and|then|but|or)\b|$))" if "\n" in str(exp) else ""  # several lines: "My signature is hard to read" is a sentence
+        new = re.sub(pat.pattern + end, _lit(str(exp)), text, flags=re.IGNORECASE)
         if new != text:
             fired = True
-            text = new
+            text = re.sub(rf"({re.escape(str(exp))})\.\s*$", r"\1", new) if end else new
     return text, fired
 
 
