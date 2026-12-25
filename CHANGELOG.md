@@ -64,6 +64,7 @@ All notable changes to LocalFlow are documented here. The format follows
   Parakeet sometimes left out a phrase or everything, or made a sentence up. LocalFlow now notices that and listens again. Should it still
   find no words, it tells you.
 - Words could get lost in a long speech when the same wording came back later.
+- Five packages that LocalFlow uses were updated because their makers had fixed security problems or crashes in them.
 - A breath, a bump or a key held by accident could type "Okay." or "Thank you.". A few words are typed only when
   there was a voice.
 - The phone could not reach the PC after Windows started when Tailscale was slower than LocalFlow. It keeps
