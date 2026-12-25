@@ -683,6 +683,7 @@ def _under_notes(heading: str, parts: list[str]) -> list[str]:
     return [p.rstrip(".") for p in parts]
 
 
+_NOT_AN_ITEM = _BAD_START | {"no", "because", "whatever", "anything", "nothing", "just", "only", "if", "unless", "except", "since", "especially", "preferably"}
 _PRAISE = {"good", "great", "nice", "no", "any", "more", "many", "few", "big", "real", "serious", "other", "these", "those"}
 
 
@@ -692,7 +693,7 @@ def _under_heading(heading: str, parts: list[str]) -> tuple[tuple[str, list[str]
     lead = heading.rstrip(".: ")
     items, _ = _split_items(parts[0])
     known = _TITLES_OF_LISTS & {plain(w) for w in lead.split()}
-    if len(items) >= 3 and (_good_items(items, 6) or known and parts[0].endswith(".") and _loose(items, lead, parts[0])):
+    if len(items) >= 3 and not {plain(it.split()[0]) for it in items} & _NOT_AN_ITEM and (_good_items(items, 6) or known and parts[0].endswith(".") and _loose(items, lead, parts[0])):
         return (lead, items), 2
     short: list[str] = []
     for p in parts:

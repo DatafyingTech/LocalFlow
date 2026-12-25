@@ -85,3 +85,19 @@ def test_clear_numbers_become_digits(said, wanted):
 def test_words_stay_words(said):
     assert in_digits(said) == said
     assert clean(said) == said
+
+
+@pytest.mark.parametrize("said", [
+    "The March one was paid.", "In May one of the trucks broke down.", "By June three people had quit.", "In March two of us moved.",
+    "I liked the May one better than the June one.", "In July six new nurses started.", "Last March one was missing.",
+    "From October ten drivers work nights.", "In May three or four people quit.", "In December two shops closed and in January three opened."])
+def test_a_number_after_a_month_that_counts_something_is_not_a_date(said):
+    assert in_digits(said) == said
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("We meet on March three.", "We meet on March 3."), ("The deadline is May twenty one.", "The deadline is May 21."),
+    ("It runs from June three through June nine.", "It runs from June 3 through June 9."), ("Move it to April one.", "Move it to April 1."),
+    ("The party is March fifth, two thousand twenty six.", "The party is March 5th, 2026.")])
+def test_dates_after_a_month(said, typed):
+    assert in_digits(said) == typed

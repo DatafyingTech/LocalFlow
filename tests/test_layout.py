@@ -180,3 +180,9 @@ def test_the_phone_gets_line_breaks_only_when_they_are_clearly_wanted():
     assert "\n\n" in clean(note, app="com.google.android.gm", phone=True).text
     assert clean("Step one, open it. Step two, close it.", app="com.termux", phone=True).text == "Step one, open it. Step two, close it."
     assert clean("One new line two.", app="com.android.chrome", phone=True).text == "One\nTwo."
+
+
+@pytest.mark.parametrize("text", [
+    "Bring snacks. No nuts, please, because of Ella.", "Bring snacks. Maybe chips, maybe fruit, whatever you like."])
+def test_a_remark_after_an_order_is_not_a_list(text):
+    assert layout.make_lists(text) == (text, False)

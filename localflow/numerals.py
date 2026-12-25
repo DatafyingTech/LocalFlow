@@ -207,15 +207,19 @@ def _read(m: re.Match[str], text: str) -> _Number | None:
     if _STREET.match(after) and v >= 10:
         return _Number(start, end, digits.replace(",", ""), v, True)
     if left in MONTHS and before.rstrip()[-len(left)].isupper() and v <= 31 and len(before.split()) > 1:
-        return _Number(start, end, digits, v, True)
+        # a date only where nothing is counted: not "in May three people quit", "in May one of them broke", "the March one"
+        day = _DAY_ENDS.match(after) and not (v == 1 and _WHICH_ONE.search(before))
+        return _Number(start, end, digits, v, bool(day))
     clear = "point" in ws or len(ws) > 1 and v > 20 and v not in (100, 1000, 10 ** 6, 10 ** 9)
     if not clear or opens or said[0].isupper():
         return _Number(start, end, digits, v, False)
-    if 1900 <= v < 2100 and left in _YEAR_BEFORE:
+    if 1900 <= v < 2100 and (left in _YEAR_BEFORE or _DATE_BEFORE.search(before)):
         digits = digits.replace(",", "")
     return _Number(start, end, digits, v, True)
 
 
+_DAY_ENDS = re.compile(r"\s*(?:$|[.,;:!?\n]|(?:at|through|until|from|is|was|if|because|but)\b)", re.IGNORECASE)
+_WHICH_ONE = re.compile(r"\b(?:the|this|that|which|every|each|last|next|another|first|second|other) \w+ ?$", re.IGNORECASE)
 _ORDINAL = "|".join(ORDINALS)
 _LATE = {"eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15, "sixteenth": 16, "seventeenth": 17,
          "eighteenth": 18, "nineteenth": 19, "twentieth": 20, "thirtieth": 30}
