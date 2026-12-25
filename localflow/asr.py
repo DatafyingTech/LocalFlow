@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from . import cpu, gpu
+from . import cpu, gpu, voice
 from .ahead import Stopped, Timed
 from .config import resolve_path
 from .spare import WithSpare
@@ -42,6 +42,8 @@ def cpu_threads(cpu_only: bool) -> int:
 # On the card, clips are padded to this length. ONNX Runtime then sees one shape only: any other one
 # costs it about 45 ms, and more memory for every new length until the limit is reached.
 CUDA_WINDOW_S = 20.0
+QUIET_S = 0.5  # around what is heard again
+AT_ONCE = 6  # so many pieces of words that begin at the same moment were never said
 
 
 class CudaNotActiveError(RuntimeError):
@@ -523,6 +525,27 @@ class ParakeetEngine(Engine):
         return dict(self._providers)
 
     def transcribe(self, audio: np.ndarray, stop: Stop | None = None) -> str:
+        """The words. When the audio begins inside a word, the model sometimes leaves out a whole phrase or
+        everything, or makes a sentence up. It shows: somebody speaks and no word begins, or many begin at
+        the same moment. With some quiet around it, it is then heard again."""
+        tokens, times, text = self._hear(audio, stop)
+        if times is None:
+            return text
+        wrong = _wrong(audio, times)
+        if wrong:
+            quiet = np.zeros(int(QUIET_S * 16000), np.float32)
+            more, at, _ = self._hear(np.concatenate([quiet, audio, quiet]), stop)
+            at = [min(max(0.0, t - QUIET_S), audio.size / 16000) for t in at]
+            better = _wrong(audio, at) < wrong
+            log.info("%.1f s of speech without a word: heard again, %s", wrong, "better" if better else "no better")
+            if better:
+                tokens, times = more, at
+            said = [i for i, t in enumerate(times) if times.count(t) < AT_ONCE]  # what is still made up goes
+            tokens, times = [tokens[i] for i in said], [times[i] for i in said]
+        return join_tokens(tokens, times)
+
+    def _hear(self, audio: np.ndarray, stop: Stop | None) -> tuple[list[str], list[float] | None, str]:
+        """The pieces of words and when they begin; only a text if the model does not tell."""
         assert self.model is not None, "call load() first"
         import onnxruntime as ort
 
@@ -537,7 +560,9 @@ class ParakeetEngine(Engine):
             raise
         finally:
             self._running.options = None
-        return join_tokens(found.tokens, found.timestamps) if found.tokens is not None else (found.text or "").strip()
+        if found.tokens is None or found.timestamps is None:
+            return [], None, join_tokens(found.tokens) if found.tokens is not None else (found.text or "").strip()
+        return list(found.tokens), list(found.timestamps), ""
 
     def _padded(self, audio: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         size = max(1, audio.size)
@@ -552,6 +577,13 @@ class ParakeetEngine(Engine):
         if self.window_s and self.model is not None:
             asr = self.model.asr
             asr._encode(*asr._preprocessor(*self._padded(np.zeros(1600, np.float32))))
+
+
+def _wrong(audio: np.ndarray, times: list[float]) -> float:
+    """Seconds of speech that the model wrote nothing for, or a made-up number for a made-up sentence."""
+    if any(a == b for a, b in zip(times, times[AT_ONCE - 1:])):
+        return 100.0
+    return voice.unheard(audio, times)
 
 
 def join_tokens(tokens: list[str], times: list[float] | None = None) -> Timed:

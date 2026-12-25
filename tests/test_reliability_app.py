@@ -555,3 +555,21 @@ def test_the_polish_hotkey_always_types_something(monkeypatch, tmp_path, there):
     app._polish_model = lambda tell: there
     app._process(np.ones(16000, np.float32) * 0.1, True)
     assert sent == ["Send it to Sarah, and CC me." if there else "Send it to Sarah and cc me."]
+
+
+@pytest.mark.parametrize("speech, told", [(3.0, 1), (0.0, 0)])
+def test_speech_that_stays_without_words_is_told(monkeypatch, speech, told):
+    """Nothing typed and nothing said about it looks like a broken app; for a breath it is right."""
+    app = _bare_app(_LLMSpy(open_=True), engine_text="")
+    import localflow.__main__ as lf
+
+    notes, played, states = [], [], []
+    monkeypatch.setattr(lf.voice, "unheard", lambda audio, times: speech)
+    monkeypatch.setattr(lf.sounds, "play", lambda name, *a: played.append(name))
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "")
+    app.tray.notify = lambda text, *a: notes.append(text)
+    app.handsfree, app._ahead, app.recorder.recording = False, None, False
+    app.set_state = states.append
+    app._process(np.full(48000, 0.1, np.float32))
+    assert len(notes) == told and played == ["error"] * told
+    assert states[-1] == ("error" if told else "idle")

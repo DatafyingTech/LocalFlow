@@ -49,3 +49,26 @@ def test_without_a_detector_everything_is_typed(detector, monkeypatch):
     monkeypatch.setattr(voice, "_detector", None)
     monkeypatch.setattr(callaudio, "load_detector", lambda: callaudio.energy_detector)
     assert not voice.made_up("Okay.", 0 * SECOND)
+
+
+@pytest.fixture
+def speaks(monkeypatch):
+    """A detector that takes everything above silence for a voice."""
+    monkeypatch.setattr(voice, "_detector", lambda a: (np.abs(a.reshape(-1, callaudio.FRAME)).max(axis=1) > 0.01).astype(np.float32))
+
+
+def test_speech_without_a_word_is_noticed(speaks):
+    three = np.tile(SECOND, 3)
+    assert voice.unheard(three, []) == pytest.approx(3 - voice.FIRST_GAP_S, abs=0.05)
+    assert voice.unheard(three, [0.1, 0.8, 1.6, 2.4]) == 0
+    assert voice.unheard(three, [2.0, 2.5]) == pytest.approx(2 - voice.FIRST_GAP_S, abs=0.05)  # the beginning is missing
+    assert voice.unheard(three, [0.1, 0.5]) == pytest.approx(2.5 - voice.GAP_S, abs=0.05)  # and here the end
+    assert voice.unheard(np.concatenate([SECOND, 0 * three, SECOND]), [0.1, 0.6, 4.1, 4.6]) == 0  # a pause is none
+    assert voice.unheard(0 * three, []) == 0
+
+
+def test_without_a_detector_nothing_counts_as_unheard(detector, monkeypatch):
+    detector["voice"] = RuntimeError("broken")
+    assert voice.unheard(SECOND, []) == 0
+    monkeypatch.setattr(voice, "_detector", False)
+    assert voice.unheard(SECOND, []) == 0

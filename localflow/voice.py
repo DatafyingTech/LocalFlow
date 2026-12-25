@@ -3,6 +3,8 @@
 A speech model given a breath or a bump sometimes answers "Okay." or "Thank you.". So an answer of a few
 words is typed only if the voice detector that calls use heard somebody speak. It takes a few milliseconds,
 and longer answers are never asked about.
+
+The other way round it tells where somebody spoke and the model wrote nothing (`unheard`).
 """
 from __future__ import annotations
 
@@ -21,6 +23,8 @@ LONGEST_S = 10.0
 # ones 0.7 %; noises are mostly below 0.3. So only what the models are known to make up needs that much.
 SURE, SURE_ENOUGH = 0.3, 0.15
 MADE_UP = {*"yeah yes yep okay ok um uh mm hmm mhm huh ha ah oh wow so bye you thank thanks the".split()}
+CLEAR = 0.5
+FIRST_GAP_S, GAP_S = 0.6, 1.0  # so much speech may pass before the first piece of a word, and between two
 RATE = 16000
 
 _lock = threading.Lock()
@@ -44,17 +48,44 @@ def prepare() -> None:
     threading.Thread(target=_load, name="voice", daemon=True).start()
 
 
-def likely(audio: np.ndarray) -> float:
-    """How sure the detector is, at its surest moment, that somebody speaks. 1.0 when it cannot tell."""
+def _chances(audio: np.ndarray) -> np.ndarray | None:
+    """How sure the detector is of a voice in each FRAME of the audio, and in one after it. None without a detector."""
     from .callaudio import FRAME
 
     detector = _load()
     if not detector:
-        return 1.0
+        return None
     size = -(-(audio.size + FRAME) // FRAME) * FRAME  # it needs a moment of quiet to start and to end with
     padded = np.zeros(size + 2 * FRAME, np.float32)
     padded[2 * FRAME: 2 * FRAME + audio.size] = audio
-    return float(detector(padded).max())
+    return np.asarray(detector(padded))
+
+
+def likely(audio: np.ndarray) -> float:
+    """How sure the detector is, at its surest moment, that somebody speaks. 1.0 when it cannot tell."""
+    chances = _chances(audio)
+    return 1.0 if chances is None else float(chances.max())
+
+
+def unheard(audio: np.ndarray, times: list[float]) -> float:
+    """The most seconds of speech in which none of the pieces of words at `times` begins, beyond what is usual.
+    0.0 if there are none, or when nobody can tell. A clip without a long gap costs nothing."""
+    from .callaudio import FRAME
+
+    edges = [0.0, *times, audio.size / RATE]
+    gaps = [(a, b, GAP_S if i else FIRST_GAP_S) for i, (a, b) in enumerate(zip(edges, edges[1:]))]
+    if all(b - a <= usual for a, b, usual in gaps):
+        return 0.0
+    try:
+        chances = _chances(audio)
+    except Exception as e:  # noqa: BLE001
+        log.warning("the voice detector failed (%s)", type(e).__name__)
+        chances = None
+    if chances is None:
+        return 0.0
+    spoken = chances[2:] > CLEAR
+    return max(0.0, *(float(spoken[int(a * RATE / FRAME): int(b * RATE / FRAME)].sum()) * FRAME / RATE - usual
+                      for a, b, usual in gaps))
 
 
 def made_up(text: str, audio: np.ndarray) -> bool:

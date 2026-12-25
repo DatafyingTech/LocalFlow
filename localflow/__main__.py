@@ -87,6 +87,8 @@ CLIPBOARD_FALLBACKS = ("clipboard", "paste")
 CLIPBOARD_WARN_EVERY = 5
 
 NAMING_KEEP_S = 30  # seconds the model stays loaded after naming a call, when dictation does not use it
+NOT_UNDERSTOOD = "speech, but no words"
+UNHEARD_S = 0.4  # more speech than usual without a word: worth telling the user
 POLISH_FIND_S = 20.0  # how long the polish hotkey waits for Ollama to start ...
 POLISH_LOAD_S = 60.0  # ... and for the model to load
 
@@ -1459,7 +1461,8 @@ class App:
                 log.warning("slow transcription (%.0f ms) - the processor may be busy with something else", ms_asr)
         if not raw or not re.search(r"\w", raw):
             # silence / breath noise: the ASR returns nothing (or just punctuation) -> drop quietly
-            res.empty, res.reason = True, f"silence ({why})"
+            spoken = voice.unheard(self.recorder.prepare(audio), []) > UNHEARD_S
+            res.empty, res.reason = True, NOT_UNDERSTOOD if spoken else f"silence ({why})"
             res.timings["total_ms"] = (time.perf_counter() - t0) * 1000
             return res
         if len(raw.split()) <= voice.FEW_WORDS and voice.made_up(raw, self.recorder.prepare(audio)):
@@ -1586,7 +1589,12 @@ class App:
             sounds.play("error", self._volume())
             return
         if res.empty:
-            if res.reason.startswith("silence"):
+            if res.reason == NOT_UNDERSTOOD:
+                log.warning("%.1fs audio: somebody spoke, but the speech engine wrote nothing", res.audio_s)
+                sounds.play("error", self._volume())
+                self.tray.notify("That could not be understood, so nothing was typed. Please say it again.", "LocalFlow")
+                self._after_state(ok=False)
+            elif res.reason.startswith("silence"):
                 log.debug("empty transcription (%s): %r", why, res.raw)
                 if self.handsfree:
                     self.set_state("handsfree")
