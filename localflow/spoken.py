@@ -185,7 +185,7 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
     if h.phrase in ("at sign", "at symbol") and (is_number(nxt) or nxt in FUNCTION_WORDS):
         return False
     if h.phrase == "start a new paragraph":
-        return p1 not in {"to", "you", "i", "we", "they"} | MODALS and nxt not in PREPOSITIONS | {"when", "if", "that", "and", "because", "whenever", "every"}
+        return p1 not in {"to", "you", "i", "we", "they"} | MODALS and nxt not in PREPOSITIONS | {"when", "if", "that", "and", "because", "whenever", "every", "here", "there"}
     if h.phrase == "colon" and p1 == "semi":
         return False
     single = len(nxt_raw) == 1 and h.mode in ("spaced", "join", "punct")
@@ -205,6 +205,8 @@ def _is_command(text: str, h: _Hit, next_starts: int | None, prev_ends: int | No
         # nothing ends with "a rough", but "I like the red" may, when the speech model starts a new sentence after it
         if p2 in ("a", "an") and p1 not in ("little", "second", "third") or not another and not nxt_raw[:1].isupper():
             return False
+    if h.mode == "newline" and first and nxt_raw[:1].islower() and text[h.start].isupper():
+        return False  # "New paragraph styles are listed in the manual", "New line cooks start on Monday"
     if h.mode == "newline":
         return nxt not in _LINE_NEXT and p1 not in {"to", "of"}
     if h.phrase == "period":

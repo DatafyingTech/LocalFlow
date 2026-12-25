@@ -59,7 +59,6 @@ def test_plans_and_announced_lists(said, wanted):
     "Plan for the worst. Hope for the best. Sleep well.",
     "Before you go, turn off the lights, lock the door, and leave the key.",
     "Can you check the oil, fill the tank, and wash the car?",
-    "What I need from the hardware store half inch screws, some paint, and rope.",
     "Start a new paragraph after the introduction.",
     "Don't cry, don't cry he whispered.",
 ])

@@ -10,8 +10,9 @@ import itertools
 import re
 from typing import Iterable
 
+from . import headings
 from .goods import GOODS
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, NUMBER_WORDS, ORDERS, ORDINALS, PREPOSITIONS,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, NUMBER_WORDS, ORDERS, ORDINALS, PAST, PREPOSITIONS,
                     PRONOUNS, TITLES, VERBS, WEEKDAYS, is_number, plain, sentences, upper_first)
 
 DEFAULT_LIST_LEADINS = [
@@ -442,6 +443,8 @@ def _announced(sentence: str) -> tuple[str, list[str]] | None:
     to six boxes of gloves, four bottles of ...". Three short things in a row are a sentence, not a list."""
     def pieces(body: str) -> list[str]:
         cut = [c.strip() for c in re.split(r",\s+(?:and |or )?", body.rstrip(". ")) if c.strip()]
+        if cut and plain(cut[-1].split()[0]) in _TAIL_START:
+            return []  # "..., if that is possible", "..., please"
         return cut if re.search(r", (?:and|or) ", body) else []
 
     def long_enough(items: list[str], least: float) -> bool:
@@ -522,6 +525,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         if kind:
             lead, body = f"{lead} {kind.group('kind')}", body[kind.end():]
         items, joined = _split_items(body)
+        if len(items) > 1 and plain((items[-1].split() or [""])[0]) in _TAIL_START and pat is not _COLON:
+            continue  # "a room with a view, a quiet floor, and a late checkout, if that is possible"
         if len(items) > 3 and (_VAGUE.match(items[0]) or re.match(r"the following(?: \w+)?$", items[0], re.IGNORECASE)):
             lead, items = f"{lead} {items[0]}", items[1:]  # "I need a few things, milk, eggs, and bread"
         if heading and not _ANNOUNCES.search(lead) and all(len(it.split()) == 1 for it in items) and plain(lead.split()[0]) in ("my", "his", "her", "the"):
@@ -535,6 +540,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         if any(doing) and not all(doing) and (pat is leadin_re or pat is _NOUN_IS and len(items[0].split()) == 1) or pat is not _COLON and re.search(r"\bare$", lead) and any(
                 re.match(r"\w{3,}ed(?:$| (?:at|by|in|on|and|for|to|from|the|with)\b)", it) for it in items):
             continue  # "along with the following text, making it ...", "The items are packed, labeled, and shipped"
+        if doing and all(doing) and pat is _NOUN_IS and re.search(r"\bincludes?$", lead):
+            continue  # "Tasks for the intern include sorting the mail, scanning contracts, and ordering pens"
         if any(doing) and pat is not _COLON and plain(lead.split()[0]).endswith("ing") and not re.search(r"(?i)\blist\b", lead):
             continue  # "Answering questions, helping others, and improving the manuals are welcome"
         if any(re.fullmatch(rf"(?:number|item|step) (?:{_COUNT})", it, re.IGNORECASE) for it in items):
@@ -542,6 +549,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         starts = [plain(it.split()[0]) in VERBS | _HAPPENED for it in items if it]
         if pat is leadin_re and len(items[-1].split()) > 1 and starts[-1:] == [True] and sum(starts) == 1:
             continue  # "The following people, my boss, my wife, and my dog, know the truth"
+        if pat is _NOUN_IS and any(re.match(r"(?:\w+(?:less|ful|ous|able|ive|ic|ing)|very|mostly|too|quite)$|(?:very|mostly|too|quite) ", it) for it in items):
+            continue  # "Things to do in Rome are endless, exciting, and mostly free."
         if pat is _NOUN_IS and re.match(r"(?:given|made|kept|taken|done|shown|written|held|due|not|also|now|always|very|too|so|up|well)\b", body, re.IGNORECASE):
             continue  # "Priority is given to ..."
         if how == "phrase" and lead.lower().endswith("following") and not kind and not re.search(r"(?i)following[,:]", sentence) and max(
@@ -640,7 +649,7 @@ _STEP_RUN = re.compile(rf"(?:^|\s+)(?:and |then )?step (?P<n>{_COUNT})\b[,.:]? +
 _ITEM_RUN = re.compile(rf"(?:^|[,.:]?\s+)(?:and )?(?:item|number)(?: number)? (?P<n>{_COUNT})\b[,.:]? +(?=\w)", re.IGNORECASE)
 _COUNT_RUN = re.compile(rf"(?:^|[,:]? +)(?:and )?(?P<n>{_COUNT}), +(?=[a-z])", re.IGNORECASE)
 _FINALLY = re.compile(r"(?:^|(?<=[.!?;,\n])\s+)(?:and )?(?:finally|lastly|last),? +(?=\w)", re.IGNORECASE)
-_BULLET = re.compile(r"(?:^|(?P<gap>[.!?:;,]?\s+))(?:and )?(?:(?:first |next |new |another |last )?bullet(?: point)?(?P<n> (?:one|two|three|four|five|six|\d))?|"
+_BULLET = re.compile(r"(?:^|(?P<gap>[.!?:;,]?\s+))(?:and )?(?:(?:first |next |new |another |last )?bullet(?! points\b)(?: point)?(?P<n> (?:one|two|three|four|five|six|\d))?|"
                      r"(?P<item>(?:first|next|new|another|last) item(?=[,:.])|next item(?= [a-z])))"
                      r"(?![\w'’-])(?!s\b)[,.:;-]*\s*(?=\w)", re.IGNORECASE)
 _LEAD_WORD = re.compile(r"\b(?:steps?|things?|list|how|follow(?:s|ing)?|reasons?|ways?|points?|items?|questions?|here|instructions?|rules?|"
@@ -810,7 +819,7 @@ def _spoken_bullets(text: str) -> tuple[str, list[str], str] | None:
     marks = [m for m in _BULLET.finditer(text)
              if m.group("gap") is None or re.search(r"[.!?:;,\n]", m.group("gap"))
              or plain((re.search(r"([\w'’-]+)$", text[: m.start()]) or [""])[0]) not in DETERMINERS | VERBS | PREPOSITIONS]
-    if not marks or len(marks) == 1 and (marks[0].start() != 0 or not re.match(r"(?i)bullet(?: point|[,.:])", text)) or (
+    if not marks or len(marks) == 1 and (marks[0].start() != 0 or not re.match(r"(?i)bullet(?: point\b|[,.:])", text)) or (
             all(m.group("item") for m in marks) and len(marks) < (2 if re.search(r"item[,:.]", text) else 3)):
         return None  # "Bullet trains are fast."
     counted = [_value((m.group("n") or "").strip()) for m in marks] == list(range(1, len(marks) + 1))
@@ -1031,6 +1040,66 @@ def _under_heading(heading: str, parts: list[str]) -> tuple[tuple[str, list[str]
     return ((lead, items), 1 + len(short)) if len(items) >= 3 else (None, 1)
 
 
+_TAIL_START = {"if", "when", "because", "unless", "until", "while", "although", "as", "since", "please", "thanks", "thank", "before", "after", "so", "whenever", "whether"}
+_SAYS_MORE = re.compile(r"\b(?:bugs|issues|notes|questions|requirements|symptoms|problems|steps|rules|errors|findings|results|warnings|takeaways)\b", re.IGNORECASE)
+
+
+def _fits(item: str, lead: str) -> bool:
+    """Is this an item below a heading, and not the end of an ordinary sentence ("pie fill the book")?"""
+    low = [plain(w) for w in item.split()]
+    if low and "question" in lead.lower() and low[0] in _ASKS and len(low) < 13:
+        return True
+    if not low or len(low) > 12 or low[0] in _TAIL_START | CONJUNCTIONS or not re.search(r"\w", item):
+        return False
+    if low[0] == "like":
+        return False
+    if low[0] == "her" and len(low) > 1:
+        low = low[1:]
+    if low[0] in ORDERS or _SAYS_MORE.search(lead) and low[0] not in _LINKING:
+        return True
+    if low[0] in PRONOUNS | AUXILIARIES | MODALS | PREPOSITIONS or len(low) > 9 or set(low[1:]) & (AUXILIARIES | MODALS | PAST - {"left", "felt"} | {"need", "went", "won"}):
+        return False
+    follow = DETERMINERS | PRONOUNS | {"up", "down", "too", "most"}
+    return not any((a in ORDERS | _HAPPENED or a.endswith("ed")) and b in follow for a, b in zip(low[1:], low[2:])) and not (
+        len(low) > 1 and low[-1].endswith("ed"))
+
+
+_LINKING = {"is", "are", "was", "were", "has", "have", "include", "includes"}
+
+
+def _below(lead: str, parts: list[str]) -> tuple[list[str], int]:
+    """(the items below a heading, how many sentences they take): "wool socks, a rain jacket, and a hat." or "Wool socks. A rain jacket. ..." """
+    first = parts[0]
+    if "," in first and not first.endswith("?") or "question" in lead.lower() and "," in first:
+        items = _split_items(first.rstrip("?"))[0]
+        says = [bool(AUXILIARIES & {plain(w) for w in it.split()}) for it in items]
+        if plain(items[0].split()[0]) in PRONOUNS - {"her"}:
+            return [], 0  # "Notes in hand, he walked up, smiled, and began."
+        if any(says) and sum(says) * 2 < len(says) and says[-1] and max(len(it.split()) for it in items) > 4:
+            return [], 0  # "Notes: the graph, the nodes, and the edges are shared"
+        if len(items) > 2 and all(_fits(it, lead) for it in items):
+            orders = _orders_in(first)
+            items = orders if len(orders) >= len(items) else items
+            return ([it + "?" if "question" in lead.lower() and plain(it.split()[0]) in _ASKS else it for it in items], 1)
+        return [], 0
+    items, used = [], 0
+    tasks = sum(plain(p.split()[0]) in ORDERS for p in parts[:3]) > 1
+    for p in parts:
+        orders = _orders_in(p) if tasks else []
+        if orders:
+            items += orders
+        elif len(p.split()) < 10 and "," not in p and p[-1:] in ".?" and _fits(p.rstrip(".?"), lead) and plain(p.split()[0]) not in _REMARKS:
+            items.append(p if p.endswith("?") else p.rstrip("."))
+        else:
+            break
+        used += 1
+    told = sum(plain(it.split()[0]) in PRONOUNS for it in items) * 2 > len(items)  # "Travel notes. We left early. It rained. We came back late."
+    return (items, used) if len(items) > 2 and not told else ([], 0)
+
+
+_REMARKS = {"thanks", "thank", "please", "ok", "okay", "yes", "no", "bye", "that's"}
+
+
 def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = None) -> tuple[str, bool]:
     """Turn spoken lists in one paragraph into list lines. Returns (text, fired)."""
     if "\n" in text or _HAS_LIST_LINE.search(text) and not (text.startswith("- ") and _dashes(text)):
@@ -1058,7 +1127,19 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
 
     while i < len(parts):
         s = parts[i]
-        found, used = _enumeration(s, where, leadin_re), 1
+        found, used = None, 1
+        head = headings.split(s)
+        if head and head != headings.UNSURE and ":" not in s:
+            unmarked = head[1] and s[len(head[0]):][:1] == " " and head[1][0].islower() and len(head[1].split(",")[0].split()) > 5
+            items, n = ([], 0) if unmarked else _below(head[0], ([head[1]] if head[1] else []) + parts[i + 1:]) if head[1] or i + 1 < len(parts) else ([], 0)
+            if items:
+                found, used = (head[0], items), n + (not head[1])
+        if not found and (head != headings.UNSURE or ":" in s):
+            found = _enumeration(s, where, leadin_re)
+        if head == headings.UNSURE and ":" not in s:  # the first item cannot be told from the heading: no list
+            prose += (" " if prose else "") + s
+            i += 1
+            continue
         if not found and i + 1 < len(parts) and (
                 _HEADER.match(s) or _BARE_TITLE.match(s) or _PLAN.match(s) and re.search(r"(?i)\b(?:agenda|checklist|recipe|packing)\b", s) or _TWO_WORDS.match(s) and len(parts) - i > 5 and not {plain(s.split()[0])} & (
                 FUNCTION_WORDS | VERBS | _PRAISE)) and i + 1 < len(parts):
@@ -1123,15 +1204,20 @@ _MAYBE_SUBJECT = re.compile(r"^(?:(?:and|so|but|okay|ok),? )*(?:anyway|by the wa
 
 
 # opens something new more often than not, and goes on with what was said before
-_HERE_IS = re.compile(r"^(?:(?:so|and|okay|ok|now),? )?here(?:'s| is| are) (?:what|how|the|where|why)\b", re.IGNORECASE)
+_HERE_IS = re.compile(r"^(?:(?:so|and|okay|ok|now),? )?here(?:'s| is| are) (?:what|how|the|my|our|where|why)\b", re.IGNORECASE)
 _OPENS = re.compile(
     r"^(?:(?:so|and|okay|ok|now),? )?(?:as of|next (?:milestone|step|meeting|week|month|up)|if (?:anyone|anybody|any of you|you)|either way|on (?:the other hand|top of that)|"
     r"(?:we|i|they) (?:also|did|still)|also|for (?:now|the|those|anyone)|in the meantime|(?:yesterday|tomorrow|tonight)|(?:last|this) (?:week|night|month|morning|year|weekend)|"
-    r"after that|thank you|thanks|let me know|please|i'll (?:send|let|be)|i hope|what's left|can you|could you|would you|(?:what|how) about|the (?:other|good|bad|only|main) )\b",
+    r"on (?:mon|tues|wednes|thurs|fri|satur|sun)day|in the (?:morning|afternoon|evening|end)|at (?:first|home|work|school)|"
+    r"(?:today|nowadays|these days|back then)|(?:one|the next|the following) (?:day|night|morning|evening|week|month|summer|winter|spring|fall|year)|what (?:we|i|they) |after that|thank you|thanks|let me know|please|i'll (?:send|let|be)|i hope|what's left|can you|could you|would you|(?:what|how) about|the (?:other|good|bad|only|main) )\b",
     re.IGNORECASE)
 _GOES_BACK = re.compile(r"^(?:that|that's|this|it|it's|its|they|they're|their|he|he's|she|she's|his|her|which|because|and|but|then|like|just|no|not|or|there's|those|these|"
                         r"same|even|especially|you don't|you can|plus|otherwise|instead|both|neither|only)\b", re.IGNORECASE)
 _LONG, _USUAL = 100, 42  # words
+
+
+def _is_opening(sentence: str) -> bool:
+    return any(p.match(sentence) for p in (_NEW_SUBJECT, _MAYBE_SUBJECT, _HERE_IS, _OPENS))
 
 
 def _long_paragraphs(parts: list[str]) -> list[list[str]]:
@@ -1147,6 +1233,8 @@ def _long_paragraphs(parts: list[str]) -> list[list[str]]:
             g = -1.6
         if size[i] < 5:
             g -= 1.5
+        if i > 1 and size[i - 1] < 20 and _is_opening(parts[i - 1]):
+            g -= 2.0  # "On Sunday it rained the whole day. We played cards ...": the first sentence only sets the scene
         return g - 0.6 * min(2, len(words[i] & words[i - 1]))
 
     best: list[tuple[float, int]] = [(0.0, 0)]
@@ -1154,7 +1242,7 @@ def _long_paragraphs(parts: list[str]) -> list[list[str]]:
         options = []
         for start in range(end):
             n = sum(size[start:end])
-            cost = 1.3 * ((n - _USUAL) / _USUAL) ** 2 + (1.5 if n < 16 else 0)
+            cost = (1.3 if n < _USUAL else 0.7) * ((n - _USUAL) / _USUAL) ** 2 + (1.5 if n < 16 else 0)  # rather long than cut in the wrong place
             options.append((best[start][0] - cost + (gain(start) if start else 0), start))
         best.append(max(options))
     cuts, end = [], len(parts)
