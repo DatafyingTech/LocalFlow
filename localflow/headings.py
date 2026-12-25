@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from .goods import GOODS
-from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, ORDERS, PAST, PREPOSITIONS, PRONOUNS, TITLES, WEEKDAYS,
+from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, MODALS, NUMBER_WORDS, ORDERS, PAST, PREPOSITIONS, PRONOUNS, TITLES, WEEKDAYS,
                     is_number, plain)
 
 UNSURE = ("", "")
@@ -43,7 +43,7 @@ def _words(text: str) -> list[re.Match[str]]:
     return list(_WORD.finditer(text, 0, end.start() if end else len(text)))
 
 
-_NO_NAME = frozenset("good great nice bad no any many few more most some other such these those this that all both same different".split())
+_NO_NAME = frozenset("good great nice bad no any many few more most some other such these those this that all both same different cold hot warm fresh free cheap soft".split())
 _VERBS_TOO = frozenset("features notes issues orders plans drinks steps highlights benefits lists books rooms guests parts".split())
 _NOUNS_TOO = frozenset("study repair work visit call test paint order cook travel move plan check list record drill".split())
 
@@ -84,7 +84,7 @@ def _is_known(words: list[str]) -> bool:
 
 _SAYS = frozenset("""include includes need needs cost costs take takes come comes win wins vary differ arrive arrives lead leads help helps show shows matter matters
 begin begins start starts look looks get gets go goes seem seems keep keeps make makes change changes cover covers contain contains end ends last lasts
-usually often always never mostly say says run runs mean means require requires depend depends""".split())
+hit hits usually often always never mostly say says run runs mean means require requires depend depends""".split())
 _NEW = frozenset("new extra spare fresh another two half".split())
 
 
@@ -169,7 +169,7 @@ def split(text: str) -> tuple[str, str] | None:
         k += 1
         while k < len(low) and low[k] in DETERMINERS | {"next", "first", "new"} and low[k + 1:]:
             k += 1
-        if low[k:] and low[k].endswith("ing") and low[k + 1:k + 2] and low[k + 1] in DETERMINERS and low[k + 2:]:
+        if low[k:] and low[k].endswith("ing") and low[k] not in _ENDS and low[k + 1:k + 2] and low[k + 1] in DETERMINERS and low[k + 2:]:
             k += 2  # "steps for closing the shop"
         if k >= len(low):
             return UNSURE
@@ -198,3 +198,189 @@ def split(text: str) -> tuple[str, str] | None:
     if said[k][0].islower() and not _starts_item(said, k, orders) and not _is_known(pieces[:1]) and low[n - 1] != "list" and low[0] not in ("things", "what", "to"):
         return UNSURE  # "Priorities shift, people leave": is the next word an item or a verb?
     return cut(k)
+
+
+# ---------------------------------------------------------------- any other heading: an opening without a verb
+_NO_OPENING = frozenset("""thanks thank congratulations congrats sorry greetings regards love cheers happy merry welcome hello hi hey dear good great nice bad best fine
+okay ok yes no not well please maybe tired hungry proud ready late early full short afraid sure sad glad close straight down up off back out away half
+one once twice more most less next last first second then now today tomorrow tonight yesterday morning, wrong""".split())
+_NOT_A_NOUN = frozenset("""best good fine bad great nice tired proud ready late early full short afraid sure happy sad glad close next straight down up off out away far
+same different much many few more less most all none both some any each every such only just even still""".split())
+_GOING = frozenset("missing left coming going invited needed new next broken included open wrong working playing speaking bringing staying".split())
+_ASK_WORDS = frozenset("what who where which when how".split())
+
+
+_BEGINS = frozenset("the a an my our her his their some".split())
+
+
+def _verb(words: list[str]) -> bool:
+    """Is one of these the verb of a sentence?"""
+    return any(plain(w) in AUXILIARIES | MODALS | PRONOUNS - {"her"} | (PAST - {"left", "felt"}) | _SAYS - {"show", "end", "need", "cost", "start", "look", "change", "lead", "run"}
+               or w[0].islower() and re.fullmatch(r"\w{3,}ed", w) and k and plain(words[k - 1]) not in DETERMINERS for k, w in enumerate(words))
+
+
+def _opening(said: list[str]) -> int:
+    """How many words a heading without a name of a list takes at least, 0 when the words open a sentence:
+    "Damage to ...", "Morning routine for ...", "Three reasons to ...", "What to pack", "Who is coming", "Next to paint"."""
+    low = [plain(w) for w in said]
+    if len(low) < 2:
+        return 0
+    if low[0] in _ASK_WORDS:
+        if low[1] == "to" and low[2:3] and low[2] not in FUNCTION_WORDS:
+            return 3
+        if low[0] in ("what", "who") and low[1] in ("is", "are") and low[2:3] and low[2] in _GOING:
+            return 3
+        return 2 if low[0] in ("what's", "who's") and low[1] in _GOING else 0
+    if low[:2] == ["next", "to"] and low[2:3] and low[2] in ORDERS:
+        return 3
+    count = is_number(said[0])
+    if low[0] in _NO_OPENING and not (low[0] == "best" and low[1:2] and low[1] not in FUNCTION_WORDS) and not count or low[0] in (
+            FUNCTION_WORDS if not count else ()) or low[0] in ORDERS | {"remember", "forget", "try"} and not (low[0].endswith("ing") and len(low[0]) > 5) and low[0] not in _NOUNS_TOO | {"care", "damage", "change"}:
+        return 0
+    if low[0].endswith("ed") and not count:
+        return 0  # "Used to store ...", "Tested on ..."
+    p = next((k for k, w in enumerate(low[:5]) if k and w in _LINKS), 0)
+    if p and low[p] == "to" and low[p + 1:p + 2] and low[p + 1] not in DETERMINERS and not said[p + 1][0].isupper():
+        return p + 2 if low[p - 1] not in _NOT_A_NOUN and not set(low[1:p]) & FUNCTION_WORDS else 0  # "three reasons to move", "sounds to record"
+    if p:
+        return p if low[p - 1] not in _NOT_A_NOUN and not set(low[1:p]) & FUNCTION_WORDS and not _verb(said[1:p]) else 0
+    return 2 if len(low) == 2 and not set(low[:2]) & (FUNCTION_WORDS) and low[1] not in _NOT_A_NOUN else 0
+
+
+def _particular(said: list[str], low: list[str], n: int) -> bool:
+    """Is it about one certain thing ("damage to the car", "stops on the way to Maine", "jobs before winter")? "Supports input of
+    float, double, ..." and "Lexer for shell sessions, ..." are the beginning of a sentence."""
+    if low[0] in _ASK_WORDS | {"next"} or is_number(said[0]):
+        return True
+    if low[n - 2:n - 1] == ["to"]:
+        return len(low) == n  # "sounds to record"
+    after = said[n + 1:]
+    return bool(after) and (low[n + 1] in DETERMINERS or low[-1] in _ENDS or after[0][0].isupper() and not re.search(r"[a-z][A-Z]|^[A-Z]+$", after[0]))
+
+
+def holds_an_item(heading: str, rest: str = "", known: bool = False) -> bool:
+    """May the first item be in this heading, said without a pause? "Colors for the nursery pale yellow, mint green, ..."
+    known: the heading was recognised by its name, or a full stop ends it."""
+    said = heading.split()
+    low = [plain(w) for w in said]
+    n = _opening(said)
+    if any(j > 1 and low[j - 1] not in FUNCTION_WORDS and j + 1 < len(low) and (w in NUMBER_WORDS or w in _BEGINS and said[j][0].isupper()) for j, w in enumerate(low)):
+        return True  # "Spare keys one at the neighbor's"
+    if not rest and any(j > 2 and w[0].isupper() and w[1:].islower() and said[j - 1][0].islower() and low[j - 1] not in FUNCTION_WORDS and said[j + 1][0].islower()
+                        for j, w in enumerate(said[:-1])):
+        return True  # "Problems with the elevator Stuck doors." and more sentences after it
+    if len(low) < 3:
+        return False
+    if rest and low[-1] in ("up", "out", "off", "down") and low[-2] in ORDERS and low[-3] not in FUNCTION_WORDS:
+        return True  # "Tasks for the volunteer set up | the tables"
+    if rest and low[0] not in ORDERS and low[-1] in (ORDERS | {"sit"}) - {"list"} and low[-2] not in FUNCTION_WORDS and (
+            plain(rest.split()[0]) in DETERMINERS or low[-3:-2] and low[-3] in DETERMINERS and low[-1] not in _ENDS):
+        return True  # "Notes for the painter use | the matte white", "Training plan for the puppy sit, stay, ..."
+    if rest and low[-3:-2] and low[-3] in DETERMINERS and low[-1] in GOODS and low[-1] not in _ENDS:
+        return True  # "Allergies in the group peanuts, shellfish, ..."
+    if known or not n:
+        return False
+    tail = low[n:]
+    if low[0] in _ASK_WORDS | {"next"} or low[n - 2] == "to":  # "what to pack", "sounds to record"
+        if low[0] == "what" and len(tail) == 2 and low[2] in _TO_SOMEBODY and tail[0] in DETERMINERS:
+            return False
+        if tail and tail[0] in ("this", "next", "today", "tomorrow", "tonight"):
+            return len(tail) > 2  # "bugs to fix this sprint"
+        if tail and (tail[0] not in _LINKS or low[0] == "where"):
+            return True
+    part: list[str] = []
+    for w, x in [*zip(tail, said[n:]), ("for", "for")]:
+        if w not in _LINKS:
+            part += [x] if part or w not in DETERMINERS and not is_number(x) else []
+            continue
+        if len(part) > 2 or len(part) == 2 and not (
+                plain(part[1]) in _ENDS | _PLACES_TOO or part[0].endswith(("'s", "s'")) or plain(part[0]) in _WHICH or part[0][0].isupper() and part[1][0].isupper()):
+            return True
+        part = []
+    return False
+
+
+def ends_a_sentence(items: list[str]) -> bool:
+    """Does the last item carry the verb of the whole sentence? "Rules for the pool, the gym, and the roof are posted at the desk" """
+    said = [{plain(w) for w in it.split()[1:]} & _IS for it in items]
+    return len(items) > 1 and bool(said[-1]) and not any(said[:-1]) and all(plain(it.split()[0]) in DETERMINERS for it in items) and items[-1][-1] != "?"
+
+
+_IS = frozenset("is are was were has have had will would can could should must might".split())
+_PLACES_TOO = frozenset("sale fair concert reunion station room building report team club".split())
+_TO_SOMEBODY = frozenset("ask tell give show send get buy".split())
+_WHICH = frozenset("""first second third fourth last next new old big small main back front upper lower left right top bottom good bad long short other whole living
+dining guest summer winter spring fall christmas birthday holiday""".split()) | WEEKDAYS
+
+
+def split_opening(text: str) -> tuple[str, str] | None:
+    """(heading, rest) for a heading without a name of a list. With a mark after it the heading ends there; without one only a
+    capital after small letters or an amount tells where the first item begins."""
+    start = _START.match(text)
+    begin = start.end()
+    if start.group("here"):
+        return None
+    found = _words(text[begin: begin + 300])  # a heading is short, however long the sentence is
+    said = [m.group(0) for m in found]
+    n = _opening(said)
+    if not n or len(low := [plain(w) for w in said]) and len(low[0]) < 2 or any(not re.search(r"\w", w) for w in said) or said[0][0].islower() and re.search(r"[A-Z]", text):
+        return None
+    mark = text[begin + found[-1].end():][:1]
+    k = n
+    if k < len(low) and low[k] in _LINKS or low[0] in _ASK_WORDS or low[0] == "next":
+        linked = low[k:k + 1] != [] and low[k] in _LINKS
+        k += linked
+        while linked and k < len(low) and low[k] in DETERMINERS:
+            k += 1
+        if low[k:k + 1] and low[0] not in _ASK_WORDS | {"next"}:
+            k += 1
+    for j in range(max(k, n), len(said)):
+        before = said[j - 1]
+        begins = low[j] in _BEGINS and (said[j][0].isupper() or n < 2 or low[n:n + 1] and low[n] in _LINKS or low[0] in _ASK_WORDS | {"next"} or is_number(said[0])) and (said[j][0].isupper() or j > n) and plain(before) not in FUNCTION_WORDS  # "... for the wedding the first dance"
+        if begins or said[j][0].isupper() and not said[j].isupper() and before[0].islower() and plain(before) not in PREPOSITIONS | DETERMINERS and (
+                said[j + 1:j + 2] and said[j + 1][0].islower() or j + 1 == len(said) or low[j] in DETERMINERS or is_number(said[j])) or (
+                j > k - 1 and plain(before) not in FUNCTION_WORDS and re.match(r"\d", said[j])):
+            head = said[:j]
+            if len(head) < 9 and _particular(head, low[:j], n) and not _verb(head[1:] if low[0] not in _ASK_WORDS else head[3:]):
+                return text[: begin + found[j - 1].end()], text[begin + found[j].start():]
+            return None
+    plain_name = n == 2 == len(low) and not is_number(said[0]) and low[0] not in _ASK_WORDS  # "Spare keys": only as a sentence of its own
+    if not mark or plain_name and mark != "." or mark != "." and not _particular(said, low, n) or len(said) > 8 or _verb(said[1:] if low[0] not in _ASK_WORDS else said[3:]):
+        return None
+    if mark == "," and holds_an_item(" ".join(said)):
+        return None
+    return text[: begin + found[-1].end()], text[begin + found[-1].end():].lstrip(" ,.:")
+
+
+def may_be_item(sentence: str) -> bool:
+    words = sentence.rstrip(".").split()
+    return bool(words) and plain(words[0]) not in _NOT_ITEMS | PRONOUNS - {"her"} | CONJUNCTIONS and (plain(words[0]) in ORDERS or not _verb(words))
+
+
+def alike(heading: str, items: list[str], in_sentence: bool = False) -> bool:
+    """Are these three or more short items of one kind, and not the rest of a sentence, or a row that the heading belongs to
+    itself ("rain in the morning, sun at noon, fog at night")?"""
+    words = [it.split() for it in items]
+    low = [plain(w) for w in heading.split()]
+    count = NUMBER_WORDS.get(low[0]) if low else None
+    if len(items) < 3 or count is not None and count != len(items) or any(not 0 < len(w) < 9 for w in words) or sum(map(len, words)) > 5.5 * len(words):
+        return False
+    first = [plain(w[0]) for w in words]
+    orders = sum(w in ORDERS for w in first)
+    if orders < len(items) - 1 and any(_verb(w) for w in words) or set(first) & (_ASK_WORDS | CONJUNCTIONS | PRONOUNS - {"her", "something", "someone"} | _NOT_ITEMS):
+        return False
+    if any(w in _LINKS | PREPOSITIONS | _LIKE_THAT or w.endswith("ing") and len(x) > 1 for w, x in zip(first, words)) and low[0] not in _ASK_WORDS:
+        return False  # "..., including parameters, gradients, ...", "..., with potential states"
+    if any(not re.search(r"[A-Za-z]{2}", it) for it in items) or any(re.match(r"\W", it) for it in items):
+        return False
+    if in_sentence and low[0] not in _ASK_WORDS and count is None and sum(len(w) == 1 and w[0].lower() not in GOODS for w in words) * 2 >= len(words):
+        return False  # "Estimates scales for the given weight, target, zero mask, and importance"
+    linked = [any(plain(x) in _LINKS for x in w[1:]) and w[0].lower() not in ("one", "two", "three", "a", "an", "the") for w in words]
+    if any(w in _LINKS for w in low[1:]) and sum(linked) * 2 > len(words):
+        return False
+    pairs = [len(w) == 2 and plain(w[0]) not in DETERMINERS and not is_number(w[0]) for w in words]
+    return not (len(low) == 2 and low[0] not in _ASK_WORDS and sum(pairs) * 2 >= len(words))
+
+
+_LIKE_THAT = frozenset("vol no. pp pp. including namely such i.e e.g i.e. e.g. etc shared using based given called like some all".split())
+_NOT_ITEMS = frozenset("then so please thanks thank see back off yes sorry bye okay ok well now maybe if when because let's".split())

@@ -112,3 +112,75 @@ def test_a_paragraph_does_not_end_after_the_sentence_that_sets_the_scene():
             "to be honest. The house itself was fine, but the beds were too soft for my back. I slept on the couch.")
     got = clean(said)
     assert got.replace("\n\n", " ") == said and "\n\nOn Sunday it rained the whole day. We played cards" in got
+
+
+@pytest.mark.parametrize("heading, items", [
+    ("Points for the parents' evening", ["the new timetable", "lunch money", "the class trip"]),
+    ("Evening routine for the baby", ["warm bath", "clean pajamas", "one short story", "lights out"]),
+    ("What to pack", ["rain boots", "a towel", "dry clothes"]),
+    ("Who is coming", ["Grandma", "the Lopez family", "two friends from work"]),
+    ("Three reasons to move", ["cheaper rent", "shorter commute", "better schools"]),
+    ("Weak spots in the essay", ["thin introduction", "no sources", "rushed ending"]),
+    ("Damage to the car", ["cracked bumper", "broken headlight", "two dents in the door"]),
+    ("Next to paint", ["the fence", "the front door", "both benches"]),
+])
+def test_a_heading_that_names_no_list(heading, items):
+    wanted = heading + ":\n- " + "\n- ".join(up(i) for i in items)
+    listed = ", ".join(items[:-1]) + ", and " + items[-1] + "."
+    for said in [heading + ". " + " ".join(up(i) + "." for i in items), f"{heading}. {up(listed)}", f"{heading}, {listed}", f"{heading} {up(listed)}"]:
+        assert clean(said) == wanted, said
+
+
+@pytest.mark.parametrize("said", [
+    "Points for the home team, a late goal, and then the whistle.",
+    "Cold night. Clear sky. No wind. Empty road.",
+    "Cold drinks, warm bread, good company, and music.",
+    "Rain in the morning, sun at noon, hail at night, and fog in between.",
+    "Winner of two awards, author of nine books, and a fine cook, he lives in Ohio.",
+    "Three days, two nights, and one very long bus ride.",
+    "Three reasons, she said, and then she named only two.",
+    "Exercises for the knee helped, the pills did not, and the brace broke.",
+    "What is missing from the box is a charger, a cable, and the manual.",
+    "Where to look for help, who to call, and what to say are all in the guide.",
+    "Long story. He lied. She left. We laughed.",
+    "Good morning. Bad coffee. Long day. Send help.",
+    "Thanks for the flowers, the card, the cake, and the wine.",
+    "Remember to ask Paul for the keys, the code, and the parking pass.",
+    "Contributors grant every user the right to study, change and share their work.",
+])
+def test_fragments_that_are_no_heading(said):
+    assert clean(said) == said
+
+
+def test_an_announced_step_starts_a_paragraph():
+    parts = [
+        "We walked through the flat this morning and a few things are open. The kitchen is fine. The stove is old but it works, and the fridge stays. "
+        "One of the drawers is broken, and the landlord said he would replace it.",
+        "The second thing is the bathroom. There is a dark spot above the shower that looks like mold to me. I took pictures and sent them to him. "
+        "He wants to send somebody on Tuesday, and I would wait for that.",
+        "On the money side, the rent is a bit higher than in the ad. He says the ad was from last year. I think we can talk him down a little if we "
+        "take the flat for two years.",
+        "Finally, the neighbors. We met the woman from the third floor and she was very kind. She told us that the house is quiet."]
+    assert clean(" ".join(parts)) == "\n\n".join(parts)
+
+
+@pytest.mark.parametrize("said", [
+    "Colors for the nursery pale yellow, mint green, soft gray, white, and a light blue.",
+    "Evening routine for the baby warm bath, clean pajamas, one short story, and lights out.",
+    "What to pack rain boots, a towel, dry clothes, and a spare rope.",
+    "Allergies in the group peanuts, shellfish, bee stings, and pollen.",
+    "Sounds to record rain on the roof, a train, footsteps on gravel, and a bell.",
+    "Rules for the pool, the gym, the sauna, and the roof are posted at the desk.",
+    "Topics for the interview, the book, and the tour were sent last week.",
+])
+def test_no_list_when_the_heading_may_hold_the_first_item(said):
+    """Without a pause nobody can tell where the heading ends: the sentence stays."""
+    assert clean(said) == said
+
+
+def test_the_first_one_starts_no_paragraph():
+    text = ("We looked at three dogs in the shelter on Saturday and the kids loved all of them. The first one was very good with Tim, but he pulled on the leash "
+            "the whole way. The second one was friendly and slept on my feet. The third one barked at the mailman and at a bus. We could not decide, and we drove "
+            "home without a dog. The kids were sad, and we promised to come back on Wednesday after school. The shelter is open until six on that day, and the "
+            "lady at the desk said that she would keep the first two for us until then.")
+    assert "\n\nThe first one" not in clean(text) and "\n\nThe second one" not in clean(text)
