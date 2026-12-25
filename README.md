@@ -4,11 +4,13 @@
 
 **Hold a key. Talk. Let go. Your words appear — cleaned up — in whatever you're typing into.**
 
+**It also turns recordings into text with a right-click, and captions your calls while they happen.**
+
 A free, private, GPU-accelerated voice dictation app for Windows.
 Everything runs on your own machine. No account, no subscription, no cloud, no word limits.
 
-**Want it on your PC?** [Install in three steps](#install). The phone part is optional and lives
-at the [bottom](#from-your-phone).
+**Want it on your PC?** [Install in three steps](#install) · [Everything it can do](#everything-it-can-do) ·
+[Right-click a file to transcribe it](#transcribe-a-file) · [Caption a call](#caption-a-call) · [Use it from your phone](#from-your-phone)
 
 [![Tests](https://github.com/DatafyingTech/LocalFlow/actions/workflows/tests.yml/badge.svg)](https://github.com/DatafyingTech/LocalFlow/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -25,7 +27,7 @@ at the [bottom](#from-your-phone).
 
 *Watch it sharper as a [video](docs/images/demo.mp4). The dot, its buttons, the captions and the tour are drawn by the app's own code. The
 texts and the seconds are what the real models answered on a PC with an NVIDIA card. The desk around them is drawn, and
-the people and the call are made up. `python -m tools.record_demo` makes the clip again.*
+the people, the call and the meeting are made up. `python -m tools.record_demo` makes the clip again.*
 
 You hold **Ctrl+Win**, say *"send a report to Mark, no no wait, I meant to say send it to Sarah and
 CC me"*, and let go. A moment later, this lands in your email, chat box, or code editor:
@@ -36,6 +38,22 @@ The filler words are gone. The punctuation and capitals are there. It understood
 yourself and kept only what you meant. It never left your computer.
 
 It works in **any** app that accepts typed text — browser, Slack, Word, VS Code, even fullscreen games.
+
+### Everything it can do
+
+| | What you get | How |
+|---|---|---|
+| **Dictate anywhere** | Clean text in any program, also in full-screen games | Hold **Ctrl+Win**, talk, let go |
+| **[Turn a recording into text](#transcribe-a-file)** | A `.txt` next to your video or audio file | Right-click the file → **Transcribe with LocalFlow**. Switch it on once: right-click the dot → **Right-click a file to transcribe** |
+| **[Caption a call](#caption-a-call)** | What both sides say, live, and a transcript with the caller's name | Hover over the dot, click the headphones |
+| **[Draft notes for a ticket](#notes-for-your-ticket)** (a trial) | Work notes and an e-mail to the caller, for you to check | Right-click the dot → **Call notes** |
+| **Talk hands-free** | One clean text after a long speech | Click the dot, or double-tap **Ctrl+Win** |
+| **[Correct yourself](#things-you-can-just-say)** | "At 9. Sorry, at 10" becomes "At 10" | Just say it |
+| **[Lists, steps and letters](#things-you-can-just-say)** | Bullets, numbers, a greeting and a signature on their own lines | Just say it |
+| **[Your own words and phrases](#making-it-yours)** | Names spelled right, and a spoken phrase that becomes a whole text | `dictionary` and `snippets` in `config.yaml` |
+| **Get your last text back** | It is pasted again | **Shift+Alt+Z** |
+| **[Dictate on your phone](#from-your-phone)** | The same dot on Android. Your own PC does the work | Install the Android app |
+| **Free the memory for a game** | Everything it uses, back in one click | Right-click the dot → **Pause LocalFlow (frees memory)** |
 
 ### Why not just use a cloud dictation app?
 
@@ -433,7 +451,7 @@ was readable. A WAV, AVI, OGG, AAC or MPEG file that was cut short usually gives
 |---|---|
 | **Audio** | WAV, MP3, M4A, AAC, FLAC, OGG, OPUS, WMA, AIFF |
 | **Video** | MP4, M4V, MOV, MKV, AVI, WEBM, WMV, MPEG, MPG, MTS, M2TS, 3GP |
-| **Speed** | With the default engine on a desktop CPU, 12.5 minutes of audio took about 55 seconds, or 35 with the int8 model |
+| **Speed** | On a desktop CPU, 12.5 minutes of audio took about a minute with Cohere, the default with an NVIDIA card, and about 35 seconds with the int8 Parakeet that PCs without one use |
 | **Needs** | Nothing extra. FFmpeg does not have to be installed |
 
 Good to know:

@@ -1,7 +1,8 @@
 LocalFlow for laptops
 =====================
 
-Talk instead of typing, in any program, and get live captions and a transcript of your calls.
+Talk instead of typing, in any program, get live captions and a transcript of your calls,
+and turn audio and video files into text with a right-click.
 Everything runs on your computer. Nothing you say is uploaded.
 
 Made for computers WITHOUT an NVIDIA graphics card. Windows 10 or 11, 64-bit, 8 GB of memory or
@@ -24,6 +25,9 @@ USE
   Longer texts       Click the dot, talk, click it again.
   Caption a call     Move the mouse over the dot and click the headphones. Click the square to
                      stop: the transcript opens. Use a headset for the best result.
+  Text from a file   Right-click the dot > Right-click a file to transcribe (once). Then right-click an
+                     audio or video file > Transcribe with LocalFlow. The text is saved beside it.
+                     In Windows 11, choose "Show more options" first.
   Notes for a ticket A trial, off by default. Right-click the dot > Call notes > Try call notes.
                      It needs about 3.8 GB of free memory and makes mistakes: read every line.
   Computer slow?     Right-click the dot > Pause LocalFlow. Resume brings it back in a few seconds.
