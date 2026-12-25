@@ -453,6 +453,8 @@ def _enumeration(sentence: str, where: str, leadin_re: re.Pattern[str] | None) -
         if any(doing) and not all(doing) and (pat is leadin_re or pat is _NOUN_IS and len(items[0].split()) == 1) or pat is not _COLON and re.search(r"\bare$", lead) and any(
                 re.match(r"\w{3,}ed(?:$| (?:at|by|in|on|and|for|to|from|the|with)\b)", it) for it in items):
             continue  # "along with the following text, making it ...", "The items are packed, labeled, and shipped"
+        if any(doing) and pat is not _COLON and plain(lead.split()[0]).endswith("ing"):
+            continue  # "Answering questions, helping others, and improving the manuals are welcome"
         if any(re.fullmatch(rf"(?:number|item|step) (?:{_COUNT})", it, re.IGNORECASE) for it in items):
             continue
         starts = [plain(it.split()[0]) in VERBS | _HAPPENED for it in items if it]
@@ -624,6 +626,9 @@ def _steps(text: str, where: str) -> tuple[str, list[str], str] | None:
             continue  # "We are number one in sales, number two in service"
         if pat is _STEP and marks[0].group("kind").lower() == "item" and re.search(r"\b(?:is|would be)\s*$", marks[0].group(0)):
             continue  # "Item one is broken, item two is missing"
+        if pat is _STEP and len(marks) < 3 and marks[0].group("kind").lower() == "number" and not text[: marks[0].start()].strip() and not all(
+                re.search(r"[,.:;]\s*$", m.group(0)) for m in marks):
+            continue  # "Number one is my favorite and number two is a close second", "Number one won, number two lost"
         if pat is _STEP and all(re.search(r"\b(?:is|would be)\s*$", m.group(0)) for m in marks) and any(len(it.split()) == 1 for it in items):
             continue  # "Step one is easy, step two is not."
         if spoken and any(len(sentences(it)) > 1 or plain(it.split()[0]) in PRONOUNS | AUXILIARIES for it in items):
@@ -927,7 +932,7 @@ def make_lists(text: str, *, where: str = "", leadins: Iterable[str] | None = No
             more = list(itertools.takewhile(lambda p: p.endswith("?"), parts[i + 1:]))
             if len(more) > 1:
                 found, used = (asked.group(1), [asked.group(2), *more]), 1 + len(more)
-        if not found and i + 1 < len(parts) and s.endswith(".") and len(s.split()) < 4 and not {plain(w) for w in s.split()} & (
+        if not found and i + 1 < len(parts) and s.endswith(".") and s.strip(" .") and len(s.split()) < 4 and not {plain(w) for w in s.split()} & (
                 FUNCTION_WORDS | VERBS) and not _known(s.rstrip(".").split()[-1]):
             goods = _split_items(parts[i + 1])[0]
             if len(goods) > 3 and _all_goods(goods):

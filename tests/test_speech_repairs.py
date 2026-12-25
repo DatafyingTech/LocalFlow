@@ -442,3 +442,21 @@ def test_informal_mails(said, wanted):
 ])
 def test_messages_that_are_no_mails(said):
     assert clean(said) == said
+
+
+@pytest.mark.parametrize("text", [
+    "Vitamin A, vitamin B and vitamin C are in there.", "Exit A, exit B or exit C will do.", "Server A, server B are down.",
+    "Her car, his car and my car are blue.", "Number one is my favorite and number two is a close second.",
+    "Number one was sold and number two was not.", "Number one won, number two lost."])
+def test_a_series_with_letters_owners_or_numbers_stays_whole(text):
+    cfg = copy.deepcopy(DEFAULTS["cleanup"])
+    assert cleanup.finish(cleanup.clean(text, cfg, arrange=False).text, cfg)[0] == text
+
+
+@pytest.mark.parametrize("text", [
+    "Either a file is found, or no file is found.", "Beautiful is better than ugly. ... 3.",
+    "Answering questions, helping others, and improving the manuals are always welcome."])
+def test_written_sentences_stay(text):
+    cfg = copy.deepcopy(DEFAULTS["cleanup"])
+    assert cleanup.finish(cleanup.clean(text, cfg, arrange=False).text, cfg)[0].split()[:4] == text.split()[:4]
+    assert "\n" not in cleanup.finish(text, cfg)[0]

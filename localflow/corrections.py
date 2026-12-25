@@ -239,6 +239,8 @@ def _resolve(text: str, cue: _Cue) -> str | None:
         return None  # "volume 3, no. 2"
     if cue.phrases[-1] in _NEED_PAUSE and all(p in _NEED_PAUSE for p in cue.phrases) and not follow.strip() and b:
         return None  # "no Tuesday meetings", "wait 10 seconds", "let me rephrase the question"
+    if cue.phrases[-1] == "or no" and not follow.strip():
+        return None  # "A file is found, or no file is found"
     if cue.phrases == ("correction",) and not (set_off and follow.strip()):
         return None
     in_list = text[a_start: cue.start].count(",") >= 2 or ":" in text[a_start: cue.start] and text[after: b_end].count(",") > 0

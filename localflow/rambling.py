@@ -176,6 +176,8 @@ def _new_start(w: _Words, j: int) -> int | None:
     begin = j
     while begin and w.gap(begin - 1).isspace():
         begin -= 1
+    if last == "a" and j > begin and w.text[w.start[j]: w.end[j]] == "A":
+        return None  # a letter: "Vitamin A, vitamin B and vitamin C"
     old, n, asks = low[begin: new], new - begin, AUXILIARIES | MODALS
     if begin == 0 and " ".join(old) in _PLANS and low[new] in _SUBJECTS and low[new + 1] not in _EXCUSES:
         return begin  # "I was going to, I think we should order pizza"
@@ -258,8 +260,9 @@ def _new_start(w: _Words, j: int) -> int | None:
         return begin  # "The best way to, the easiest way to get there"
     if n > 2 and same == n - 1 and len(again) > n and again[n] == last and (old[-2] in ("a", "an") or old[0] in _ARTICLES or old[0].endswith("'s")):
         return begin  # "It's a nice, it's a really nice one", "The choir starts, the choir practice starts at 6"
-    if n == 2 and old[0] in DETERMINERS and low[new] in ("my", "your", "our", "his", "her", "their") and last == low[new + 1] and w.runs(new, new + 3):
-        return begin  # "The class, my class is reading"
+    if n == 2 and old[0] in DETERMINERS and low[new] in ("my", "your", "our", "his", "her", "their") and last == low[new + 1] and w.runs(new, new + 3) and (
+            low[new + 2] not in ("and", "or")):
+        return begin  # "The class, my class is reading", but not "Her car, his car and my car"
     if n > 2 and same == n - 1 and last in ("is", "was", "are", "has", "wants", "needs") and (old[0] in _ARTICLES or old[0].endswith("'s")):
         return begin  # "The wifi is, the wifi keeps dropping"
     if last in PREPOSITIONS | {"if", "when", "whether", "that", "because"} and 3 <= n <= 7 and w.runs(new, new + 3) and same >= 2 and not (

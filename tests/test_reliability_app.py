@@ -573,3 +573,12 @@ def test_speech_that_stays_without_words_is_told(monkeypatch, speech, told):
     app._process(np.full(48000, 0.1, np.float32))
     assert len(notes) == told and played == ["error"] * told
     assert states[-1] == ("error" if told else "idle")
+
+
+@pytest.mark.parametrize("broken", ["clean", "finish"])
+def test_a_text_rule_that_fails_costs_no_dictation(monkeypatch, broken):
+    import localflow.__main__ as lf
+
+    app = _bare_app(_LLMSpy(open_=True))
+    monkeypatch.setattr(lf.cleanup, broken, lambda *a, **k: [][0])
+    assert app.run_pipeline(np.ones(16000, np.float32) * 0.1).text.lower().startswith("send it to sarah")

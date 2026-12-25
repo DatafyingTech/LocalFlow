@@ -1484,7 +1484,11 @@ class App:
         res.level = level
         # the rules need no model: spoken punctuation, clear corrections, and at the end the layout
         t = time.perf_counter()
-        cr = cleanup.clean(raw, ccfg, arrange=False)
+        try:
+            cr = cleanup.clean(raw, ccfg, arrange=False)
+        except Exception as e:  # noqa: BLE001 - what was said is worth more than how it looks
+            log.error("the text rules failed (%s); the text stays as it was heard", type(e).__name__)
+            cr = cleanup.CleanResult(raw)
         ms_rules = (time.perf_counter() - t) * 1000
         text = cr.text
         res.press_enter, res.snippet_fired = cr.press_enter, cr.snippet_fired
@@ -1515,7 +1519,10 @@ class App:
                 out = self.llm.cleanup(text, level, started=t_llm)
             ms_llm, used = out.ms, out.used
             if out.used:
-                text = cleanup.post_llm(out.text, ccfg, text)
+                try:
+                    text = cleanup.post_llm(out.text, ccfg, text)
+                except Exception as e:  # noqa: BLE001
+                    log.error("the rules after the model failed (%s); its text is not used", type(e).__name__)
             else:
                 log.info("LLM not used (%s); the text keeps what the rules made of it", out.reason)
                 if llm.looks_unreachable(out.reason):
@@ -1525,7 +1532,10 @@ class App:
         if text and not cr.snippet_fired:
             t = time.perf_counter()
             res.plain = text
-            text, _ = cleanup.finish(text, ccfg, app=app_title, line_breaks=line_breaks, phone=phone)
+            try:
+                text, _ = cleanup.finish(text, ccfg, app=app_title, line_breaks=line_breaks, phone=phone)
+            except Exception as e:  # noqa: BLE001
+                log.error("the layout rules failed (%s); the text stays in one piece", type(e).__name__)
             ms_rules += (time.perf_counter() - t) * 1000
 
         res.text, res.llm_used = text, used

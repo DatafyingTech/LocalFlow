@@ -48,7 +48,7 @@ All notable changes to LocalFlow are documented here. The format follows
 - **Rambling is cleaned up without an AI model.** "The thing is, the thing is that ..." is written once, broken-off starts and stutters
   go, and one endless sentence is cut where a new one begins. Fillers such as "um" and "you know" go only where the sentence is
   complete without them.
-- **More lists and steps are recognised**: headings without a colon, "First ... Next ... Finally", and "mustard, no, ketchup"
+- **More lists and steps are recognised**: headings without a colon, items announced with "dash", "next item" or "number one", "First ... Next ... Finally", and "mustard, no, ketchup"
   corrects the item.
 - **Numbers are written as digits where one expects them**: phone numbers, codes, money, percentages, times and dates. "One of us"
   stays as it is.
@@ -64,6 +64,9 @@ All notable changes to LocalFlow are documented here. The format follows
   Parakeet sometimes left out a phrase or everything, or made a sentence up. LocalFlow now notices that and listens again. Should it still
   find no words, it tells you.
 - Words could get lost in a long speech when the same wording came back later.
+- The installer could end with "The unit tests failed" although everything was in place. It checks now that every part can be loaded,
+  which takes a second instead of minutes.
+- Should a text rule ever fail, the text is typed as it was heard instead of being lost.
 - Five packages that LocalFlow uses were updated because their makers had fixed security problems or crashes in them.
 - A breath, a bump or a key held by accident could type "Okay." or "Thank you.". A few words are typed only when
   there was a voice.
