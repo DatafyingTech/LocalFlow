@@ -757,7 +757,7 @@ def _said_after(text: str, cue: _Cue) -> str | None:
 
 
 # "the Changs, wait, not the Changs, the Chungs"
-_NOT_THAT = re.compile(r"\b((?:the |a |an )?[\w']+), (?:oh )?(?:no|wait|sorry|actually|no,? wait|wait,? no),? not \1, (?=\w)", re.IGNORECASE)
+_NOT_THAT = re.compile(r"\b((?:the |a |an )?[\w']+)[.,] (?:oh )?(?:no|wait|sorry|actually|no,? wait|wait,? no|no,? sorry),? not \1, (?=\w)", re.IGNORECASE)
 
 
 def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str, int]:

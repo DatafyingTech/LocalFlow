@@ -220,6 +220,8 @@ def test_a_new_sentence_after_sorry_is_no_correction(said):
     ("Let's take the bus. No, let's take the train.", "Let's take the train."),
     ("Call the plumber. Actually, call the landlord.", "Call the landlord."),
     ("Send the invoice to Mark. No wait, send it to Sarah instead.", "Send the invoice to Sarah instead."),
+    ("I'm free Monday. Sorry, not Monday, Tuesday.", "I'm free Tuesday."),
+    ("Take the car. No, not the car, the truck, please.", "Take the truck, please."),
     ("Turn it up to 70. Actually 75.", "Turn it up to 75."),
     ("The file is on the shared drive. No wait, on my laptop.", "The file is on my laptop."),
     ("It's Mrs. Green. Sorry, Mrs. Brown.", "It's Mrs. Brown."),

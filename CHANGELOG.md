@@ -64,6 +64,8 @@ All notable changes to LocalFlow are documented here. The format follows
   Parakeet sometimes left out a phrase or everything, or made a sentence up. LocalFlow now notices that and listens again. Should it still
   find no words, it tells you.
 - **A picture, file or table that you had copied is still on the clipboard after a dictation.** Only text was put back before.
+- **Two dictations in a row no longer run together** ("at 10.Thank you."). The second one gets a space when the cursor has not moved since.
+  `inject.join_dictations: false` turns that off.
 - **Corrections work the way people speak**: "starting at 9. Sorry, starting at 10" and "June third sorry, June tenth" are carried out too.
   Sentences that only sound like one ("It ended at 9. Sorry, 10 people are waiting") stay.
 - **More lists, times and paragraphs in natural speech**: "Agenda for Monday. Introductions. Budget review. ..." becomes a list, "at 7.30" becomes "at 7:30",
