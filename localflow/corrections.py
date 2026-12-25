@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
+from .goods import GOODS
 from .words import (AUXILIARIES, CONJUNCTIONS, DETERMINERS, FUNCTION_WORDS, KINDS, MODALS, MONTHS, NEGATIONS, PREPOSITIONS,
                     ORDERS, PAST, PRONOUNS, TITLES, VERBS, WEEKDAYS, WORD, is_number, plain, sentence_ends, upper_first)
 
@@ -484,7 +485,7 @@ _NOUNISH = PREPOSITIONS | CONJUNCTIONS | AUXILIARIES | MODALS | PRONOUNS
 
 def _new_clause(chunk: list[_Tok]) -> bool:
     """Does it say something of its own ("10 people are waiting", "the red car was yours")?"""
-    return any(t.low in AUXILIARIES | MODALS or t.low in PAST and t.low not in ("left", "found") for t in chunk)
+    return any(t.low in AUXILIARIES | MODALS and _kind(t) != "month" or t.low in PAST and t.low not in ("left", "found") for t in chunk)
 
 
 def _stands_alone(text: str, a: list[_Tok], b: list[_Tok], after: int) -> bool:
@@ -503,6 +504,13 @@ def _phrase_start(a: list[_Tok]) -> int:
     return max((k for k, t in enumerate(a) if t.low in DETERMINERS), default=-1)
 
 
+_AGO = (r"(?:(?:last|next|this) (?:week|weekend|month|year|summer|winter|spring|fall|night|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+        r"(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+|a few|a couple of) (?:minutes?|hours?|days?|weeks?|months?|years?) (?:ago|earlier|later)|"
+        r"yesterday|today|tomorrow|tonight|the day (?:before yesterday|after tomorrow))")
+_WHEN = re.compile(rf"\b({_AGO})$", re.IGNORECASE)
+_WHEN_ALL = re.compile(rf"({_AGO})(?=\s*(?:[.,!?]|$))", re.IGNORECASE)
+
+
 def _across_the_stop(text: str, cue: _Cue) -> str | None:
     """People stop before they correct themselves, and the speech model writes a full stop there: "at 9. Sorry, at 10".
     Or it hears no pause at all: "June third sorry, June tenth". Only for a few words that clearly take the place of the
@@ -511,6 +519,10 @@ def _across_the_stop(text: str, cue: _Cue) -> str | None:
         return None
     after = re.compile(_GAP).match(text, cue.end).end()
     before = text[: cue.start].rstrip()
+    if when := _WHEN.search(before.rstrip(" ,.")):  # "last year. No, three years ago"
+        new = _WHEN_ALL.match(text, after)
+        if new and new[1].lower() != when[1].lower() and re.search(r"\w\s+$", before[: when.start(1)]) and (before[-1] in ".," or set(cue.phrases) & _CLEAR):
+            return text[: when.start(1)] + text[after:]
     if before.endswith("?") and before.count("?") == 1 and set(cue.phrases) & {"sorry", "wait", "i mean", "no wait", "wait no"}:
         new = _across_the_stop(before[:-1] + "." + text[len(before):], cue)  # "At three o'clock? Sorry, four o'clock."
         return None if new is None else re.sub(r"[.!?](?=\s|$)", "?", new, count=1) if not re.search(r"\b[ap]\.m\.", new) else None
@@ -565,6 +577,8 @@ def _across_the_stop(text: str, cue: _Cue) -> str | None:
             a) - near <= 4 and len(chunk) <= 5 and b[2].low != a[near + 2].low and not any(t.low in _NOUNISH for t in a[near + 2:]):
         return text[: a[near].start] + text[after:]  # "at the hotel no wait at the museum"
     quiet = {"no", "wait"} >= set(cue.phrases)  # everyday words: only for two numbers next to each other
+    if before[-1] == "." and len(b) == 1 and first.low in GOODS and a[-1].low in GOODS and a[-1].low != first.low and not _kind(first):
+        return text[: a[-1].start] + text[after:]  # "Get butter. Sorry, cheese."
     kind = _kind(first)
     if kind and any(_kind(t) == kind for t in tail):
         if kind == "number":
@@ -602,6 +616,7 @@ def _is_det(t: _Tok) -> bool:
     return t.low in DETERMINERS and t.raw != "A"  # "the A train"
 
 
+_SUBJECTS = {"i", "we", "he", "she", "they", "it", "you", "i'm", "we're", "he's", "she's", "they're", "it's", "you're", "there's", "i'll", "we'll", "i've", "we've"}
 _WHOSE = {"my", "your", "his", "her", "our", "their"}
 
 
@@ -634,7 +649,8 @@ def _end_again(text: str, a: list[_Tok], b: list[_Tok], after: int) -> str | Non
         old = a[-n:]
         if more == 0:
             other = [(x, y) for x, y in zip(old, b) if x.low != y.low]
-            fits = 0 < len(other) <= (1 if n < 5 else 2) and all(_alike(x, y) for x, y in other)
+            # a whole sentence only goes when one word is new: "The left lane is closed. No, the right lane is open" says two things
+            fits = 0 < len(other) <= (1 if n < 5 or n == len(a) else 2) and all(_alike(x, y) for x, y in other)
             if n == 2 and fits:  # "John Smith. No, Jane Smith", "terminal B. No, terminal C", "my brother. No, my sister"
                 same = old[0] if old[0].low == b[0].low else old[1]
                 fits = _is_det(same) or _is_name(same) or bool(_kind(other[0][0]) or other[0][0].raw == "A") and same.low not in FUNCTION_WORDS
@@ -653,6 +669,16 @@ def _end_again(text: str, a: list[_Tok], b: list[_Tok], after: int) -> str | Non
         new = text[after:]
         return text[: old[0].start] + (upper_first(new) if n == len(a) else new)
     return None
+
+
+def _own_clause(text: str, cue: _Cue) -> bool:
+    """ "We ship on Tuesday. Sorry, on Tuesday we are away.": a sentence of its own that begins with a place or a time."""
+    if text[: cue.start].rstrip()[-1:] != ".":
+        return False
+    after = re.compile(_GAP).match(text, cue.end).end()
+    b = _tokens(text, after, next((e for e in sentence_ends(text) if e > after), len(text)))
+    at = next((k for k, t in enumerate(b[:8]) if t.low in _SUBJECTS), 0)
+    return b[:1] != [] and b[0].low in PREPOSITIONS and at > 1 and at + 1 < len(b) and not re.search(r"[,;:]", text[b[0].start: b[at].start])
 
 
 def _the_other_one(text: str, a: list[_Tok], b: list[_Tok]) -> str | None:
@@ -678,6 +704,9 @@ def _other_thing(text: str, a: list[_Tok], b: list[_Tok], chunk: list[_Tok], pau
         k = _phrase_start(a[:k])  # "in the small room this week"
         if k < 1:
             return None
+    if [t.low for t in chunk[:2]] in (["next", "to"], ["close", "to"], ["in", "front"], ["on", "top"]) and paused and a[k - 1].low in _PLACE \
+            and 4 <= len(chunk) <= 6 and _is_det(chunk[-2]) and a[k - 1].low in _PLACE:
+        return text[: a[k - 1].start] + text[chunk[0].start:]  # "behind the couch. Sorry, next to the bed"
     if chunk[0].low in _PLACE | {"with"} and chunk[1].low in DETERMINERS and a[k - 1].low in _PLACE | {"with"}:
         if not paused or len(chunk) > 6 or chunk[2].low == "moment" or not any(t.low in VERBS | PAST | {"is", "it's"} or t.low.endswith("ed") for t in a[:k]):
             return None
@@ -751,7 +780,7 @@ def _said_after(text: str, cue: _Cue) -> str | None:
     if not start or not said or len(said.split()) > 5 or text[: start].rstrip()[-1:] != ".":
         return None
     head = text[:start].rstrip() + " "
-    if plain(said.split()[0]) in FUNCTION_WORDS | VERBS or _kind(_tokens(said, 0, len(said))[0]) in ("number", "ordinal"):
+    if plain(said.split()[0]) in (FUNCTION_WORDS | VERBS) - MONTHS or _kind(_tokens(said, 0, len(said))[0]) in ("number", "ordinal"):
         said = said[0].lower() + said[1:]
     return _across_the_stop(head + "Sorry, " + said + text[cue.end:], _Cue(len(head), len(head) + 5, WEAK, ("sorry",)))
 
@@ -760,12 +789,17 @@ def _said_after(text: str, cue: _Cue) -> str | None:
 _NOT_THAT = re.compile(r"\b((?:the |a |an )?[\w']+)[.,] (?:oh )?(?:no|wait|sorry|actually|no,? wait|wait,? no|no,? sorry),? not \1, (?=\w)", re.IGNORECASE)
 
 
+# "No, an electrician, I mean.": said twice
+_TWICE = re.compile(r"([.,?] (?:No|Sorry|Wait|Actually),? [^.,;!?\n]{2,40}), (?:I mean|sorry)(?=[.!]|$)", re.IGNORECASE)
+
+
 def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str, int]:
     """Carry out the clear corrections. Returns (text, how many)."""
     strengths = _strengths(strong, weak)
     pat = _pattern(strengths)
     pos = 0
     text, n = _NOT_THAT.subn("", text)
+    text = _TWICE.sub(r"\1", text)
     text, more = _it_was(text)
     n += more
     for _ in range(200):
@@ -775,6 +809,9 @@ def correct(text: str, strong: Iterable[str], weak: Iterable[str]) -> tuple[str,
         if cue.phrases[-1].endswith("wait") and re.search(r"\.\s*$", text[: cue.start]) and re.match(r"\s+\w", text[cue.end:]):
             pos = cue.end
             continue  # "We parked at the hotel. No, wait at the museum for me."
+        if cue.strength < ERASE and _own_clause(text, cue):
+            pos = cue.end
+            continue
         new = _across_the_stop(text, cue) or _said_after(text, cue) or _one_word(text, cue) or _resolve(text, cue)
         if new is None:
             pos = cue.end

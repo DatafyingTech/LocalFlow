@@ -123,7 +123,7 @@ def test_corrections_are_counted():
     ("Raise the limit from 5 to 10, no 15, and restart the server.", "Raise the limit from 5 to 15, and restart the server."),
     ("Raise the timeout from 30 to 60, no 90 and restart it.", "Raise the timeout from 30 to 90 and restart it."),
     ("I'll drop it off tonight. I mean, tomorrow morning, before work.", "I'll drop it off tomorrow morning, before work."),
-    ("I'll call you today. I mean tomorrow, after lunch.", "I'll call you tomorrow after lunch."),
+    ("I'll call you today. I mean tomorrow, after lunch.", "I'll call you tomorrow, after lunch."),
     ("He gets here Thursday the 9th no wait, Friday the 10th to fix the sink.", "He gets here Friday the 10th to fix the sink."),
     ("He gets here Thursday the 9th. No, wait, Friday the 10th to fix the sink.", "He gets here Friday the 10th to fix the sink."),
     ("It's in the red box sorry, the blue one next to the door.", "It's in the blue one next to the door."),

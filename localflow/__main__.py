@@ -1132,6 +1132,9 @@ class App:
         except Exception as e:
             self.set_state("error", "Mic error")
             log.error("recorder.start failed: %s", e)
+            sounds.play("error", self._volume())
+            self.tray.notify("No microphone could be opened, so nothing is being recorded. Is it plugged in, and may apps use it "
+                             "(Windows Settings > Privacy & security > Microphone)?")
             return
         self._ahead = self._start_ahead()
         self.set_state("listening")

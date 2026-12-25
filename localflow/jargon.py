@@ -55,7 +55,7 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"fast api (app|apps|routes?|router|project|service|server|dependency|dependencies|backend|endpoints?)", r"FastAPI \1", 0, _FREE, "slow slower"),
     (r"(using|with|in|on|into) fast api", r"\1 FastAPI", 1, _FREE, ""),
     (r"(?:pi|py|pie|pay) ?n?dan(?:t?ic|tick)", "Pydantic", 0, _ANY, ""),
-    (r"pedantic (models?|settings|schemas?|validators?|classes|class)", r"Pydantic \1", 1, _FREE, "teacher professor"),
+    (r"pedantic (models?|settings|schemas?|validators?|classes|class)", r"Pydantic \1", 1, _ANY, "teacher professor"),
     (r"(?:idipotenc|idempotenc|idem potenc|item potenc|i dem potenc)(y|ies)( keys?)?", r"idempotenc\1\2", 0, _ANY, ""),
     (r"(?:idem|item|i dem) potent", "idempotent", 0, _ANY, ""),
     (r"exponential back off", "exponential backoff", 0, _ANY, ""),
@@ -72,13 +72,15 @@ _ENTRIES: list[tuple[str, object, int, str, str]] = [
     (r"local host", "localhost", 2, _ANY, "restaurant party tour guide event"),
     (r"type script", "TypeScript", 2, _FREE, "actor movie play"),
     (r"(?:run |running |the |with )(?:pie|pi|py) tests?(?! (?:kitchen|recipe)\b)", lambda m: re.sub(r"(?i)(?:pie|pi|py) tests?$", "pytest", m.group(0)), 2, _FREE, "oven bake"),
-    (r"p ?tests?", "pytest", 1, _FREE, "school exam grade pregnancy lab"),
+    (r"p[- ]?tests?", "pytest", 1, _FREE, "school exam grade pregnancy lab"),
     (r"fast api(?= and pedantic\b)", "FastAPI", 0, _ANY, ""),
     (r"(?<=FastAPI and )pedantic|(?<=FastAPI, )pedantic|pedantic(?= and FastAPI\b)", "Pydantic", 0, _ANY, ""),
     (r"(in|from|to|into|with|use|using|the|and|via) (?:readies|reddis|redis's|red is|reedis)", r"\1 Redis", 2, _FREE, "ready"),
     (r"(?:readies|reddis|reedis) (cache|server|instance|cluster|queue|keys?)", r"Redis \1", 0, _FREE, ""),
     (r"(?-i:NINX|NGINX|EngineX)|ninx|nginks|enginex|n jinx|en jinx", "nginx", 0, _ANY, ""),
     (r"(?:elastic search)", "Elasticsearch", 0, _ANY, ""),
+    (r"(?:rebust|rebused|rebassed|re-based)", "rebased", 1, _ANY, "bus buses"),
+    (r"(restart|reload|start|stop|configure|in|behind|with) nyx", r"\1 nginx", 1, _FREE, ""),
     (r"rabbit m ?q", "RabbitMQ", 0, _ANY, ""),
     (r"es lint", "ESLint", 0, _ANY, ""),
     (r"(?:graph ?q ?l|graph cool)", "GraphQL", 0, _ANY, ""),
@@ -173,7 +175,7 @@ def _in_sentence(text: str, own: list[re.Pattern[str]]) -> str:
                 return m.group(0)
             new = meant(m) if callable(meant) else m.expand(meant)
             # keep the capital of a sentence that opens with it, unless the word has its own spelling
-            return new[0].upper() + new[1:] if m.group(0)[0].isupper() and new[:1].islower() and new not in ("nginx", "kubectl") and new[0].isalpha() else new
+            return new[0].upper() + new[1:] if m.group(0)[0].isupper() and new[:1].islower() and new not in ("nginx", "kubectl", "pytest") and new[0].isalpha() else new
         text = rule.sub(swap, text)
     return text
 

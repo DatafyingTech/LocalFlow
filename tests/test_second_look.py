@@ -1,0 +1,96 @@
+"""Second look at corrections and times: what a sentence that only looks like a correction may not lose, and times without a colon."""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from localflow import cleanup
+from localflow.config import DEFAULTS
+
+
+def clean(said):
+    return cleanup.clean(said, copy.deepcopy(DEFAULTS["cleanup"])).text
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("Hand me the blue plates. No, the yellow ones.", "Hand me the yellow plates."),
+    ("Hand me the blue plates, no, the yellow ones.", "Hand me the yellow plates."),
+    ("The gym opens at 6. No, the gym opens at 7.", "The gym opens at 7."),
+    ("Pay with my old card. Sorry, with my new business card.", "Pay with my new business card."),
+    ("We moved here last year. No, three years ago.", "We moved here three years ago."),
+    ("I saw him yesterday. Sorry, two days ago.", "I saw him two days ago."),
+    ("The party is in June. July, sorry.", "The party is in July."),
+    ("The move is in April. May, sorry.", "The move is in May."),
+    ("Get butter. Sorry, cheese.", "Get cheese."),
+    ("The lamp is behind the couch. Sorry, next to the bed.", "The lamp is next to the bed."),
+    ("I need a plumber. No, an electrician, I mean.", "I need an electrician."),
+    ("The bus leaves at 9 15.", "The bus leaves at 9:15."),
+    ("Let's meet at 4 45 on Friday.", "Let's meet at 4:45 on Friday."),
+    ("The train goes at 1040.", "The train goes at 10:40."),
+    ("Be there at 1040.", "Be there at 10:40."),
+    ("We moved it from 9 15 to 10 45.", "We moved it from 9:15 to 10:45."),
+    ("Take the 7 20 train.", "Take the 7:20 train."),
+    ("It was 12 30 when he called.", "It was 12:30 when he called."),
+    ("Wake me at eleven o' five.", "Wake me at 11:05."),
+    ("We start at eleven oh five.", "We start at 11:05."),
+    ("The call is at seven o five tomorrow.", "The call is at 7:05 tomorrow."),
+    ("She woke up at 5 52.", "She woke up at 5:52."),
+    ("The pedantic model rejects empty strings.", "The Pydantic model rejects empty strings."),
+    ("I rebust my branch on main.", "I rebased my branch on main."),
+    ("Run P-test in the backend.", "Run pytest in the backend."),
+    ("Restart Nyx on the web server.", "Restart nginx on the web server."),
+    ("Can we do 2 30 instead of 3 15?", "Can we do 2:30 instead of 3:15?"),
+    ("The dinner is around 6 30, I think.", "The dinner is around 6:30, I think."),
+    ("Everybody has to be out by 11 45.", "Everybody has to be out by 11:45."),
+])
+def test_corrections_times_and_words(said, typed):
+    assert clean(said) == typed
+
+
+@pytest.mark.parametrize("said", [
+    "Hand me the blue plates? No, the yellow ones.",
+    "We ship on Tuesday. Sorry, on Tuesday we are away.",
+    "We ship on Tuesday. Sorry, on Wednesday we are away.",
+    "The front door is locked. No, the back door is open.",
+    "My car is small. No, his car is big.",
+    "The first test is easy. Sorry, the last test is hard.",
+    "The gym opens at 6. No, the pool opens at 7.",
+    "I'm late. Sorry, traffic.",
+    "I ran late. Sorry, traffic.",
+    "I live at 1040 Main Street.",
+    "At 9 15 people were waiting.",
+    "We counted 9 15 inch screws.",
+    "The stock closed at 1040.",
+    "Fill in the 1040 form.",
+    "I have it from 9 20 year old men.",
+    "The score was 9 15 at half time.",
+    "Open to page 9 15 lines down.",
+    "The kitchen is done. No, the bathroom is not.",
+    "Your brother is tall. No, my brother is short.",
+    "The soup is hot. Sorry, the bread is cold.",
+    "Tom likes coffee. I mean, Tom drinks a lot of it.",
+    "We won the first game. No, we lost the second game.",
+    "The north gate is closed. Sorry, the south gate is open.",
+    "I love summer. No, I love winter more.",
+    "He has two dogs. She has two cats, I mean.",
+    "I can't come. Sorry, I can't call either.",
+    "The blue car is mine. The red car is hers.",
+    "Do it now. No, do it later, there's time.",
+    "My mother cooks. No, my father bakes.",
+    "The first bus is full. No, the second bus is empty.",
+    "We start on Monday. Actually, on Monday it's a holiday.",
+    "At noon we eat. No, at one we leave.",
+    "The lights are on. Sorry, the doors are open.",
+    "I sent the letter. No, you sent the letter.",
+    "Bread is cheap. No, butter is expensive.",
+    "She's in the office. Sorry, in the office we don't smoke.",
+    "I'm fine. No, I'm good, thanks.",
+    "You take the car. No, you take the bus and I take the car.",
+    "This is my book. No, that is your book.",
+    "I like tea. Sorry, no coffee for me.",
+    "Read page 4. No, page 5 is blank.",
+    "The old phone works. No, the new phone is broken.",
+])
+def test_nothing_is_lost_or_turned_into_a_time(said):
+    assert clean(said) == said

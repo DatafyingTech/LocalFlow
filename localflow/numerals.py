@@ -295,7 +295,7 @@ _APPOINTMENT = re.compile(r"(?i)\b(?:meet\w*|appointment|reservation|class|fligh
 _FROM_TO = re.compile(r"(?i)\b(between) (1[0-2]|[1-9])\.([0-5][05]) and (1[0-2]|[1-9])(?:\.([0-5][05]))?(?!\d|[.:]\d|%)")
 _A_DAY = re.compile(rf"(?i)\b(?:tomorrow|tonight|today|{'|'.join(WEEKDAYS)})\b")
 _A_VALUE = re.compile(r"(?i)\b(?:stocks?|shares?|prices?|priced|euros?|dollars?|rates?|index|yield|score|average|version|build|ratio|level|percent|odds|valued|rated|sold|"
-                      r"trading|traded|sells?|stands|stood|inflation|room|page|gate|costs?|weighs?|inch(?:es)?|feet|meters|pounds|million|billion|per)\b")
+                      r"trading|traded|half time|halftime|points|sells?|stands|stood|inflation|room|page|gate|costs?|weighs?|inch(?:es)?|feet|meters|pounds|million|billion|per)\b")
 
 
 def _between_times(m: re.Match[str]) -> str:
@@ -319,12 +319,34 @@ def _dotted_time(m: re.Match[str]) -> str:
     return m.group(0)[: m.start("h") - m.start()] + f"{h}:{mm:02d}"
 
 
+# "at 9 15", "the 7 20 train", "it was 12 30 when he called": the model for NVIDIA cards leaves the colon out
+_HM = r"(1[0-2]|[1-9]) ([0-5]\d)(?![\d.,:%-]*\d)"
+_GOES_ON = (r"(?=\s*(?:$|[.,;!?\n]|(?:on|in|with|to|and|or|for|when|if|so|because|but|instead|sharp|tonight|tomorrow|today|this|next|every|until|till|at|from|by|before|after|"
+            r"then|already|now|please|[ap]\.?m)\b))")
+_SPACED = re.compile(rf"(?i)\b(at|by|until|till|from|around|about|before|after|between|past|it's|it is|it was|do|make it) {_HM}{_GOES_ON}")
+_SPACED_THEN = re.compile(rf"(?i)(\d:\d\d(?: [ap]\.?m\.?)? (?:to|and|or|until|instead of|not|rather than)) {_HM}{_GOES_ON}")
+_SPACED_THING = re.compile(rf"(?i)\b(the|a|my|our|your|his|her|their|that) {_HM}(?= (?:train|bus|flight|ferry|class|show|showing|meeting|call|appointment|slot|service|alarm)\b)")
+_OH = re.compile(rf"(?i)\b(at|by|until|till|from|around|about|before|after|past|it's|it is|it was) ({_WORD}|1[0-2]|[1-9])[- ](?:o|oh|o'|o\u2019|zero) ?(one|two|three|four|five|six|seven|eight|nine|[1-9])"
+                 rf"{_GOES_ON}")
+
+
+def _spaced(m: re.Match[str]) -> str:
+    around = re.split(r"[.!?\n]", m.string[: m.start()])[-1] + " " + re.split(r"[.!?\n]", m.string[m.end():])[0]
+    return m.group(0) if _A_VALUE.search(around) else f"{m.group(1)} {m.group(2)}:{m.group(3)}"
+
+
+def _oh(m: re.Match[str]) -> str:
+    hour = NUMBER_WORDS.get(m.group(2).lower()) or (int(m.group(2)) if m.group(2).isdigit() else 0)
+    return f"{m.group(1)} {hour}:0{NUMBER_WORDS.get(m.group(3).lower()) or m.group(3)}" if 0 < hour < 13 else m.group(0)
+
+
 def in_digits(text: str) -> str:
     """The text with its clear numbers in digits."""
     text = _FROM_TO.sub(_between_times, text)
     text = _DOTTED.sub(_dotted_time, _BOOKED.sub(r"\1\2:\3", _AM_PM_DOT.sub(r"\1:\2", text)))
     if "£" in text and "$" in text and _SCALES.search(text) and not _PRICED.search(text):
         text = _WEIGHED.sub(r"\1 pounds", text)
+    text = _SPACED_THEN.sub(_spaced, _SPACED_THING.sub(_spaced, _SPACED.sub(_spaced, _OH.sub(_oh, text))))
     text = re.sub(r"\bQ (one|two|three|four)\b", lambda m: "Q" + _DIGITS[m.group(1)], text)
     if not re.search(r"(?i)\b(?:" + _WORD + "|" + "|".join([*_LATE, *ORDINALS]) + r")\b", text):
         return text
