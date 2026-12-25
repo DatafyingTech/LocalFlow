@@ -28,7 +28,7 @@ def ready(app, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(lf, "create_engine", lambda cfg: SimpleNamespace(
         name="parakeet", load=lambda: None, warmup=lambda: 0.0, unload=lambda: None, on_gpu=lambda: False))
     monkeypatch.setattr(lf, "model_is_cached", lambda cfg: True)
-    monkeypatch.setattr(lf, "beep", lambda *a: None)
+    monkeypatch.setattr(lf.sounds, "play", lambda *a: None)
     monkeypatch.setattr(lf.modelfetch, "fetch_missing", lambda cfg: None)
     monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "Notes")
     monkeypatch.setattr(lf.threading, "Thread", lambda target, args=(), kwargs=None, **k: SimpleNamespace(
@@ -43,6 +43,7 @@ def ready(app, tmp_path, monkeypatch):  # noqa: F811
     app.llm.warmup = lambda level="light", **k: app.warmed.append(level) or 1.0
     app.llm_trial = llmtrial.LlmTrial(app.cfg["llm"], app.llm, tmp_path / "trial.json")
     app.llm_trial.run = lambda level, idle: app.trials.append(level) or ""
+    app.cfg["cleanup"].update(level="medium", handsfree_level="high")  # AI chosen; the default is rules only
     return app
 
 
@@ -93,7 +94,7 @@ def test_level_none_leaves_ollama_alone(ready):
 
 
 def test_per_app_and_polish_levels_still_get_their_model(ready):
-    ready.cfg["cleanup"].update(level="none", per_app={"notes": "medium"})
+    ready.cfg["cleanup"].update(level="none", handsfree_level="none", per_app={"notes": "medium"})
     ready.load_models()
     assert not ready.llm.session.urls
     ready.start_recording()
@@ -101,8 +102,8 @@ def test_per_app_and_polish_levels_still_get_their_model(ready):
     ready.set_state("idle")
     ready.cfg["cleanup"]["per_app"] = {}
     ready.llm.session.urls.clear()
-    ready.llm.last_ok = 0.0
     ready.warmed.clear()
+    ready.llm.is_loaded = lambda: bool(ready.warmed)
     ready.start_recording(polish=True)
     assert ready.warmed == ["high"]
 
@@ -174,4 +175,99 @@ def test_doctor_says_why_ai_cleanup_is_off(ready, tmp_path, nvidia, monkeypatch)
     assert "switched off" in doctor._c_ai_cleanup(cfg)[1]
     cfg["llm"]["enabled"] = True
     cfg["cleanup"]["level"] = "none"
-    assert "cleanup.level is none" in doctor._c_ai_cleanup(cfg)[1]
+    assert "hands-free" in doctor._c_ai_cleanup(cfg)[1]
+    cfg["cleanup"]["handsfree_level"] = "none"
+    assert "built-in rules only" in doctor._c_ai_cleanup(cfg)[1]
+
+
+# ---------------------------------------------------------------- the default: built-in rules only
+@pytest.fixture
+def rules(ready):
+    ready.cfg["cleanup"].update(level="none", handsfree_level="none")
+    return ready
+
+
+def notes(app):  # noqa: F811
+    return " ".join(text for _, text in app.tray.notes)
+
+
+def test_a_new_install_never_contacts_ollama(rules):
+    from localflow import config
+
+    assert config.DEFAULTS["cleanup"]["level"] == config.DEFAULTS["cleanup"]["handsfree_level"] == "none"
+    use_everything(rules)
+    rules._submit = lambda *a: None
+    rules.toggle_handsfree()
+    rules.toggle_handsfree()
+    rules.llm_mon._tick()
+    status = rules.server_status()
+    assert rules.llm.session.urls == [] and rules.warmed == [] and rules.trials == []
+    assert (status["llm"], status["llm_ok"]) == ("", False)
+
+
+def test_the_menu_switches_everything_to_ai_and_back(rules):
+    rules.load_models()
+    freed = []
+    rules.llm.unload = lambda: freed.append(1)
+    rules.set_ai(True)
+    assert rules.cfg["cleanup"]["level"] == rules.cfg["cleanup"]["handsfree_level"] == "medium"
+    assert rules.llm_ok and rules.warmed and rules.server_status()["llm"] == "gemma3:4b"
+    rules.set_ai(False)
+    assert rules.cfg["cleanup"]["level"] == rules.cfg["cleanup"]["handsfree_level"] == "none" and freed
+
+
+def test_choosing_ai_without_ollama_says_what_is_missing(rules, monkeypatch):
+    rules.load_models()
+    rules.llm.available = rules.llm.has_model = lambda *a: False
+    rules.set_ai(True)
+    assert "needs Ollama" in notes(rules) and "3.3 GB" in notes(rules)
+
+
+def test_polish_finds_and_loads_the_model_on_demand_and_says_that_it_waits(rules):
+    rules.load_models()
+    rules.llm.is_loaded = lambda: bool(rules.warmed)
+    assert rules._polish_model(tell=True)
+    assert rules.warmed == ["high"] and "Loading the AI model" in notes(rules)
+    rules.tray.notes.clear()
+    assert rules._polish_model(tell=True) and not rules.tray.notes  # loaded now: nothing to say
+    rules.llm_mon._tick()
+    assert not rules._llm_wanted()
+
+
+def test_polish_says_once_what_is_missing(rules):
+    rules.load_models()
+    rules.llm.has_model = lambda *a: False
+    for _ in range(3):
+        assert rules._polish_model(tell=True) is False
+    assert notes(rules).count("ollama pull gemma3:4b") == 1
+    rules.llm.available = lambda: False
+    assert rules._polish_model(tell=True) is False
+    assert notes(rules).count("needs Ollama") == 1
+
+
+def test_polish_starts_an_ollama_that_is_only_not_running(rules, monkeypatch):
+    up, started = [], []
+    monkeypatch.setattr(lf.time, "sleep", lambda s: up.append(1) if started else None)
+    rules.load_models()
+    rules.llm.available = rules.llm.has_model = lambda *a: bool(up)
+    rules.llm.is_loaded = lambda: bool(rules.warmed)
+    rules.llm_mon.launcher = SimpleNamespace(installed=lambda: True, running=lambda: bool(started),
+                                             start=lambda: (started.append(1), (True, "test"))[1])
+    assert rules._polish_model(tell=True) and started == [1]
+
+
+def test_a_phone_request_may_still_ask_for_the_model(rules):
+    rules.load_models()
+    rules.run_pipeline = lambda *a, **k: lf.PipelineResult(empty=True)
+    rules.dictate_remote(None, "ptt", None, "phone")
+    assert rules.llm.session.urls == []
+    rules.dictate_remote(None, "ptt", "medium", "phone")
+    assert rules.llm.session.urls
+
+
+def test_the_name_of_a_call_may_still_come_from_a_model_that_is_there(rules):
+    rules.load_models()
+    client, keep = rules._naming_model()
+    assert client is rules.llm and 0 < keep <= 60
+    rules.llm.has_model = lambda *a: False
+    assert rules._naming_model() is None

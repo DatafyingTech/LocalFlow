@@ -254,6 +254,12 @@ def _c_explorer_menu() -> tuple[str, str]:
     return INFO, 'off (tray menu: "Right-click a file to transcribe")'
 
 
+def _ai_in_use(cfg: dict[str, Any]) -> bool:
+    ccfg = cfg.get("cleanup") or {}
+    levels = [ccfg.get("level"), ccfg.get("handsfree_level"), *(ccfg.get("per_app") or {}).values()]
+    return any(str(lv or "none").lower() != "none" for lv in levels)
+
+
 def _c_ai_cleanup(cfg: dict[str, Any]) -> tuple[str, str]:
     """Does LocalFlow use the cleanup model on this computer, and if not, why?"""
     from .llm import OllamaClient
@@ -263,8 +269,10 @@ def _c_ai_cleanup(cfg: dict[str, Any]) -> tuple[str, str]:
     if trial.off():
         return INFO, (f"off: {trial.off()}. Dictation uses the built-in rules and does not contact Ollama. "
                       "Set llm.enabled: true in config.yaml to use the model anyway")
+    if not _ai_in_use(cfg):
+        return OK, "built-in rules only (the default). Ollama is not needed and not contacted, except for the polish hotkey"
     if str(cfg["cleanup"].get("level")).lower() == "none":
-        return INFO, "off for normal dictation: cleanup.level is none"
+        return INFO, "on for hands-free speech or single apps only: cleanup.level is none"
     if trial.pending():
         return INFO, "not decided yet: LocalFlow times the model once, when Ollama is running, and uses it if it is fast enough"
     return OK, "on"
@@ -294,14 +302,24 @@ def _c_llm_autostart(cfg: dict[str, Any]) -> tuple[str, str]:
 def _c_asr_variant(cfg: dict[str, Any]) -> tuple[str, str]:
     """Which speech-model precision is active, and what it costs in video memory."""
     asr_cfg = (cfg.get("asr") or {}) if isinstance(cfg, dict) else {}
-    engine = (asr_cfg.get("engine") or "parakeet").lower()
-    if engine != "parakeet":
-        return INFO, f"{engine}: Low VRAM mode applies to Parakeet only"
     try:
-        from . import gpu
-        from .asr import PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, parakeet_quantization, waiting_for_int8
+        from . import cohere, gpu
+        from .asr import (PARAKEET_VRAM_LABEL, PARAKEET_VRAM_MB, engine_name, engine_wanted, parakeet_quantization,
+                          waiting_for_int8)
     except Exception as e:  # noqa: BLE001
         return WARN, f"cannot check ({type(e).__name__}: {e})"
+    engine, wanted = engine_name(cfg), engine_wanted(cfg)
+    if engine != wanted:
+        if not cohere.installed():
+            return WARN, "Parakeet stands in for Cohere, whose package (transcribe-cpp) is missing. Run update.bat"
+        return INFO, ("Parakeet stands in for Cohere until its model is there. LocalFlow downloads it in the "
+                      "background (about 0.5 GB)")
+    chosen = " (chosen by LocalFlow)" if str(asr_cfg.get("engine") or "auto").lower() == "auto" else ""
+    if engine == "cohere":
+        where = "about 0.6 GB of video memory" if gpu.speech_on_nvidia() else "about 0.6 GB of memory"
+        return OK, f"Cohere Transcribe 2.0 Nano{chosen}, {where}"
+    if engine != "parakeet":
+        return INFO, f"{engine}"
     quant = parakeet_quantization(cfg)
     if not gpu.speech_on_nvidia():
         if quant == "int8":
@@ -328,8 +346,9 @@ def _c_engine_cache(cfg: dict[str, Any]) -> tuple[str, str]:
     except Exception as e:  # noqa: BLE001
         return WARN, f"cannot check ({type(e).__name__}: {e})"
     engine = engine_name(cfg)
-    what = whisper_model_repo(cfg) or str((cfg.get("asr") or {}).get("whisper_model", "?")) \
-        if engine == "whisper" else str((cfg.get("asr") or {}).get("parakeet_model", "?"))
+    asr_cfg = cfg.get("asr") or {}
+    what = {"whisper": whisper_model_repo(cfg) or str(asr_cfg.get("whisper_model", "?")),
+            "cohere": "cohere-transcribe-2.0-nano"}.get(engine, str(asr_cfg.get("parakeet_model", "?")))
     if model_is_cached(cfg):
         return OK, f"{engine}: {what} is cached; LocalFlow starts without the network"
     return INFO, (f"{engine}: {what} is not cached yet - the first start downloads it "
@@ -491,8 +510,20 @@ def _c_call_folder(cfg: dict[str, Any]) -> tuple[str, str]:
     from . import calltranscript
 
     where = calltranscript.folders(cfg)[0]
-    count = len(list(where.glob("*.txt"))) if where.is_dir() else 0
+    count = sum(not p.stem.endswith(" - notes") for p in where.glob("*.txt")) if where.is_dir() else 0
     return INFO, f"{_safe_path(where)} ({count} saved)"
+
+
+def _c_call_notes(cfg: dict[str, Any]) -> tuple[str, str]:
+    from . import notesmodel
+
+    if (cfg.get("call") or {}).get("notes") not in ("click", "always"):
+        return INFO, "off (a trial: right-click the dot, Call notes)"
+    model = notesmodel.NotesModel(cfg)
+    model.refresh()
+    if model.ready:
+        return OK, f"written by {model.name}"
+    return INFO, "not set up; the notepad beside the dot offers it after a call"
 
 
 def _c_deps() -> tuple[str, str]:
@@ -530,14 +561,15 @@ def _c_runtime_files(project: Path) -> tuple[str, str]:
     return INFO, "; ".join(bits)
 
 
-def _c_disk(project: Path) -> tuple[str, str]:
-    """Both drives that matter: the LocalFlow folder, and %USERPROFILE% where Ollama keeps models."""
+def _c_disk(project: Path, ai: bool = True) -> tuple[str, str]:
+    """The drives that matter: the LocalFlow folder, and with AI also %USERPROFILE%, where Ollama keeps models."""
     import shutil
 
     parts, status = [], OK
     home = Path.home()
     seen: set[str] = set()
-    for path, what, need in ((project, "LocalFlow folder", 3.0), (home, "Ollama models (%USERPROFILE%\\.ollama)", 2.0)):
+    for path, what, need in ((project, "LocalFlow folder", 3.0), *(
+            [(home, "Ollama models (%USERPROFILE%\\.ollama)", 2.0)] if ai else [])):
         drive = (path.drive or path.anchor)
         if drive.lower() in seen:
             continue
@@ -592,7 +624,7 @@ def report() -> str:
     _check("Python", _c_python)
     _check("Virtualenv", _c_venv)
     _check("OS", _c_os)
-    _check("Disk", lambda: _c_disk(project))
+    _check("Disk", lambda: _c_disk(project, _ai_in_use(cfg)))
 
     global CPU_MODE
     CPU_MODE = bool(asr_cfg.get("allow_cpu_fallback"))
@@ -613,17 +645,21 @@ def report() -> str:
     _lines.append("")
     _lines.append("-- cleanup LLM (optional) -------------------------------------------")
     _check("AI cleanup", lambda: _c_ai_cleanup(cfg))
-    _check("Ollama", lambda: _c_ollama(host))
-    _check("Model", lambda: _c_ollama_model(host, model))
+    ai = _ai_in_use(cfg)
+    if ai:
+        _check("Ollama", lambda: _c_ollama(host))
+        _check("Model", lambda: _c_ollama_model(host, model))
     _emit(INFO, "cleanup.level", str((cfg.get("cleanup") or {}).get("level", "?")))
-    _emit(INFO, "llm.num_ctx", f"{llm_cfg.get('num_ctx', '?')} (largest request the app can send: about 1,875 tokens)")
-    _emit(INFO, "Ollama re-probe", "every 30 s while unreachable, unless AI cleanup is off; it recovers without a restart")
+    if ai:
+        _emit(INFO, "llm.num_ctx", f"{llm_cfg.get('num_ctx', '?')} (largest request the app can send: about 2,250 tokens)")
+        _emit(INFO, "Ollama re-probe", "every 30 s while unreachable, unless AI cleanup is off; it recovers without a restart")
     _check("Start Ollama for me", lambda: _c_llm_autostart(cfg))
 
     _lines.append("")
     _lines.append("-- autostart --------------------------------------------------------")
     _check("LocalFlow task", _c_autostart)
-    _check("Ollama at sign-in", _c_ollama_autostart)
+    if ai:
+        _check("Ollama at sign-in", _c_ollama_autostart)
     _check("Right-click menu", _c_explorer_menu)
 
     _lines.append("")
@@ -637,6 +673,7 @@ def report() -> str:
     _check("Call audio", lambda: _c_call_audio(cfg))
     _check("Live captions", lambda: _c_captions(cfg))
     _check("Transcripts", lambda: _c_call_folder(cfg))
+    _check("Call notes", lambda: _c_call_notes(cfg))
 
     _lines.append("")
     _lines.append("-- packages / paths -------------------------------------------------")

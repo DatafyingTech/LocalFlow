@@ -6,6 +6,95 @@ All notable changes to LocalFlow are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+### Added
+
+- **A new speech model for PCs with an NVIDIA card**, Cohere Transcribe 2.0 Nano. On 151 real dictations it got
+  2.5 % of the words wrong, the old one 4.9 %; on read-aloud text they are level. It needs about 0.6 GB of video memory instead of 3 GB. It is
+  downloaded once (0.5 GB). If it cannot run, the old model, Parakeet, does the work as before. A model that you
+  chose yourself stays.
+- **A setup for laptops without an NVIDIA card**, made for work computers: one ZIP, no administrator rights.
+- **Common IT words are written right**, in dictation and in call transcripts, when the words around them are clearly about IT.
+- **A short tour after a new install.** Speech bubbles point at the dot, the headphones and the menu,
+  and there is a field to try dictation in. It starts by itself once, never after an update, and never over a
+  full-screen program or a call. To see it at any time: right-click the dot, **Show the tour**.
+- **A new dot.** Smooth edges, real transparency, and a mark that changes shape with what LocalFlow is
+  doing: bars that move with your voice, three dots while it thinks, a tick when the text is in. Every
+  state can be told apart without colour.
+- **The dot opens when the mouse is over it.** It stretches to the side with room and shows a pair of
+  headphones to caption a call, and the last transcript once there is one. The box with **Call** is gone.
+- A button says what it does when the mouse rests on it.
+- **Call transcripts are named after what is in them**: the time, the caller, a few words about the call and
+  the date. Everything happens on your computer. `call.name_files: false` keeps the old names.
+- **When a call ends, its transcript opens** and the captions close. `call.open_when_done: false` turns
+  that off.
+- **The volume of the sounds can be set**: right-click the dot, **Sounds**. They are soft notes now, much
+  quieter than the old beeps.
+- **The captions can be hidden and shown again** during a call, from the dot and from the menu.
+- **A trial, off by default: work notes and an e-mail after a call.** Right-click the dot, **Call notes > Try call notes**. A notepad
+  beside the dot then lets an AI model on your computer draft notes for your ticket and, when the problem was solved, an e-mail to
+  the caller. The drafts contain mistakes, so every line has to be read. It asks before it downloads the model (2.8 GB) and needs about
+  3.8 GB of free memory while it writes. Passwords, codes and card numbers are left out.
+
+### Changed
+
+- **Faster after a break.** The card is woken up while you begin to talk. After a few seconds of rest, a short phrase
+  used to take about 0.3 seconds, and takes less than a tenth now.
+- **Longer speech is mostly transcribed while you are still talking**, so little is left to do when you let go of the
+  key, with and without a card.
+- **When the card is busy or full, the processor steps in** instead of making you wait.
+- **The built-in rules clean up the text by default.** The AI model for that is an optional extra now. Whoever had it keeps it.
+- **Rambling is cleaned up without an AI model.** "The thing is, the thing is that ..." is written once, broken-off starts and stutters
+  go, and one endless sentence is cut where a new one begins. Fillers such as "um" and "you know" go only where the sentence is
+  complete without them.
+- **More lists and steps are recognised**: headings without a colon, items announced with "dash", "next item" or "number one", "First ... Next ... Finally", and "mustard, no, ketchup"
+  corrects the item.
+- **Numbers are written as digits where one expects them**: phone numbers, codes, money, percentages, times and dates. "One of us"
+  stays as it is.
+- Sign-offs with a team, a phone number or an address stay together, and file names and web addresses can be spoken.
+- **Pause (free GPU)** is now called **Pause LocalFlow (frees memory)**, because it helps without a graphics card too.
+- The dot moves with quiet voices too.
+- The dot stays sharp on a scaled display, and comes back to its place on a second monitor.
+- It follows the Windows setting **Animation effects**, and draws nothing while nothing changes.
+
+### Fixed
+
+- **Clear speech no longer comes back empty on computers without an NVIDIA card.** When you began to talk before the key was down,
+  Parakeet sometimes left out a phrase or everything, or made a sentence up. LocalFlow now notices that and listens again. Should it still
+  find no words, it tells you.
+- **A picture, file or table that you had copied is still on the clipboard after a dictation.** Only text was put back before.
+- **Two dictations in a row no longer run together** ("at 10.Thank you."). The second one gets a space when the cursor has not moved since.
+  `inject.join_dictations: false` turns that off.
+- **A headset that is unplugged and plugged in again works again without a restart**, and so does a microphone after the computer slept.
+  LocalFlow tells you when the microphone is lost while you speak, and when none can be opened.
+- **Corrections work the way people speak**: "starting at 9. Sorry, starting at 10" and "June third sorry, June tenth" are carried out too.
+  Sentences that only sound like one ("It ended at 9. Sorry, 10 people are waiting") stay.
+- **More lists, times and paragraphs in natural speech**: "Agenda for Monday. Introductions. Budget review. ..." becomes a list, "at 7.30" becomes "at 7:30",
+  and long dictations get paragraphs where a new subject begins.
+- Words that developers use are written right (Dockerfile, webhook, docstring, FastAPI, .env and others).
+- "My signature is hard to read" no longer puts a signature into the sentence.
+- LocalFlow tells you when a long text was cut in a full-screen program.
+- Words could get lost in a long speech when the same wording came back later.
+- The installer could end with "The unit tests failed" although everything was in place. It checks now that every part can be loaded,
+  which takes a second instead of minutes.
+- Should a text rule ever fail, the text is typed as it was heard instead of being lost.
+- Five packages that LocalFlow uses were updated because their makers had fixed security problems or crashes in them.
+- A breath, a bump or a key held by accident could type "Okay." or "Thank you.". A few words are typed only when
+  there was a voice.
+- The phone could not reach the PC after Windows started when Tailscale was slower than LocalFlow. It keeps
+  trying now until Tailscale is there.
+- **Show captions** did nothing while the captions were already showing. It is a switch now.
+- The menu of the tray icon could be out of date and offer to start a call that was already running.
+- The dot went back to looking ready when the speech engine could not be loaded. The error stays now.
+
+## [0.5.1] - 2026-12-23
+
+### Fixed
+
+- **The Call button now shows when you hover over the dot.** The panel opened behind the window you
+  were using, so it could only be seen over an empty desktop.
+
 ## [0.5.0] - 2026-12-23
 
 **Call mode: live captions of both sides of a call, and a transcript when it ends.** Hover over the

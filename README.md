@@ -23,17 +23,14 @@ at the [bottom](#from-your-phone).
 
 ![LocalFlow in action](docs/images/demo.gif)
 
-*Nothing here is staged. A real person speaking into a real microphone, transcribed by Parakeet on
-the GPU, cleaned up by a local gemma3:4b, and typed into the text field by the real injection code.
-The millisecond figures on screen are the actual measured times from that take. Reproduce it with
-`python -m tools.record_demo`.*
+*Watch it sharper as a [video](docs/images/demo.mp4). The dot, its buttons, the captions and the tour are drawn by the app's own code. The
+texts and the seconds are what the real models answered on a PC with an NVIDIA card. The desk around them is drawn, and
+the people and the call are made up. `python -m tools.record_demo` makes the clip again.*
 
 You hold **Ctrl+Win**, say *"send a report to Mark, no no wait, I meant to say send it to Sarah and
-CC me"*, and let go. Under half a second later, this lands in your email, chat box, or code editor:
+CC me"*, and let go. A moment later, this lands in your email, chat box, or code editor:
 
 > Send a report to Sarah and CC me.
-
-That is the second scene in the recording above, and it took 394 ms end to end.
 
 The filler words are gone. The punctuation and capitals are there. It understood that you corrected
 yourself and kept only what you meant. It never left your computer.
@@ -44,7 +41,7 @@ It works in **any** app that accepts typed text — browser, Slack, Word, VS Cod
 
 Commercial dictation apps like Wispr Flow are excellent, and this project is openly inspired by one.
 But they send your microphone audio to someone else's servers, cost around $12–15/month, and cap
-what you can dictate. LocalFlow is a like-for-like replacement that runs entirely on your GPU.
+what you can dictate. LocalFlow does the same job entirely on your own computer.
 
 |  | LocalFlow | Typical cloud dictation app |
 |---|---|---|
@@ -52,7 +49,7 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
 | **Word limit** | None | Often ~2,000 words/week on free tiers |
 | **Your audio** | Never leaves the machine | Uploaded to a vendor's servers |
 | **Works offline** | Yes, completely | No |
-| **Speed** | ~0.25–0.5 s (your GPU) | ~1–2 s (network round trip) |
+| **Speed** | Under 0.2 s with an NVIDIA card, about 1 s on a laptop | ~1–2 s (network round trip) |
 | **In fullscreen games** | Yes, types like a real keyboard | Usually not |
 | **Setup** | One script, 10-30 minutes | Download and sign in |
 | **Needs** | An NVIDIA GPU for full speed | Nothing but internet |
@@ -65,22 +62,25 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
   long as you like. Hands-free records the whole speech and delivers one cleaned result when you
   stop, so nothing is cut off mid-sentence.
 - **Fixes what you say as you say it.** Say *"no wait"*, *"scratch that"*, *"I meant"*, or *"oops"*
-  and the correction is applied instead of transcribed.
-- **Understands lists.** *"For the store I need potatoes, cream cheese, lasagna and spaghetti"*
-  comes out as a lead-in line with a proper bullet list under it.
+  and the correction is applied instead of transcribed. Only the words you corrected are replaced.
+- **Lays out lists, letters and e-mails.** *"For the store I need potatoes, cream cheese, lasagna and
+  spaghetti"* comes out as a lead-in line with a bullet list under it. *"Dear Mrs. Alvarez, thank you
+  ... Sincerely, Daniel"* gets its greeting, paragraphs and sign-off on their own lines. This needs no
+  language model, so it works the same on a laptop.
 - **Transcribes your files too.** Right-click a video or audio file in Explorer, choose
   **Transcribe with LocalFlow**, and get a `.txt` next to it. [How it works](#transcribe-a-file).
-- **Captions your calls.** Hover over the dot and press **Call** to see what both sides say as they
+- **Captions your calls.** Hover over the dot and click the headphones to see what both sides say as they
   say it, and get a transcript when you stop. [How it works](#caption-a-call).
+- **Drafts the notes for your ticket (a trial, off by default).** After a support call, an AI model on your own computer turns the
+  transcript into work notes and an e-mail to the caller. [How it works](#notes-for-your-ticket).
 - **Whisper-quiet input works.** Every clip is volume-normalized before transcription, so you can
   dictate at a near-silent murmur in a shared room.
 - **Types into fullscreen games.** Games ignore normal paste; LocalFlow switches to real keystrokes.
   It never presses Enter for you unless you literally say *"press enter"*.
-- **Stays out of your GPU's way.** Caps its own video memory, unloads the language model when idle,
-  and has a one-click **Pause (free GPU)** for gaming sessions. **Low VRAM mode** in the same menu
-  swaps in a compact speech model that uses about 0.6 GB instead of 3.0 GB — in our tests it
-  produced word-for-word identical transcripts and cost about a third of a second per dictation.
-- **A dot, not a window.** A 22-pixel status dot you can drag anywhere. It never steals focus from
+- **Stays out of your GPU's way.** Its speech model needs about 0.6 GB of video memory, dictation needs no language model,
+  and one click on **Pause LocalFlow (frees memory)** gives everything back to a game or a slow computer.
+- **Shows you around.** The first start offers a tour of about two minutes that points at each thing and lets you try it.
+- **A dot, not a window.** A small status dot you can drag anywhere. It never steals focus from
   whatever you're typing into.
 - **Your words stay yours.** A local history file you own, and nothing else. No telemetry at all.
 - **Works from your phone (optional).** An Android app puts the same dot on your phone screen. It
@@ -96,56 +96,48 @@ what you can dictate. LocalFlow is a like-for-like replacement that runs entirel
 | **OS** | Windows 10 64-bit, version 1809 | Windows 11 |
 | **CPU** | Any 64-bit x86 CPU | 6 cores or more |
 | **RAM** | 8 GB | 16 GB |
-| **GPU** | None. It runs on the CPU, slower | NVIDIA with **6 GB VRAM**, driver 525+ |
-| **Disk** | 10 GB free, split across two drives | SSD |
+| **GPU** | None. It runs on the CPU, slower | NVIDIA with **4 GB VRAM** or more, driver 525+ |
+| **Disk** | 6 GB free | SSD |
 | **Python** | 3.11 | 3.12 |
 | **Internet** | Only to install | Not needed afterwards |
 
-**How much VRAM you actually need.** Measured on an RTX 4070 SUPER:
+**How much video memory it needs.** Measured on an RTX 4070 SUPER:
 
-| What | Full precision (default) | Low VRAM mode |
-|---|---|---|
-| Speech model | **about 3.0 GB**, 74 ms per dictation | **about 0.6 GB**, 429 ms per dictation |
-| Cleanup model (gemma3:4b, optional) | about 3.8 GB | about 3.8 GB |
-
-Low VRAM mode is the same speech model built with int8 weights. On four real recordings the
-transcripts were word-for-word identical to full precision; it simply costs about a third of a
-second per dictation. Turn it on any time: right-click the dot → **Low VRAM mode (frees 2.4 GB,
-slower)**. The installer turns it on for you if your card has less than 6 GB.
-
-| Your GPU | What to expect |
+| What | Video memory |
 |---|---|
-| **8 GB or more** | Everything on, nothing to think about. A GTX 1660, RTX 2060, 3060, 4060 or better. |
-| **6 GB** | Works well as shipped. Turn on **Low VRAM mode** if you also want to game while LocalFlow is loaded. |
-| **4 GB** | Turn on **Low VRAM mode** (the installer does it for you). That leaves room for the cleanup model; if it is still tight, use a smaller one (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`) or set `cleanup.level: none`. |
-| **No NVIDIA GPU** | Run `install.bat -CPU`. LocalFlow then uses the compact (int8) speech model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop CPU, more on a laptop. |
+| Speech model (Cohere, the default with a card) | about 0.6 GB |
+| Speech model (Parakeet, if you choose it) | about 3.0 GB, or 0.6 GB in **Low VRAM mode** |
+| AI model for clean-up (gemma3:4b, optional, off by default) | about 3.8 GB while in use |
 
-**AI cleanup without an NVIDIA GPU.** On most processors the cleanup model is too slow to be worth
-waiting for. LocalFlow times it once, as soon as you have not dictated for half a minute, and uses the
-built-in rules until then. If the model cannot start answering within 1.5 seconds, it stays with the
-rules and leaves Ollama alone. The menu and `--doctor` say so when that happens. `llm.enabled: true`
-in `config.yaml` uses the model anyway, `false` never does.
+| Your computer | What to expect |
+|---|---|
+| **NVIDIA card with 8 GB or more** | Everything on, nothing to think about. |
+| **NVIDIA card with 4 or 6 GB** | Dictation and captions work well. Leave the optional AI clean-up off, or use a smaller model for it (`ollama pull gemma3:1b`, then set `llm.model: gemma3:1b`). |
+| **No NVIDIA card** | Run `install.bat -CPU`. LocalFlow then uses the compact Parakeet model on three processor threads: about 0.3 s for a short phrase and 1 s for a long one on a desktop, more on a laptop. |
+
+**AI clean-up without an NVIDIA GPU.** It is off by default everywhere. If you switch it on, LocalFlow times
+the model once, as soon as you have not dictated for half a minute, and uses the built-in rules until then. If
+the model cannot start answering within 1.5 seconds, LocalFlow stays with the rules and leaves Ollama alone;
+the menu and `--doctor` say so. `llm.enabled: true` in `config.yaml` uses the model anyway, `false` never does.
 
 **About `llm.num_ctx`.** It is the context window given to the cleanup model, and it ships at
-**4096**. The largest request LocalFlow can ever send is one full segment at level `high`: 835
-prompt tokens plus at most 1,040 tokens of output, about 1,875 in total — so 4096 leaves more than
-twice the headroom that is ever used. Dropping it from the old 8192 takes gemma3:4b from 4,060 MB
+**4096**. The largest request LocalFlow can ever send is one full segment, about 2,250 tokens
+with the answer, so 4096 leaves plenty of room. Dropping it from the old 8192 takes gemma3:4b from 4,060 MB
 down to 3,832 MB of VRAM (about 230 MB back) with no change in speed. Long hands-free speeches are
 unaffected, because they are cleaned in 400-word segments rather than in one giant request. The
 only reason to raise `num_ctx` is if you raise `llm.segment_words`; LocalFlow logs a warning at
 startup if you set the two so that a segment can no longer fit.
 
-**Where the 10 GB goes.** About 5.3 GB sits next to LocalFlow: 2.4 GB for the speech model and
-2.9 GB for the Python environment. About 3.3 GB more goes to `%USERPROFILE%\.ollama` for the
-cleanup model, which is usually on your C: drive. The installer checks both and tells you which one
-is short.
+**Where the space goes.** About 3.5 GB sits next to LocalFlow: 0.5 GB for the speech model (2.5 GB more if you choose
+Parakeet) and 2.9 GB for the Python environment. The optional AI model would add 3.3 GB in `%USERPROFILE%\.ollama`, usually on your C: drive.
 
 You do **not** need the CUDA toolkit or Visual Studio. The installer pulls everything through pip.
 Do not install PyTorch into this environment; it brings an incompatible cuDNN.
 
-**What is optional.** [Ollama](https://ollama.com) powers the smart cleanup that removes filler
-words, applies your self-corrections and formats lists. Without it, LocalFlow still transcribes and
-still applies its built-in rules, just less cleverly. AMD and Intel GPUs are not accelerated yet.
+**What is optional.** The built-in rules clean your text: they remove filler words, apply clear corrections and
+lay out lists and letters. An AI model through [Ollama](https://ollama.com) can also clean rambling sentences and
+reword a text on request. In our tests on 151 real dictations it brought normal dictation only slightly closer
+to the wanted text, so it is off by default and nothing of it is installed. AMD and Intel GPUs are not accelerated yet.
 
 **A microphone**, obviously. Anything works, including a laptop's built-in one. Audio is normalized
 before transcription, so a cheap mic and a quiet voice are both fine.
@@ -181,7 +173,8 @@ A Linux port is realistic on X11 and macOS, and awkward on Wayland. Contribution
   python.exe to PATH"** before you click Install. The **Microsoft Store** version of Python 3.12
   works too and has no PATH checkbox to remember. No Python at all? Run `install.bat` anyway — it
   offers to install 3.12 for you with Windows' own package manager.
-- [Ollama](https://ollama.com/download) — optional, but it makes the cleanup much better.
+
+Nothing else is needed. The [optional AI model](#clean-up-with-or-without-ai) can be added at any time.
 
 **2. Download LocalFlow** — [grab the ZIP](https://github.com/DatafyingTech/LocalFlow/archive/refs/heads/main.zip),
 right-click it, choose **Extract All**. That creates a folder named `LocalFlow-main`; open it (there
@@ -202,18 +195,21 @@ reacting to any script that came from the internet, not to LocalFlow. Click **Mo
 **Properties**, ticking **Unblock** at the bottom, clicking OK, and extracting after that.
 
 It checks your system, creates an isolated Python environment, writes your `config.yaml`,
-downloads the speech model (~2.5 GB, one time; ~0.7 GB with `-CPU`), pulls the cleanup model, and runs a self-test.
-That is about **8 GB of downloads** and **10 to 30 minutes** on a normal connection. It tells you
+downloads the speech model (about 0.5 GB, one time; 0.7 GB with `-CPU`), and runs a self-test.
+That is about **3 GB of downloads** and **5 to 20 minutes** on a normal connection. It tells you
 plainly if something is missing and what to do about it.
 
-That 10 GB is not all in one place. About 5.3 GB goes next to LocalFlow (`.venv` plus `models`) and
-about 3.3 GB goes to `%USERPROFILE%\.ollama`, which is usually on C:. The installer checks both drives
-and names the one that is short.
+It also offers an optional AI model (3.3 GB, needs Ollama). The answer defaults to no, and dictation does not
+need it. `install.bat -WithAI` adds it without asking.
 
 **4. Double-click `run.bat`.**
 
-A blue dot appears near the bottom of your screen while it loads; when it turns grey, you're ready.
+A dot appears near the bottom of your screen, with a blue arc turning in it while it loads. When the arc
+becomes a small white light, you're ready.
 A tray icon appears by the clock at the same time. The first load takes longest, 5-20 seconds.
+
+Then a **short tour** starts: speech bubbles that point at the dot and its buttons, with a field to try dictation in.
+Skip it whenever you like. To see it again, right-click the dot and choose **Show the tour**.
 
 ### Keep it running
 
@@ -230,7 +226,7 @@ no warning.
 To turn it on or off: right-click the dot (or the tray icon) and use **Start with Windows**. It
 shows a tick when the task exists. From the installer: `install.bat -Autostart` or
 `install.bat -NoAutostart` skips the question entirely. `--doctor` reports whether the task
-exists, what state it is in, and whether Ollama has a startup entry of its own.
+exists and what state it is in.
 
 Starting LocalFlow twice is harmless: the second copy notices the first, says so, and exits
 rather than adding a second dot and a second hotkey listener.
@@ -263,16 +259,17 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 |---|---|
 | **Dictate one thing** | Hold **Ctrl+Win**, talk, release |
 | **Keep dictating** | **Double-tap Ctrl+Win**, press **Ctrl+Win+Space**, or click the dot. Talk as long as you like; nothing is pasted until you stop |
-| **Stop dictating** | Tap **Ctrl+Win** again, press **Ctrl+Win+Space**, or click the dot. The whole speech is transcribed and cleaned in one pass, then pasted. **Esc** stops and throws it away |
+| **Stop dictating** | Tap **Ctrl+Win** again, press **Ctrl+Win+Space**, or click the dot. The whole speech is cleaned in one pass, then pasted. **Esc** stops and throws it away |
 | **Throw away what you just said** | **Esc** while still holding |
 | **Paste that again** | **Shift+Alt+Z** |
 | **Extra-polished version** | Hold **Ctrl+Win+Alt** instead (slower, rewrites for clarity) |
-| **Free up the GPU for a game** | Right-click the dot → **Pause (free GPU)**, or **Low VRAM mode** to hand back 2.4 GB and keep dictating |
-| **Caption a call** | Hover over the dot and press **Call**; press **Stop** when it is over. [Details](#caption-a-call) |
+| **The computer is slow, or a game needs the memory** | Right-click the dot → **Pause LocalFlow (frees memory)**. **Resume LocalFlow** brings it back in a few seconds. For a game, **Auto-pause in fullscreen apps** does it by itself |
+| **Caption a call** | Hover over the dot and click the headphones; click the square when it is over. [Details](#caption-a-call) |
 | **Transcribe a video or audio file** | Right-click the dot → **Right-click a file to transcribe** (once), then right-click the file in Explorer. [Details](#transcribe-a-file) |
 | **Update to the latest version** | Double-click `update.bat` |
 | **It is stuck or misbehaving** | Right-click the dot → **Restart LocalFlow** |
 | **Change anything** | Right-click the dot or the tray icon |
+| **See how it all works** | Right-click the dot → **Show the tour** |
 
 ### Things you can just say
 
@@ -280,28 +277,31 @@ Open any text box. Notepad, a browser address bar, Slack, your email. Hold **Ctr
 |---|---|
 | "period", "comma", "question mark" | `.` `,` `?` |
 | "new line", "new paragraph" | A line break, or a blank line |
-| "no wait", "scratch that", "I meant", "oops" | The thing you said before it is replaced |
+| "on Tuesday, no, Wednesday", "no wait", "I meant", "oops" | The word you corrected is replaced |
+| "scratch that" | The word or sentence before it is replaced or deleted |
 | "press enter" | Your text is sent (the only time Enter is ever pressed) |
-| Three or more items in a row | A bulleted list |
+| "I need to get milk, eggs and bread", "bullet point ..." | A bulleted list |
+| "Step one ... step two ...", "First, ... Second, ... Third, ..." | A numbered list |
+| "Dear Anna, ... Best regards, Tom" | A letter with its parts on their own lines |
 
 ### What the dot is telling you
 
-![The Flow Dot in each of its states](docs/images/flow-dot-states.png)
+![The dot in each of its states](docs/images/dot-states.png)
 
 | Dot | Meaning |
 |---|---|
-| Blue, steady | Loading the speech model, 5-20 s after launch, longer the first time |
-| Grey | Ready and listening for your hotkey |
-| Red, pulsing with your voice | Recording |
-| Orange/red with a ring | Hands-free mode is on. It stays like this for the whole speech, then turns blue while it transcribes and cleans |
-| Blue, blinking | Thinking — your text is coming |
-| Green | Just pasted |
-| Red ring | Something went wrong (check `localflow.log`) |
-| Hollow grey ring | Paused, GPU freed |
+| Blue arc, turning | Loading the speech model, 5-20 s after launch, longer the first time |
+| Small white light | Ready and listening for your hotkey |
+| Red bars, moving with your voice | Recording |
+| Orange disc with bars | Hands-free mode is on. It stays like this for the whole speech, until you stop it |
+| Three blue dots | Thinking: your text is coming |
+| Green tick | Just pasted |
+| Red exclamation mark | Something went wrong (check `localflow.log`) |
+| Grey moon | Paused, its memory is free |
 
 Drag the dot anywhere you like; it remembers. Right-click it for the full menu.
 
-While a call is being captioned, a red ring surrounds the dot in every state.
+While a call is being captioned, the rim of the dot is lit red in every state.
 
 ---
 
@@ -311,10 +311,20 @@ See what both sides of a call say while they say it, and keep a transcript. It w
 softphone, Teams, Zoom or a call in the browser, because it listens to your speakers and your
 microphone, not to the app.
 
-1. **Hover over the dot** and press **Call**. The same entry is in the right-click menu.
+1. **Hover over the dot** and click the headphones. **Start call transcript** in the right-click menu does the same.
 2. A caption window opens. Speech from your speakers is labelled **Caller**, your microphone **Me**.
    Drag it, resize it, or press **Hide**; the call goes on without it.
-3. Press **Stop**, in the window or on the dot. The transcript opens from the same place.
+3. Press **Stop** in the window, or the square on the dot. The captions close and the transcript opens.
+   (`call.open_when_done: false` keeps the window, with a button to open it.)
+
+The button beside the square hides the captions and shows them again; the call goes on either way.
+
+**The file says what is inside:** `1.35 PM - Pat Lee - Printer offline at reception - 2026-12-23.txt`. The
+caller's name comes from how people introduce and greet each other. If Ollama and the optional AI model are installed, it adds
+the subject and finds names said in other ways, also on a computer where it is too slow for dictation: it runs
+after the call and makes way when you dictate. The model for [notes](#notes-for-your-ticket) adds a subject too, unless the
+transcript is already open. What nobody said is left out. Set `call.name_files: false` for
+names like `2026-12-23 13-35 call.txt`.
 
 **Tell the people on the call.** Many countries and states require everyone's consent before a
 conversation is recorded or transcribed. Asking for it is up to you.
@@ -342,6 +352,58 @@ Good to know:
 
 Without an NVIDIA GPU, live text comes from a small extra model (about 131 MB, downloaded once), and
 each finished phrase is then corrected by the main speech model.
+
+### Notes for your ticket
+
+**This is a trial, and it is off.** It can save typing after a support call, but the AI model makes mistakes: in our tests with made-up
+calls about one line in twenty was wrong, mostly about who did a step. Read every line before it goes into a ticket.
+
+Switch it on with a right-click on the dot, **Call notes > Try call notes**. After a call, a notepad is then beside the dot. Click it, and
+LocalFlow writes a draft of the work notes and, when the problem was solved, of a short e-mail to the caller. The notes are saved beside
+the transcript, with the same name plus ` - notes`, and open when they are ready:
+
+```
+Draft, please check before you use it.
+
+WORK NOTES
+- Sandra from Lakeside Dental called because the printer at the front desk was offline.
+- Restarted the print spooler.
+- Caller printed a test page, and it came out fine.
+
+NOT SURE, PLEASE CHECK
+- Replaced the network cable.
+
+RESOLUTION EMAIL
+Hi Sandra,
+
+Your printer was offline. I restarted the print spooler, and your test page came out fine. If it happens again, please
+call us.
+
+Thank you,
+Alex Example
+Example Support Team
+```
+
+**Copy work notes** and **Copy resolution e-mail** in the menu put just that part on the clipboard, with your corrections
+if you saved some. Under **NOT SURE** stands what has a number, a name or a step in it that nobody spoke of. There is no e-mail then.
+
+- **It needs an AI model, and asks before it downloads one.** A window says how big it is and what it needs. **Set it up**
+  does the rest, without administrator rights: about 2.8 GB from the publishers' pages, checked against a known SHA-256, kept in
+  `%LOCALAPPDATA%\LocalFlow\notes-model`. The model is [Qwen3.5-4B](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF), run by
+  [llama.cpp](https://github.com/ggml-org/llama.cpp). It does not need Ollama.
+- **It needs about 3.8 GB of free memory (RAM)** while it writes, so better 16 GB in the computer. With less it waits.
+- **Everything stays on your computer.** The model runs there, and only while it writes. Then it is closed and its
+  memory is free again.
+- **Passwords, codes and card numbers** said on the call are taken out before the model reads it, and looked for
+  again in what it wrote. They are still in the transcript.
+- **You do not wait for it.** It works in the background, for one to several minutes depending on the computer and the call. It
+  stops at once when you dictate or start the next call, and goes on later.
+- **Only the calls you choose.** Notes are written when you click the notepad. If all your calls are support calls,
+  tick **Call notes > Write notes after every call** in the menu (`call.notes: always`). `call.notes_open_when_done: false`
+  saves them without opening them.
+- **Your name and team** for the end of the e-mail: **Call notes > Your name for e-mails...**, or `call.technician`
+  and `call.team`. An empty line is left out.
+- **Call notes > Remove the AI model for notes** gives the disk space back.
 
 ---
 
@@ -380,8 +442,7 @@ Good to know:
   itself does not have to be running.
 - **It uses the speech engine you chose**, so it is English-only by default. For another language, set
   `asr.engine: whisper` and `asr.language` in `config.yaml` ([how](#making-it-yours)).
-- **It can use the faster int8 model.** Turning on **Low VRAM mode** once downloads it, and files use
-  it from then on. It needs about 1.2 GB of free memory (RAM); the full-precision model needs about 3 GB.
+- **With Parakeet, files use its faster int8 build** if it is there. Turning on **Low VRAM mode** once downloads it.
 - **You get the raw transcript.** No cleanup, summary, speaker names or timestamps. A paragraph
   break every 20 to 30 seconds marks where the audio was cut for the speech model.
 - **Only the first audio track** is transcribed.
@@ -408,8 +469,8 @@ hotkeys:
   ptt: [ctrl, win]        # Conflicts with something? Try [ctrl, alt] or a single key like [f9]
 
 cleanup:
-  level: medium           # none = fastest, raw-ish | light | medium | high = most rewriting
-  handsfree_level: high   # The level used for a whole hands-free speech
+  level: none             # none = built-in rules only | medium = plus the optional AI model
+  handsfree_level: none   # The same choice for a whole hands-free speech
   dictionary:             # Names it keeps getting wrong
     local flow: LocalFlow
   snippets:               # Say the phrase, get the text
@@ -420,14 +481,26 @@ audio:
   handsfree_mode: whole   # whole = one pass when you stop | chunked = the old paste-at-each-pause mode
 
 asr:
-  engine: parakeet        # parakeet = the default, fastest, English only | whisper = multilingual
+  engine: auto            # auto | cohere | parakeet = English | whisper = multilingual
 ```
 
-**The speech engine, and why you probably want the default.** `asr.engine` takes `parakeet` or
-`whisper`. Whisper is the multilingual option — it is not the fast one. Measured on an RTX 4070
+**The speech model, and why you probably want the default.** `auto` picks one for your computer, and
+the menu (**Speech model**) lets you choose another:
+
+| `asr.engine` | Model | Good for |
+|---|---|---|
+| `cohere` | Cohere Transcribe 2.0 Nano | English, best with everyday dictation. What `auto` means with an NVIDIA card: it needs about 0.6 GB of video memory |
+| `parakeet` | Parakeet TDT 0.6B v2 | English. What `auto` means without a card, where it is the faster one |
+| `whisper` | Whisper large-v3-turbo | About 99 languages |
+
+On 151 real dictations by 71 people, Cohere got 2.5 % of the words wrong and Parakeet 4.4 to 4.9 %. On clear,
+read-aloud text the two are level (2.4 and 2.1 %), and in loud noise Parakeet is a little better (5.0 and 4.0 %). If Cohere
+cannot run on your computer, or its model is not downloaded yet, LocalFlow uses Parakeet by itself.
+
+Whisper is the multilingual option — it is not the fast one. Measured on an RTX 4070
 SUPER on the same four recordings, five runs each, median per clip:
 
-| | Parakeet TDT 0.6B v2 (default) | Whisper large-v3-turbo |
+| | Parakeet TDT 0.6B v2 | Whisper large-v3-turbo |
 |---|---|---|
 | "Hey Sarah, can you send me that report by Friday question mark" (4.7 s) | **43 ms** | 135 ms |
 | "Send a report to Mark. No, no, wait…" (5.0 s) | **43 ms** | 151 ms |
@@ -442,30 +515,48 @@ difference worth knowing: Whisper punctuates for you and drops what it thinks is
 spoken commands LocalFlow understands are eaten before they reach it — on the clips above it
 turned "…by Friday question mark" into "…by Friday?" and swallowed a leading "Um" and a spoken
 "comma". Parakeet transcribes what you actually said and lets the cleanup rules do that work.
-Pick Whisper when you dictate in a language Parakeet does not speak, and set `asr.language` to
+Pick Whisper when you dictate in another language than English, and set `asr.language` to
 its code (`es`, `de`, `fr`…) or to `null` to detect it: the default is `en`. Otherwise stay on the
 default. Changing the engine needs a restart (the menu says so), and the first start on a new
-engine downloads its model: about 1.5 GB for Whisper, about 2.5 GB for Parakeet.
+engine downloads its model: about 0.5 GB for Cohere, 1.5 GB for Whisper, and 2.5 GB for Parakeet (0.7 GB
+without an NVIDIA card).
 
 A single key such as `[f9]` works fine as the push-to-talk chord. Bear in mind LocalFlow never
 swallows the key, so whatever you pick still reaches the app you are typing into. Function keys and
 modifier chords are the safe picks; a letter key is not.
 
-**Cleanup levels.** `none` is pure transcription and the lowest latency. `light` removes fillers and
-fixes punctuation. `medium` (the default) also fixes grammar and formats lists. `high` rewrites for
-clarity and brevity — good for turning rambling into a tidy paragraph.
+### Clean-up with or without AI
 
-**Hands-free uses its own level.** `cleanup.handsfree_level` (default `high`) is applied to a whole
-hands-free speech, because a long speech is where the heavier rewrite earns its keep. There is a
-real trade-off to know about. `high` handles spoken corrections best: in testing it resolved a
-mid-sentence "scratch that" correctly and kept every fact. It is also willing to tidy things away.
-In the same test it dropped a throwaway transition ("Oh, and one more thing.") and, where the
-speaker said the same thing twice, it kept it only once. `medium` stays closer to your wording but
-mangled that "scratch that" clause. So leave it on `high` if corrections matter most, set it to
-`medium` if you want your own words preserved as closely as possible, or `none` for a raw
-transcript. A long speech is cleaned in sentence-aligned segments of about `llm.segment_words`
-(400) words, and a segment the model fails on falls back to the rules cleanup on its own, so one
-slow request never costs you the whole speech.
+**Built-in rules only** is the default, and the fastest. The rules remove fillers, turn spoken punctuation into
+marks, apply clear corrections and lay out lists, letters and paragraphs. They need no model and no extra memory.
+They also take out "like", "you know" and "I mean" where these are only filler, and correct common IT words that
+speech recognition writes as everyday words ("poll request" becomes "pull request" when "merge" and "branch" are near). Names and
+house words belong in `cleanup.dictionary`, which always wins over the built-in list.
+
+**Rules, plus AI for messy sentences** also sends the sentences the rules cannot clean (rambling, missing
+punctuation, unusual corrections) to a small language model on your own computer. LocalFlow compares its answer
+with what you said and uses only the safe edits, so a changed number, a lost "not" or a word you never said does
+not get through. To use it:
+
+1. Install [Ollama](https://ollama.com/download) and run `ollama pull gemma3:4b` (3.3 GB).
+2. Right-click the dot → **Clean up what I say** → **Rules, plus AI for messy sentences**.
+
+The model takes about 3.8 GB of video memory while in use. It is unloaded after five idle minutes
+(`llm.keep_alive`), and at once when a game or another program needs the memory. In `config.yaml` the choice is
+`cleanup.level` and `cleanup.handsfree_level`: `none` or `medium` (`light` and `high` are still accepted and do
+the same as `medium`). A long speech goes to the model in parts of at most `llm.segment_words` (400) words, and
+a part it fails on keeps your own words.
+
+**To have your wording improved**, hold **Ctrl+Win+Alt** instead of Ctrl+Win. This polish hotkey works with
+either choice as soon as Ollama and the model are there. It loads the model when you use it, which takes a few
+seconds the first time, and says so.
+
+**Updating from an older version?** Your choice stays. Only where the old default was never touched and the AI
+model never answered once, LocalFlow moves to the built-in rules, and tells you at the next start.
+
+**No surprises where line breaks do harm.** On the phone every app counts as a chat, except mail and
+notes or document apps. Nothing is laid out in a terminal, in a fullscreen game or
+with keystroke typing, and in chat apps only what you clearly announce as a list or a letter.
 
 ---
 
@@ -483,13 +574,16 @@ Everything it writes by default lives in the LocalFlow folder:
 | `config.yaml` | Your settings. Also your dictionary and snippets, so treat it as yours. |
 | `history.jsonl` | **The plain text of every utterance you dictate**, one JSON line each, capped at `history.max_entries` (5000 by default). Each line also records the **window title** of the app you dictated into, which can name a document or a browser tab. |
 | `localflow.log` | Timings, errors, state changes, and the name of the foreground program. With `debug: true` it also logs window titles and the full pasted text. |
+| `rules_default.json` | A note that your `config.yaml` was looked over once after the built-in rules became the default. No personal data. |
 | `llm_trial.json` | Only without an NVIDIA GPU: how fast the cleanup model answered. No personal data. |
 | `models/` | The downloaded speech models. No personal data. |
 
 Three things are written elsewhere, only when they apply:
 
 - **the transcript of a call you captioned**, in `%LOCALAPPDATA%\LocalFlow\calls`. It is plain text with
-  what everyone said and when. LocalFlow never deletes it, so delete the ones you do not need;
+  what everyone said and when. LocalFlow never deletes it, so delete the ones you do not need. The
+  [notes](#notes-for-your-ticket) for a call are beside it, and their AI model, if you set it up, in
+  `%LOCALAPPDATA%\LocalFlow\notes-model`;
 - the transcript of a file you chose to transcribe, next to that file, or in
   `%LOCALAPPDATA%\LocalFlow\transcripts` if that folder is read-only;
 - a recording that LocalFlow failed to turn into text, in `%LOCALAPPDATA%\LocalFlow\failed_audio`.
@@ -505,10 +599,11 @@ history:
 ```
 
 **The only time LocalFlow uses the network is to install**: pip fetches the Python packages,
-Hugging Face serves each speech model once, and Ollama pulls the cleanup model. If a model is still
+and Hugging Face serves each speech model once. Ollama fetches the optional AI model if you ask for it, and the model
+for call notes comes from GitHub and Hugging Face when you click **Set it up**. If a speech model is still
 missing when the app starts, it is downloaded then. After that the app
-sets `HF_HUB_OFFLINE=1` on itself and the only connection it ever makes is to `127.0.0.1:11434`,
-which is Ollama on your own machine. Unplug the network and everything still works.
+sets `HF_HUB_OFFLINE=1` on itself and only ever connects to programs on your own machine: Ollama at
+`127.0.0.1:11434`, and the model for call notes while it writes. Unplug the network and everything still works.
 
 ---
 
@@ -550,12 +645,12 @@ There is nothing in Add/Remove Programs. In this order:
 2. **Delete the LocalFlow folder.** That takes `.venv`, `models`, your `config.yaml`, your
    `history.jsonl` and `localflow.log` with it.
 
-**What is still on your PC after the folder is gone:** the Ollama cleanup model, about 3.3 GB in
+**What is still on your PC after the folder is gone:** if you added it, the optional AI model, about 3.3 GB in
 `%USERPROFILE%\.ollama`. Remove it with `ollama rm gemma3:4b` if you do not use Ollama for anything
 else, and uninstall Ollama itself from Windows Settings. Python also stays installed; uninstall it
 from Windows Settings if you only added it for LocalFlow. Delete `%LOCALAPPDATA%\LocalFlow` if it
-exists; it holds **your call transcripts**, so keep a copy of the ones you need, and recordings and
-transcripts that could not be saved anywhere else. Nothing else of
+exists; it holds **your call transcripts and notes**, so keep a copy of the ones you need, the AI model for
+call notes, and recordings and transcripts that could not be saved anywhere else. Nothing else of
 LocalFlow's remains except, if you used the right-click menu, a few empty registry keys that do
 nothing.
 
@@ -577,12 +672,11 @@ That said: this is a tool for typing chat messages, not for automating gameplay.
 can promise how a given anti-cheat will behave, and strict kernel-level systems may simply ignore
 synthetic input. Use it for chat, and if a game's rules forbid any synthetic input, don't use it there.
 
-**Sharing the GPU with a game.** Three settings, in order of how little they cost you:
+**Sharing the GPU with a game.** The default speech model takes about 0.6 GB of video memory. To give back more:
 
-- **Low VRAM mode** (right-click the dot) swaps the speech model for its int8 build: about
-  0.6 GB of video memory instead of 3.0 GB, so you hand the game back about 2.4 GB and still
-  dictate at any time. Measured cost: about a third of a second per dictation, and the same words.
-- **Pause (free GPU)** unloads both models entirely. Nothing dictates until you resume.
+- **Low VRAM mode** (right-click the dot, only with Parakeet as the speech model) uses its int8 build: about
+  0.6 GB instead of 3.0 GB, about a third of a second more per dictation, and the same words in our tests.
+- **Pause LocalFlow (frees memory)** unloads both models entirely. Nothing dictates until you resume.
 - **Auto-pause in fullscreen apps** does that for you whenever a game is in front, and resumes
   about five seconds after you leave it.
 
@@ -695,19 +789,19 @@ Never install PyTorch into this environment — it brings an incompatible cuDNN 
 
 Something else is probably using your GPU. A game or video editor competing for VRAM makes the
 cleanup model slow, and when it takes too long LocalFlow pastes the simpler rule-based version
-instead so you never lose what you said. Use **Pause (free GPU)** or **Low VRAM mode** while
-gaming, or set `cleanup.level: none` for pure speed. A transcription that takes longer than a
+instead so you never lose what you said. Use **Pause LocalFlow (frees memory)**
+while gaming, or choose **Built-in rules only** in the menu. A transcription that takes longer than a
 second is logged as `slow transcription (N ms) — something else may be using the GPU`, so the log
 tells you which of the two is happening.
 
-The first dictation after a long pause is a special case, and since 0.3.1 it no longer costs you
+With AI switched on, the first dictation after a long pause is a special case, and since 0.3.1 it no longer costs you
 anything. Ollama unloads the cleanup model after `llm.keep_alive`, and loading it back takes
 7–19 seconds. Rather than make you wait, LocalFlow checks whether the model is in memory, uses
 the rule-cleaned text for that one dictation, and warms the model in the background — the log
 says `cleanup skipped: model was not loaded (warming it for next time)` — so everything after it
 is fully cleaned again. Set `llm.skip_when_cold: false` if you would rather wait for the model.
 
-If the text is merely *plainer* than usual, Ollama is probably not running: LocalFlow falls back
+If AI is on and the text is merely *plainer* than usual, Ollama is probably not running: LocalFlow falls back
 to the rules-only cleanup rather than failing. It re-checks every 30 seconds, and if Ollama is
 installed but nothing named `ollama*` is running, it starts Ollama itself (at most three times
 per session, five minutes apart) — so this usually fixes itself within a minute, with no restart,
@@ -824,21 +918,23 @@ and paste your `--doctor` output.
 ## How it works
 
 ```
-Ctrl+Win ──► record 16 kHz audio ──► normalize ──► Parakeet ASR (your GPU)
+Ctrl+Win ──► record 16 kHz audio ──► normalize ──► speech model (your GPU)
                                                           │
        paste, or type into a game ◄── cleanup rules ◄──────┘
                                             │
-                                     Ollama LLM pass
-                              (fillers, corrections, lists)
+                              optional: an AI model
+                              (only sentences that need it)
 ```
 
-**Speech recognition** is NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
-running on ONNX Runtime with CUDA. It's more accurate on English than Whisper large-v3-turbo,
-punctuates on its own, and doesn't hallucinate text during silence.
+**Speech recognition** is [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
+on your graphics card (Vulkan), or NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2)
+on the processor. Both punctuate on their own. Finished sentences are transcribed while you are still talking, so
+little is left to do when you let go of the key.
 
-**Cleanup** is a fast local [gemma3:4b](https://ollama.com/library/gemma3) pass through Ollama, with
-a strict edit-only prompt and a sanity check on its output. If it's slow, unavailable, or returns
-something suspicious, the deterministic rule-based cleanup is used instead — **you never lose an
+**Cleanup** is a set of built-in rules. If you switch it on, a local
+[gemma3:4b](https://ollama.com/library/gemma3) pass through Ollama follows for messy sentences, with
+a strict edit-only prompt and a word-by-word check of its output. If it's slow, unavailable, or returns
+something suspicious, your words stay as the rule-based cleanup left them — **you never lose an
 utterance**.
 
 Measured on an RTX 4070 SUPER with the GPU otherwise idle:
@@ -846,11 +942,11 @@ Measured on an RTX 4070 SUPER with the GPU otherwise idle:
 | Stage | Time |
 |---|---|
 | Transcription (5.8 s of audio) | ~40 ms |
-| Rule-based cleanup | < 1 ms |
+| Rule-based cleanup and layout | ~1 ms |
 | Language model cleanup (10–40 words) | ~265–660 ms |
 | Paste | ~90 ms |
-| **Total, cleanup off** | **~150 ms** |
-| **Total, cleanup on** | **~250–500 ms** |
+| **Total with the built-in rules (default)** | **~150 ms** |
+| **Total when a sentence goes to the AI model** | **~250–500 ms** |
 
 Hands-free is a longer job because it holds the whole speech, but it is not a slow one. On the same
 machine, 35 seconds of continuous speech (88 words) transcribed in 524 ms with nothing dropped, and
@@ -876,11 +972,13 @@ Things that would help most:
 
 ## Credits
 
-Built on [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and
+Built on [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) by Cohere,
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) and
 [FastConformer](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) by
 NVIDIA, [onnx-asr](https://github.com/istupakov/onnx-asr),
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [Ollama](https://ollama.com),
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper), and
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper),
+[llama.cpp](https://github.com/ggml-org/llama.cpp), [Qwen](https://huggingface.co/Qwen/Qwen3.5-4B), and
 [pynput](https://github.com/moses-palmer/pynput).
 
 The idea came from using [Wispr Flow](https://wisprflow.ai) and wanting the same convenience without
@@ -900,12 +998,14 @@ them from third parties, and their terms are yours to follow:
 
 | What | License | What that means in practice |
 |---|---|---|
+| [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (speech recognition) | Apache-2.0 | Free for commercial use. LocalFlow downloads the [GGUF conversion](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) by handy-computer. |
 | [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (speech recognition) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | Free for commercial use. Credit NVIDIA if you redistribute the model or build a product on it. |
 | [FastConformer streaming, English](https://huggingface.co/nvidia/stt_en_fastconformer_hybrid_large_streaming_multi) (live captions without an NVIDIA GPU) | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) | The same. LocalFlow downloads the sherpa-onnx int8 conversion of NVIDIA's model. |
-| [gemma3:4b](https://ollama.com/library/gemma3) (text cleanup, optional) | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | **Not an open-source license.** Google's [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy) applies, and you must pass the same restrictions on to anyone you give it to. |
+| [gemma3:4b](https://ollama.com/library/gemma3) (AI clean-up, optional, not installed by default) | [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | **Not an open-source license.** Google's [prohibited use policy](https://ai.google.dev/gemma/prohibited_use_policy) applies, and you must pass the same restrictions on to anyone you give it to. |
+| [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (call notes, only if you set them up) | Apache-2.0 | No restrictions. LocalFlow downloads the [GGUF conversion](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) by Unsloth. It runs in [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). |
 | [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (optional fallback) | MIT | No restrictions. |
 
-If the Gemma terms do not work for you, set `cleanup.level: none` for rules-only cleanup, or point
+If the Gemma terms do not work for you, stay with the built-in rules, or point
 `llm.model` at any other Ollama model you prefer. Nothing in LocalFlow depends on Gemma specifically.
 
 Among the Python dependencies, [pynput](https://github.com/moses-palmer/pynput) is LGPL-3.0. It is

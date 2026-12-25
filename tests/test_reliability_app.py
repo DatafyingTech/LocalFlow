@@ -50,6 +50,7 @@ def _bare_app(llm_client, engine_text="send it to Sarah and cc me", tmp_path=Non
     app.cfg = copy.deepcopy(cfgmod.DEFAULTS)
     app.cfg["cleanup"]["level"] = "medium"
     app.recorder = _Rec()
+    app.tour = types.SimpleNamespace(show=None)
     app.engine = types.SimpleNamespace(name="parakeet", transcribe=lambda a: engine_text, on_gpu=lambda: True)
     app.llm = llm_client
     app.llm_mon = types.SimpleNamespace(ok=True, mark_down=lambda why="": None, check=lambda **k: True)
@@ -127,10 +128,9 @@ def test_split_on_pauses_cuts_at_the_quiet_part():
 def test_a_long_parakeet_clip_is_transcribed_in_pieces():
     lengths = []
     app = _bare_app(_LLMSpy(True))
-    app.engine = types.SimpleNamespace(name="parakeet", transcribe=lambda a: (lengths.append(a.size), "words")[1])
-    out = app._transcribe(np.ones(16000 * 75, np.float32) * 0.1)
-    assert len(lengths) >= 3 and max(lengths) <= 16000 * 30 and sum(lengths) == 16000 * 75
-    assert out == " ".join(["words"] * len(lengths))
+    app.engine = types.SimpleNamespace(name="parakeet", transcribe=lambda a: (lengths.append(a.size), "")[1])
+    assert app._transcribe(np.ones(16000 * 75, np.float32) * 0.1) == ""
+    assert len(lengths) >= 4 and max(lengths) <= 16000 * 20 and sum(lengths) >= 16000 * 75
 
 
 def test_whisper_gets_the_whole_clip():
@@ -441,3 +441,193 @@ def test_503_carries_the_restarting_reason(server):
         assert code == 503 and "restarting" in body["error"]
     finally:
         s.stop()
+
+
+# ---------------------------------------------------------------- when the model is asked, and where lines break
+def test_text_that_is_already_clean_is_not_sent_to_the_model():
+    spy = _LLMSpy(open_=False)
+    app = _bare_app(spy, "The plumber comes tomorrow, so please leave the door open.")
+    res = app.run_pipeline(np.ones(16000, np.float32) * 0.1)
+    assert spy.calls == 0 and res.llm_used is False
+    assert res.text == "The plumber comes tomorrow, so please leave the door open."
+
+
+def test_lists_look_the_same_with_and_without_the_model():
+    said = "I need to get milk, eggs, and bread."
+    for open_ in (True, False):
+        app = _bare_app(_LLMSpy(open_=open_), said)
+        assert app.run_pipeline(np.ones(16000, np.float32) * 0.1).text == "I need to get:\n- Milk\n- Eggs\n- Bread"
+
+
+@pytest.mark.parametrize("method, process, breaks", [
+    ("paste", "notepad.exe", True), ("paste", "WindowsTerminal.exe", False), ("scancode", "game.exe", False), ("type", "notepad.exe", False),
+])
+def test_no_line_breaks_for_terminals_and_typed_text(monkeypatch, tmp_path, method, process, breaks):
+    app = _bare_app(_LLMSpy(open_=True), "I need to get milk, eggs, and bread.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent = []
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: method)
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(process=process))
+    monkeypatch.setattr(lf.inject, "inject", lambda text, **k: sent.append(text) or True)
+    app.handsfree = False
+    app.recorder.recording = False
+    app._process(np.ones(16000, np.float32) * 0.1)
+    assert ("\n" in sent[0]) is breaks
+
+
+def test_the_phone_path_lays_text_out_for_a_phone(tmp_path):
+    audio = np.ones(16000, np.float32) * 0.1
+    app = _bare_app(_LLMSpy(open_=True), "I need to get milk, eggs, and bread.", tmp_path)
+    assert "\n" not in app.dictate_remote(audio, "ptt", None, "phone").text
+    assert "\n" not in app.dictate_remote(audio, "handsfree", "high", "com.google.android.apps.messaging").text
+    assert "\n- Milk" in app.dictate_remote(audio, "ptt", "none", "com.google.android.keep").text
+    assert "\n" not in app.dictate_remote(audio, "ptt", "none", "com.google.android.keep", one_line=True).text
+    assert "\n- Milk" in app.run_pipeline(audio, app_title="notes.txt - Notepad").text
+
+
+def test_repasting_into_a_terminal_brings_no_laid_out_lines(monkeypatch, tmp_path):
+    app = _bare_app(_LLMSpy(open_=True), "I need to get milk, eggs, and bread.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent, process = [], ["notepad.exe"]
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(process=process[0]))
+    monkeypatch.setattr(lf.inject, "inject", lambda text, **k: sent.append(text) or True)
+    app.handsfree = app.recorder.recording = False
+    app.repaste()
+    assert sent == []  # nothing dictated yet
+    app._process(np.ones(16000, np.float32) * 0.1)
+    process[0] = "WindowsTerminal.exe"
+    app.repaste()
+    process[0] = "notepad.exe"
+    app.repaste()
+    assert sent[1] == "I need to get milk, eggs, and bread." and sent[0] == sent[2] and "\n- Milk" in sent[0]
+
+
+# ---------------------------------------------------------------- the clean-up menu
+def _cleanup_menu(app):
+    app.handsfree = app.paused = False
+    app.state, app._autostart_on = "idle", False
+    app.pill = types.SimpleNamespace(enabled=True)
+    app.calls = types.SimpleNamespace(active=False, unsaved=False, open_folder=None, notes_state="")
+    app._llm_off = lambda: ""
+    return next(i[2] for i in app.menu_spec() if i[0] == "menu" and i[1] == "Clean up what I say")
+
+
+@pytest.mark.parametrize("stored", ["none", "light", "medium", "high"])
+def test_the_menu_offers_two_ways_and_keeps_the_stored_level(stored):
+    app = _bare_app(_LLMSpy(open_=True))
+    app.cfg["cleanup"]["level"] = stored
+    calls = []
+    app.set_ai = lambda on: (calls.append(on), app.cfg["cleanup"].update(level="medium" if on else "none"))
+    app.cfg["cleanup"]["handsfree_level"] = "high"
+    rules, ai = [i for i in _cleanup_menu(app) if i[0] == "radio"]
+    assert (rules[2](), ai[2]()) == (stored == "none", stored != "none")
+    ai[3]()
+    assert calls == ([True] if stored == "none" else [])
+    rules[3]()
+    assert app.cfg["cleanup"]["level"] == "none" and rules[2]() and not ai[2]()
+    labels = lambda: " ".join(i[1] for i in _cleanup_menu(app) if i[0] == "label")
+    assert "Hands-free speech still uses AI" in labels()  # it has its own level, which the menu does not change
+    app.cfg["cleanup"]["handsfree_level"] = "none"
+    assert "Hands-free" not in labels()
+    assert any("Ctrl+Win+Alt" in i[1] for i in _cleanup_menu(app) if i[0] == "label")
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_the_polish_hotkey_always_types_something(monkeypatch, tmp_path, there):
+    spy = _LLMSpy(open_=False)
+    from localflow.llm import LLMResult
+    spy.polish = lambda text: LLMResult("Send it to Sarah, and CC me.", True, 5.0, "ok")
+    app = _bare_app(spy, "Send it to Sarah and cc me.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent = []
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(process="notepad.exe"))
+    monkeypatch.setattr(lf.inject, "inject", lambda text, **k: sent.append(text) or True)
+    app.cfg["cleanup"].update(level="none", handsfree_level="none")
+    app.handsfree = app.recorder.recording = False
+    app._polish_model = lambda tell: there
+    app._process(np.ones(16000, np.float32) * 0.1, True)
+    assert sent == ["Send it to Sarah, and CC me." if there else "Send it to Sarah and cc me."]
+
+
+@pytest.mark.parametrize("speech, told", [(3.0, 1), (0.0, 0)])
+def test_speech_that_stays_without_words_is_told(monkeypatch, speech, told):
+    """Nothing typed and nothing said about it looks like a broken app; for a breath it is right."""
+    app = _bare_app(_LLMSpy(open_=True), engine_text="")
+    import localflow.__main__ as lf
+
+    notes, played, states = [], [], []
+    monkeypatch.setattr(lf.voice, "unheard", lambda audio, times: speech)
+    monkeypatch.setattr(lf.sounds, "play", lambda name, *a: played.append(name))
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "")
+    app.tray.notify = lambda text, *a: notes.append(text)
+    app.handsfree, app._ahead, app.recorder.recording = False, None, False
+    app.set_state = states.append
+    app._process(np.full(48000, 0.1, np.float32))
+    assert len(notes) == told and played == ["error"] * told
+    assert states[-1] == ("error" if told else "idle")
+
+
+@pytest.mark.parametrize("broken", ["clean", "finish"])
+def test_a_text_rule_that_fails_costs_no_dictation(monkeypatch, broken):
+    import localflow.__main__ as lf
+
+    app = _bare_app(_LLMSpy(open_=True))
+    monkeypatch.setattr(lf.cleanup, broken, lambda *a, **k: [][0])
+    assert app.run_pipeline(np.ones(16000, np.float32) * 0.1).text.lower().startswith("send it to sarah")
+
+
+def test_two_dictations_in_a_row_do_not_run_together(monkeypatch, tmp_path):
+    app = _bare_app(_LLMSpy(open_=True), "See you at 10.", tmp_path)
+    import localflow.__main__ as lf
+
+    sent, window = [], [7]
+    monkeypatch.setattr(lf.inject, "resolve_method", lambda *a, **k: "paste")
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    monkeypatch.setattr(lf.winfocus, "foreground", lambda: lf.winfocus.ForegroundInfo(hwnd=window[0], process="notepad.exe"))
+    monkeypatch.setattr(lf.winfocus, "foreground_window", lambda: window[0])
+    monkeypatch.setattr(lf.inject, "inject", lambda text, lead="", **k: sent.append(lead + text) or True)
+    app.handsfree = app.recorder.recording = False
+    app.hotkeys = types.SimpleNamespace(touched_at=0.0)
+
+    def say():
+        app._process(np.ones(16000, np.float32) * 0.1)
+        return sent[-1]
+
+    assert say() == "See you at 10." and say() == " See you at 10."
+    window[0] = 8
+    assert say() == "See you at 10."  # another window
+    app.hotkeys.touched_at = time.monotonic() + 1
+    assert say() == "See you at 10."  # a key or a click: the cursor may stand anywhere
+    app.hotkeys.touched_at = 0.0
+    app.repaste()
+    assert sent[-1] == "See you at 10." and say() == " See you at 10."
+    app.cfg["inject"]["join_dictations"] = False
+    assert say() == "See you at 10."
+
+
+@pytest.mark.parametrize("start", ["start_recording", "toggle_handsfree"])
+def test_no_microphone_is_said_out_loud(monkeypatch, tmp_path, start):
+    app = _bare_app(_LLMSpy(open_=True), "Hello.", tmp_path)
+    import localflow.__main__ as lf
+
+    def broken(**k):
+        raise OSError("no device")
+
+    played, told, states = [], [], []
+    monkeypatch.setattr(lf.sounds, "play", lambda name, *a: played.append(name))
+    monkeypatch.setattr(lf.inject, "foreground_window_title", lambda: "window")
+    app.recorder = types.SimpleNamespace(start=broken, recording=False)
+    app.tray = types.SimpleNamespace(notify=lambda text, *a: told.append(text))
+    app.ready, app.paused, app.handsfree, app.state = True, False, False, "idle"
+    app.set_state = lambda state, *a: states.append(state)
+    app._prepare_llm = lambda level: None
+    getattr(app, start)()
+    assert played == ["error"] and states == ["error"] and len(told) == 1 and "microphone" in told[0] and not app.handsfree

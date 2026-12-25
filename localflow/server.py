@@ -38,6 +38,7 @@ TARGET_SR = 16000
 MODES = ("ptt", "handsfree")
 LEVELS = ("none", "light", "medium", "high")
 TAILSCALE_EXE = r"C:\Program Files\Tailscale\tailscale.exe"
+TAILSCALE_RETRY_S = 5.0, 300.0  # first pause between two tries, and the longest: each one is twice the last
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 # Longest a /v1/dictate request waits for the dictation in front of it before answering 503
 # "busy". Below the phone's read timeouts (docs/API.md: 30 s ptt, 120 s hands-free) with room
@@ -137,15 +138,15 @@ def tailscale_dnsname(exe: str = TAILSCALE_EXE) -> str | None:
         return None
 
 
-def tailscale_serve(port: int, exe: str = TAILSCALE_EXE) -> str | None:
-    """`tailscale serve --bg --http=80 http://127.0.0.1:<port>`; returns the resulting URL."""
+def tailscale_serve(port: int, exe: str = TAILSCALE_EXE, level: int = logging.WARNING) -> str | None:
+    """`tailscale serve --bg --http=80 http://127.0.0.1:<port>`; returns the resulting URL. A failure is logged at `level`."""
     try:
         rc, out = _run([exe, "serve", "--bg", "--http=80", f"http://127.0.0.1:{port}"])
     except (subprocess.SubprocessError, OSError) as e:
-        log.warning("tailscale serve failed: %s", e)
+        log.log(level, "tailscale serve failed: %s", e)
         return None
     if rc != 0:
-        log.warning("tailscale serve failed (rc %s): %s", rc, out.strip()[:300])
+        log.log(level, "tailscale serve failed (rc %s): %s", rc, out.strip()[:300])
         return None
     name = tailscale_dnsname(exe)
     return f"http://{name}" if name else None
@@ -167,7 +168,7 @@ _STATUS_HTML = """<!doctype html><meta charset="utf-8"><title>LocalFlow {version
 <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;color:#222}}
 code{{background:#f2f2f2;padding:.1em .3em;border-radius:3px}}.ok{{color:#1a7f37}}.warn{{color:#b45309}}</style>
 <h1>LocalFlow {version}</h1>
-<p>Phone access is <b class="ok">on</b>. Engine: <code>{engine}</code> ({gpu}); cleanup model:
+<p>Phone access is <b class="ok">on</b>. Engine: <code>{engine}</code> ({gpu}); clean-up:
 <code>{llm}</code>{llm_note}. Status: <b class="{ready_cls}">{ready_txt}</b>.</p>
 <h2>Set up the phone</h2>
 <ol>
@@ -263,7 +264,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(503, str(st.get("error") or "") or "PC is not ready yet")
             return
         if st.get("paused"):
-            self._error(503, "PC is paused (Pause (free GPU) in the tray menu)")
+            self._error(503, "PC is paused (Resume LocalFlow in the tray menu)")
             return
         info = {}
         if self.api.warm is not None:
@@ -287,8 +288,8 @@ class _Handler(BaseHTTPRequestHandler):
                 version=html.escape(str(st.get("version", __version__))),
                 engine=html.escape(str(st.get("engine", "?"))),
                 gpu="GPU" if st.get("gpu") else "CPU",
-                llm=html.escape(str(st.get("llm", "?"))),
-                llm_note="" if st.get("llm_ok") else " (not reachable; rules-only cleanup)",
+                llm=html.escape(str(st.get("llm") or "built-in rules")),
+                llm_note="" if st.get("llm_ok") or not st.get("llm") else " (not reachable; rules-only cleanup)",
                 ready_cls="ok" if ready else "warn",
                 ready_txt="ready" if ready else ("paused (Resume from the tray)" if st.get("paused") else "warming up"),
                 url=html.escape(self.api.public_url or f"http://127.0.0.1:{self.api.port}"),
@@ -420,6 +421,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             try:
                 kw = {"last_insert": last_insert} if last_insert else {}
+                if q.get("multiline") == "0":
+                    kw["one_line"] = True
                 res = self.api.pipeline(audio, mode, level, app, **kw)
             except Exception as e:
                 log.exception("phone dictation failed")
@@ -521,6 +524,8 @@ class DictationServer:
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._ts_active = False
+        self._ts_lock = threading.Lock()
+        self._stopped = threading.Event()
 
     @property
     def running(self) -> bool:
@@ -539,19 +544,30 @@ class DictationServer:
         log.info("phone API listening on http://%s:%d", self.bind, self.port)
         if self.use_tailscale:
             # the tailscale CLI takes ~1 s; never hold up model loading or the hotkeys for it
-            threading.Thread(target=self._setup_tailscale, name="tailscale-serve", daemon=True).start()
+            self._stopped = threading.Event()  # its own for every start: an old thread must not wake up again
+            threading.Thread(target=self._setup_tailscale, args=(self._stopped,), name="tailscale-serve", daemon=True).start()
 
-    def _setup_tailscale(self) -> None:
+    def _setup_tailscale(self, stopped: threading.Event) -> None:
         if not tailscale_available(self.tailscale_exe):
             log.warning("tailscale.exe not found at %s; phone access is loopback-only", self.tailscale_exe)
             return
-        url = tailscale_serve(self.port, self.tailscale_exe)
-        if url:
-            self.public_url = url
-            self._ts_active = True
-            log.info("tailscale serve: %s -> http://127.0.0.1:%d (tailnet only)", url, self.port)
-        else:
-            log.warning("tailscale serve did not come up; the phone cannot reach the PC yet")
+        wait, level = TAILSCALE_RETRY_S[0], logging.WARNING
+        while not stopped.is_set():
+            url = tailscale_serve(self.port, self.tailscale_exe, level)
+            if url:
+                with self._ts_lock:
+                    if not stopped.is_set():
+                        self.public_url = url
+                        self._ts_active = True
+                        log.info("tailscale serve: %s -> http://127.0.0.1:%d (tailnet only)", url, self.port)
+                        return
+                tailscale_serve_off(self.tailscale_exe)  # switched off while it came up
+                return
+            if level == logging.WARNING:  # once; after Windows starts, Tailscale can take minutes
+                log.warning("tailscale serve did not come up; the phone cannot reach the PC yet. Trying again until it does")
+                level = logging.DEBUG
+            stopped.wait(wait)
+            wait = min(wait * 2, TAILSCALE_RETRY_S[1])
 
     def stop(self, remove_tailscale: bool = True) -> None:
         httpd, self._httpd = self._httpd, None
@@ -559,7 +575,11 @@ class DictationServer:
             httpd.shutdown()
             httpd.server_close()
             log.info("phone API stopped")
-        if remove_tailscale and self._ts_active:
-            self._ts_active = False
-            self.public_url = None
+        with self._ts_lock:
+            self._stopped.set()
+            active = self._ts_active
+            if remove_tailscale and active:
+                self._ts_active = False
+                self.public_url = None
+        if remove_tailscale and active:
             threading.Thread(target=tailscale_serve_off, args=(self.tailscale_exe,), name="tailscale-off", daemon=True).start()

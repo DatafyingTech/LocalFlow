@@ -1,0 +1,49 @@
+{
+ "engine": "cohere",
+ "dictations": [
+  {
+   "said": "um hey Sarah comma can you send me that report by Friday question mark",
+   "typed": "Hey, Sarah, can you send me that report by Friday?",
+   "seconds": 4.68,
+   "ms": 59
+  },
+  {
+   "said": "for the store I need potatoes, cream cheese, lasagna and spaghetti noodles",
+   "typed": "For the store, I need:\n- Potatoes\n- Cream cheese\n- Lasagna\n- Spaghetti noodles",
+   "seconds": 5.93,
+   "ms": 65
+  }
+ ],
+ "call": [
+  {
+   "kind": "caller",
+   "text": "Hi, this is Dana Whitfield. My printer says offline again.",
+   "seconds": 5.43
+  },
+  {
+   "kind": "me",
+   "text": "I see it. It still points at the old print server, so I am removing it and adding it from the new one.",
+   "seconds": 7.28
+  },
+  {
+   "kind": "caller",
+   "text": "Oh, it just printed my page. It works now.",
+   "seconds": 4.49
+  },
+  {
+   "kind": "me",
+   "text": "Great. If it ever says offline again, restart the printer first and then call me.",
+   "seconds": 6.49
+  }
+ ],
+ "notes": [
+  "Dana Whitfield called because her printer showed offline.",
+  "Removed the old print server and added it to the new one.",
+  "Caller confirmed the page printed successfully.",
+  "Advised restarting the printer if the issue recurs.",
+  "Printer works now.",
+  "Will restart the printer if it goes offline again."
+ ],
+ "email": "Your printer was showing offline because it was still pointing at the old print server. I removed the old server and added it to the new one, which resolved the issue. The printer is now working correctly. If it goes offline again, please restart the printer first and then contact me.",
+ "greet": "Dana"
+}

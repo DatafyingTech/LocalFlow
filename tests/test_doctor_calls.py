@@ -76,3 +76,21 @@ def test_saved_calls_are_counted_not_named(tmp_path):
     (tmp_path / "2030-01-01 10-00 call.txt").write_text("secret words")
     text = doctor._c_call_folder({"call": {"folder": str(tmp_path)}})[1]
     assert "(1 saved)" in text and "2030" not in text
+
+
+@pytest.mark.parametrize("own, says", [(True, "written by"), (False, "not set up")])
+def test_what_the_report_says_about_notes(monkeypatch, own, says):
+    from localflow import notesmodel
+
+    monkeypatch.setattr(notesmodel, "installed", lambda: own)
+    monkeypatch.setattr(notesmodel, "_ollama_models", lambda host: [])
+    cfg = {**DEFAULTS, "call": {**DEFAULTS["call"], "technician": "Alex Example", "notes": "click"}}
+    text = doctor._c_call_notes(cfg)[1]
+    assert "trial" in doctor._c_call_notes(DEFAULTS)[1]
+    assert says in text and "Alex" not in text
+
+
+def test_notes_are_not_counted_as_transcripts(tmp_path):
+    for name in ("a.txt", "a - notes.txt", "b.txt"):
+        (tmp_path / name).write_text("x")
+    assert "(2 saved)" in doctor._c_call_folder({"call": {"folder": str(tmp_path)}})[1]

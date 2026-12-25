@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .callname import NAMED
 from .filetranscribe import _write_new
 
 log = logging.getLogger("localflow.calltranscript")
@@ -39,7 +40,7 @@ def latest(where: list[Path]) -> Path | None:
     found = []
     for folder in where:
         try:
-            found += [(p.stat().st_mtime, p) for p in folder.glob("????-??-?? ??-?? call*.txt")]
+            found += [(p.stat().st_mtime, p) for p in folder.glob("*.txt") if NAMED.fullmatch(p.stem)]
         except OSError:
             continue
     return max(found, default=(0, None))[1]
@@ -108,7 +109,7 @@ class Transcript:
             while out is None:
                 try:
                     self._where.mkdir(parents=True, exist_ok=True)
-                    out = _write_checked(self._where, self._stem(), self.text(t_end))
+                    out = write_checked(self._where, self._stem(), self.text(t_end))
                 except OSError:
                     self._close_file()
                     if not self._next_folder():
@@ -233,7 +234,7 @@ def _stem(started: dt.datetime) -> str:
     return f"{started:%Y-%m-%d %H-%M} call"
 
 
-def _write_checked(where: Path, stem: str, text: str) -> Path:
+def write_checked(where: Path, stem: str, text: str) -> Path:
     out = _write_new(where, stem, text)
     with open(out, "rb+") as f:
         os.fsync(f.fileno())
@@ -265,7 +266,7 @@ def recover(where: Path) -> list[Path]:
             os.rename(journal, claimed)  # Windows refuses while another process is still writing it
             text = _recovered_text(claimed.read_text(encoding="utf-8", errors="replace"))
             if text and not _is_there(where / f"{stem}.txt", text):
-                out.append(_write_checked(where, stem, text))
+                out.append(write_checked(where, stem, text))
         except OSError as e:
             log.info("left a call journal alone (%s)", type(e).__name__)
             continue

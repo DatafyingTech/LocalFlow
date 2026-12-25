@@ -49,7 +49,7 @@ def loaded(cfg, monkeypatch):
         load_model=lambda name, path, **kw: seen.update(name=name, path=path, quant=kw["quantization"])))
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(
         snapshot_download=lambda repo, **kw: seen["downloads"].append((repo, kw)) or "downloaded"))
-    monkeypatch.setattr(asr, "_setup_hf_cache", lambda cfg: None)
+    monkeypatch.setattr(asr, "setup_hf_cache", lambda cfg: None)
 
     def load(quant):
         cfg["asr"]["parakeet_quantization"] = quant
@@ -77,3 +77,13 @@ def test_another_model_is_left_to_onnx_asr(loaded, cfg):
     cfg["asr"]["parakeet_model"] = "nemo-parakeet-tdt-0.6b-v3"
     seen = loaded("int8")
     assert seen["path"] is None and not seen["downloads"]
+
+
+def test_text_and_word_times_from_the_pieces_of_words():
+    from localflow.asr import join_tokens
+
+    said = join_tokens([" It", " fell", " by", " ", "$", "2", " mil", "lion", ",", " or", " 10", " %", "."],
+                       [0.1, 0.5, 0.9, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 2.0, 2.4, 2.6, 2.7])
+    assert said == "It fell by $2 million, or 10%."
+    assert said.times == [0.1, 0.5, 0.9, 1.3, 1.6, 2.0, 2.4]
+    assert join_tokens([" Yes", "."]).times is None and join_tokens([], []) == ""

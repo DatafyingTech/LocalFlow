@@ -60,8 +60,8 @@ class FakeTray:
 class FakePill(FakeTray):
     enabled = True
 
-    def set_state(self, state, text=None):
-        self.states.append((state, text))
+    def set_state(self, state, lasting=False):
+        self.states.append((state, lasting))
 
     def start(self):
         pass
@@ -77,6 +77,12 @@ class FakePill(FakeTray):
 
     def set_call(self, active):
         self.in_call = active
+
+    def refresh(self):
+        pass
+
+    def do(self, make):
+        self.asked_for = make
 
 
 class FakeRecorder:
@@ -110,9 +116,11 @@ def app(tmp_path, monkeypatch):
 
     cfg = cfgmod.load(tmp_path / "config.yaml")
     cfg["asr"]["engine"] = "whisper"
+    cfg["asr"]["models_dir"] = str(tmp_path / "models")
     cfg["server"]["enabled"] = False
     cfg["history"]["path"] = str(tmp_path / "history.jsonl")
     cfg["call"]["folder"] = str(tmp_path / "calls")
+    cfg["ui"]["show_tour"] = False
     a = lf.App(cfg, tmp_path / "config.yaml")  # must not raise
     a.llm_mon.start = lambda: False
     return a

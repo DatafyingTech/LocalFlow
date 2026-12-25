@@ -43,7 +43,7 @@ def clean(text, cfg):
 def test_tts_sentence(cfg):
     raw = "Um so this is a test comma scratch that this is the final test period new line press enter."
     r = clean(raw, cfg)
-    assert r.text == "This is the final test."
+    assert r.text == "So this is the final test."
     assert r.press_enter is True
     assert r.backtracks == 1
 
@@ -56,6 +56,13 @@ def test_tts_sentence(cfg):
         ("Um, I think, uh, we should go.", "I think we should go."),
         ("this is umm really uhh good", "This is really good"),
         ("Hmm. Let me think.", "Let me think."),
+        ("He said that, like, the parts are late.", "He said that the parts are late."),
+        ("Tell me, uh, like, where it is.", "Tell me, like, where it is."),
+        ("A poem about, about the moon.", "A poem about the moon."),
+        ("He is like, you know, the best.", "He is the best."),
+        ("It rained, you know, but we went.", "It rained, but we went."),
+        ("As you know, I like tea.", "As you know, I like tea."),
+        ("Do you know, by any chance, a place like this?", "Do you know, by any chance, a place like this?"),
     ],
 )
 def test_fillers(cfg, raw, expected):
@@ -85,7 +92,7 @@ def test_filler_not_inside_words(cfg):
         ("Para one. New line. Para two.", "Para one.\nPara two."),
         ("a semicolon b colon c", "A; b: c"),
         ("wait dot dot dot what", "Wait... what"),
-        ("send to bob at sign example dot com", "Send to bob@example dot com"),
+        ("send to bob at sign example dot com", "Send to bob@example.com"),
         ("fifty percent sign off", "Fifty% off"),
         ("path c backslash users slash alex", "Path c\\users/alex"),
         ("hashtag win and a dash b", "#win and a - b"),
@@ -102,41 +109,10 @@ def test_spoken_punctuation_disabled(cfg):
     assert clean("hello comma world", cfg).text == "Hello comma world"
 
 
-# ------------------------------------------------------------------ backtrack
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        ("let's meet at 2, scratch that, 3 pm in the lobby", "3 pm in the lobby"),
-        ("so this is a test, scratch that this is the final test.", "This is the final test."),
-        ("send it tomorrow. Scratch that. Send it today.", "Send it today."),
-        ("the report is due friday. Strike that. Due monday.", "Due monday."),
-        ("call bob, no wait, call alice", "Call alice"),
-        ("let's meet at two, actually three pm", "Three pm"),  # weak trigger after a comma: drop the clause
-        ("Actually, I think we should go.", "I think we should go."),  # sentence-initial weak trigger: drop the word only
-        ("I think, I mean, we should leave now", "We should leave now"),
-        ("I think I mean we should leave now", "I think we should leave now"),
-        ("one two three scratch that", ""),  # scratched everything
-    ],
-)
-def test_backtrack(cfg, raw, expected):
-    assert clean(raw, cfg).text == expected
-
-
-def test_backtrack_disabled(cfg):
-    cfg["backtrack"] = False
-    assert "scratch that" in clean("a scratch that b", cfg).text.lower()
-
-
-def test_backtrack_count(cfg):
-    r = clean("a, scratch that, b, no wait, c", cfg)
-    assert r.text == "C"
-    assert r.backtracks == 2
-
-
 # ------------------------------------------------------------------ repeats
 def test_collapse_repeats(cfg):
     assert clean("the the report is is ready", cfg).text == "The report is is ready"  # 'is' allowed to repeat
-    assert clean("we we we should go", cfg).text == "We we we should go"  # short function words untouched
+    assert clean("we we we should go", cfg).text == "We should go"
     assert clean("send send it", cfg).text == "Send it"
 
 
@@ -160,9 +136,17 @@ def test_snippet_whole_dictation_with_trailing_period(cfg):
 
 
 def test_snippet_mid_sentence(cfg):
-    r = clean("thanks and then my signature and done", cfg)
-    assert r.text == "Thanks and then Best regards,\nAlex and done"
-    assert r.snippet_fired
+    r = clean("thanks for the help. my signature", cfg)  # several lines: only at the end of a sentence
+    assert r.text.endswith("Best regards,\nAlex") and r.snippet_fired
+    for said in ["Where is my signature?", "Thanks and then my signature and done"]:
+        r = clean(said, cfg)
+        assert r.text == said and not r.snippet_fired
+
+
+def test_a_snippet_of_several_lines_is_not_put_into_a_sentence_about_it(cfg):
+    r = clean("My signature is hard to read.", cfg)
+    assert r.text == "My signature is hard to read." and not r.snippet_fired
+    assert clean("Thanks for the help. My signature.", cfg).text == "Thanks for the help. Best regards,\nAlex"
 
 
 def test_snippet_not_partial(cfg):
@@ -189,7 +173,7 @@ def test_press_enter(cfg, raw, expected, enter):
 
 # ------------------------------------------------------------------ tidy / misc
 def test_capitalisation_and_spacing(cfg):
-    assert clean("hello .world ,again", cfg).text == "Hello. World, again"
+    assert clean("hello . world , again", cfg).text == "Hello. World, again"
     assert clean("i think i'm fine", cfg).text == "I think I'm fine"
     assert clean("done. next thing? yes! ok", cfg).text == "Done. Next thing? Yes! Ok"
 
@@ -219,79 +203,6 @@ def test_result_is_dataclass(cfg):
     assert r.text == "Hi" and r.press_enter is False
 
 
-# ------------------------------------------------------------------ backtrack: extended triggers
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        ("call bob, no no, call alice", "Call alice"),
-        ("call bob no no call alice", "Call alice"),
-        ("send it friday. Oops. Send it monday.", "Send it monday."),
-        ("the price is fifty, oops, sixty dollars", "Sixty dollars"),
-        ("meet at two, I meant three", "Three"),
-        ("meet at two, I meant to say three pm", "Three pm"),  # longer trigger wins, no "to say" left over
-        ("Meet at two. I meant three.", "Three."),  # after a full stop: drop the previous sentence
-        ("we ship tuesday, correction, wednesday", "Wednesday"),
-        ("the meeting is at noon, wait no, at one", "At one"),
-        ("the meeting is at noon, let me rephrase, it is at one", "It is at one"),
-        ("I meant it when I said thanks", "I meant it when I said thanks"),  # sentence-initial: ordinary words
-        ("first sentence. second sentence, no no, third sentence", "First sentence. Third sentence"),
-    ],
-)
-def test_backtrack_extended(cfg, raw, expected):
-    assert clean(raw, cfg).text == expected
-
-
-def test_backtrack_defaults_include_new_triggers(cfg):
-    for t in ("no no", "oops", "I meant", "I meant to say", "wait no", "let me rephrase", "correction"):
-        assert t in cfg["backtrack_strong"]
-
-
-# ------------------------------------------------------------------ spoken lists
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        ("I need to get milk, eggs, bread and butter.", "I need to get:\n- milk\n- eggs\n- bread\n- butter"),
-        ("Today I need to get milk, eggs and bread. Then go home.", "Today I need to get:\n- milk\n- eggs\n- bread\nThen go home."),
-        ("the list is apples, oranges, pears", "The list is:\n- apples\n- oranges\n- pears"),
-        ("Please do the following: update the docs, run the tests and ship it", "Please do the following:\n- update the docs\n- run the tests\n- ship it"),
-        ("items colon hammer comma nails comma glue", "Items:\n- hammer\n- nails\n- glue"),  # spoken punctuation first
-        ("here is the list: back up, wipe, reinstall the OS.", "Here is the list:\n- back up\n- wipe\n- reinstall the OS"),
-    ],
-)
-def test_auto_list(cfg, raw, expected):
-    r = clean(raw, cfg)
-    assert r.text == expected
-    assert r.list_fired is True
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        "I need to get milk and eggs",  # only two items
-        "I went to the store and bought milk, eggs and bread",  # no lead-in
-        "I need to get this done, and then go home, and then sleep",  # clauses, not items
-        "the following is a long explanation of why the deployment failed on friday afternoon",
-    ],
-)
-def test_auto_list_not_triggered(cfg, raw):
-    r = clean(raw, cfg)
-    assert "\n- " not in r.text
-    assert r.list_fired is False
-
-
-def test_auto_list_disabled(cfg):
-    cfg["auto_lists"] = False
-    r = clean("I need to get milk, eggs, bread and butter.", cfg)
-    assert r.text == "I need to get milk, eggs, bread and butter."
-    assert r.list_fired is False
-
-
-def test_auto_list_custom_leadin(cfg):
-    cfg["list_leadins"] = ["remember to grab"]
-    assert clean("remember to grab keys, wallet, phone", cfg).text == "Remember to grab:\n- keys\n- wallet\n- phone"
-    assert clean("I need to get milk, eggs, bread", cfg).list_fired is False
-
-
 # ------------------------------------------------------------------ LLM timeout scaling (no network)
 @needs_requests
 def test_llm_timeout_scales_with_words():
@@ -317,152 +228,6 @@ def test_audio_normalize():
     assert normalize(silent) is silent  # below min_peak: untouched
     assert normalize(np.zeros(0, dtype=np.float32)).size == 0
 
-
-# ------------------------------------------------------------------ LLM sanity guard (mocked HTTP, no Ollama)
-class _FakeResp:
-    ok = True
-    status_code = 200
-
-    def __init__(self, content):
-        self._c = content
-
-    def json(self):
-        return {"message": {"content": self._c}}
-
-
-def _client_with_output(monkeypatch, content):
-    from localflow.llm import OllamaClient
-
-    c = OllamaClient({"timeout_ms": 900})
-    monkeypatch.setattr(c.session, "post", lambda *a, **k: _FakeResp(content))
-    return c
-
-
-@needs_requests
-def test_llm_sanity_allows_short_output_after_backtrack(monkeypatch):
-    inp = "so um send the invoice to Mark no no oops I meant to say send it to Sarah instead and cc me"
-    c = _client_with_output(monkeypatch, "Send the invoice to Sarah and cc me.")
-    r = c.cleanup(inp, "medium")
-    assert r.used is True and r.text == "Send the invoice to Sarah and cc me."
-
-
-@needs_requests
-def test_llm_sanity_still_rejects_short_output_without_backtrack(monkeypatch):
-    inp = "so today I want to talk about the quarterly numbers and how the team performed against plan"
-    c = _client_with_output(monkeypatch, "Quarterly numbers.")
-    r = c.cleanup(inp, "medium")
-    assert r.used is False and r.reason.startswith("rejected: length")
-
-
-@needs_requests
-def test_llm_sanity_accepts_bulleted_list(monkeypatch):
-    inp = "agenda for today is budget review, hiring update, roadmap and open questions"
-    out = "Agenda for today is:\n- Budget review\n- Hiring update\n- Roadmap\n- Open questions"
-    c = _client_with_output(monkeypatch, out)
-    r = c.cleanup(inp, "medium")
-    assert r.used is True and r.text == out
-
-
-@needs_requests
-def test_llm_sanity_accepts_numbered_list(monkeypatch):
-    inp = "the steps are back up the data, wipe the drive, reinstall the OS and restore"
-    out = "The steps are:\n1. Back up the data\n2. Wipe the drive\n3. Reinstall the OS\n4. Restore"
-    c = _client_with_output(monkeypatch, out)
-    assert c.cleanup(inp, "medium").used is True
-
-
-@needs_requests
-def test_llm_sanity_rejects_non_list_multiline_much_shorter(monkeypatch):
-    inp = "so today I want to talk about the quarterly numbers and how the team performed against plan and what comes next"
-    out = "Quarterly numbers and team performance.\nAgainst plan.\nWhat comes next."
-    c = _client_with_output(monkeypatch, out)
-    r = c.cleanup(inp, "medium")
-    assert r.used is False
-
-
-@needs_requests
-def test_llm_sanity_keeps_commentary_guard(monkeypatch):
-    inp = "send the report to bob by friday"
-    c = _client_with_output(monkeypatch, "Here is the cleaned text: Send the report to Bob by Friday.")
-    assert c.cleanup(inp, "medium").used is False
-
-
-@needs_requests
-def test_llm_backtrack_phrases_follow_config():
-    from localflow.llm import OllamaClient
-
-    c = OllamaClient({}, backtrack_phrases=["zap that"])
-    assert c.backtrack_re.search("one zap that two")
-    assert not c.backtrack_re.search("one scratch that two")
-
-
-def test_clean_defer_lists(cfg):
-    raw = "I need to get milk, eggs, bread and butter."
-    r = cleanup.clean(raw, cfg, defer_lists=True)
-    assert r.list_fired is False and "\n- " not in r.text
-    text, fired = cleanup.auto_list(r.text, cfg["list_leadins"])
-    assert fired and text == "I need to get:\n- milk\n- eggs\n- bread\n- butter"
-
-
-def test_auto_list_never_double_formats(cfg):
-    llm_out = "The agenda for today is:\n* Budget review\n* Hiring update\n* Roadmap\n* Open questions"
-    assert cleanup.auto_list(llm_out, cfg["list_leadins"]) == (llm_out, False)
-    dashed = "I need to get:\n- milk\n- eggs\n- bread"
-    assert cleanup.auto_list(dashed, cfg["list_leadins"]) == (dashed, False)
-    # an LLM output that kept the enumeration inline still gets formatted
-    inline = "When I go to the supermarket I need to get milk, eggs, bread, apples and some coffee."
-    assert cleanup.auto_list(inline, cfg["list_leadins"])[0] == (
-        "When I go to the supermarket I need to get:\n- milk\n- eggs\n- bread\n- apples\n- some coffee"
-    )
-
-
-# ------------------------------------------------------------------ backtrack: LLM fallback path (deferred)
-RAW_MARK = "Send a report to Mark. No, no, wait. I meant to say CC. I mean, I meant to say send it to Sarah and CC me."
-RAW_KROGER = (
-    "Let's go ahead and send no, I mean to say let's get a shopping list together for Kroger and in the list "
-    "let's have potatoes, potato chips, cream cheese, lasagna, and spaghetti noodles."
-)
-
-
-def test_defer_backtrack_leaves_triggers_for_llm(cfg):
-    r = cleanup.clean(RAW_MARK, cfg, defer_lists=True, defer_backtrack=True)
-    assert "I meant to say" in r.text and r.backtracks == 0
-
-
-def test_fallback_backtrack_mark(cfg):
-    r = cleanup.clean(RAW_MARK, cfg, defer_lists=True, defer_backtrack=True)
-    text, n = cleanup.apply_backtrack(r.text, cfg)
-    assert text == "Send it to Sarah and CC me."
-    assert n == 2
-
-
-def test_fallback_backtrack_kroger(cfg):
-    r = cleanup.clean(RAW_KROGER, cfg, defer_lists=True, defer_backtrack=True)
-    text, n = cleanup.apply_backtrack(r.text, cfg)
-    assert text == (
-        "Let's get a shopping list together for Kroger and in the list let's have potatoes, potato chips, "
-        "cream cheese, lasagna, and spaghetti noodles."
-    )
-    assert n == 1
-    assert not text.lower().startswith("to say")
-
-
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        ("send it to bob, no, I mean to say send it to alice", "Send it to alice"),  # abort-word clause skipped too
-        ("send it to bob no I mean to say send it to alice", "Send it to alice"),
-        ("call bob, no wait, actually call alice", "Call alice"),  # consecutive triggers merged
-        ("I mean to say hello", "Hello"),  # trigger opening the dictation: nothing to drop
-    ],
-)
-def test_backtrack_new_triggers(cfg, raw, expected):
-    assert clean(raw, cfg).text == expected
-
-
-def test_apply_backtrack_disabled(cfg):
-    cfg["backtrack"] = False
-    assert cleanup.apply_backtrack("a scratch that b", cfg) == ("a scratch that b", 0)
 
 def test_spoken_punctuation_does_not_double_up(cfg):
     # Parakeet often punctuates the sentence itself, so a spoken "question mark" on the end
@@ -515,13 +280,6 @@ def test_segment_text_hard_splits_a_runaway_sentence():
     assert " ".join(segs).split() == text.split()
 
 
-def test_join_segments_prose_and_lists():
-    from localflow.llm import join_segments
-    assert join_segments(["Hello there.", "How are you?"]) == "Hello there. How are you?"
-    out = join_segments(["For the store I need:", "- Milk\n- Eggs", "Then we go home."])
-    assert out == "For the store I need:\n- Milk\n- Eggs\nThen we go home."
-
-
 def test_segment_text_keeps_a_correction_with_its_sentence():
     from localflow.llm import segment_text
     # Seven 5-word sentences (35 words) plus "Send a report to Mark." (5 words) land exactly on a
@@ -536,28 +294,145 @@ def test_segment_text_keeps_a_correction_with_its_sentence():
     assert " ".join(segs).split() == text.split()
 
 
-@needs_requests
-def test_llm_output_that_drops_a_sentence_is_rejected(monkeypatch):
-    # at the "high" level a model may keep one sentence of two
-    inp = ("Hey, so I need for you to break down the difference between 50-99cm and 30-49cm. I don't know "
-           "what difference in quality that actually makes for me looking at the map.")
-    c = _client_with_output(monkeypatch, "Hey, so I need you to break down the difference between 50-99cm and 30-49cm.")
-    r = c.cleanup(inp, "high")
-    assert r.used is False and r.reason.startswith("rejected: dropped") and r.text == inp
+# ------------------------------------------------------------------ correct text stays as it is
+@pytest.mark.parametrize("said", [
+    "The Jurassic period was long.",
+    "Is there a grace period?",
+    "She missed her period.",
+    "A two week period is enough.",
+    "That period of my life is over.",
+    "Over a 30 day period we saw growth.",
+    "He made a mad dash for the door.",
+    "We installed a dash cam.",
+    "The slash in the URL is wrong.",
+    "Put a hyphen between the words.",
+    "Use a colon after the greeting.",
+    "Add a new line to the file.",
+    "Go to the next line.",
+    "It ends with a question mark.",
+    "The hashtag is trending.",
+    "We registered the trademark last year.",
+    "What does the asterisk mean?",
+    "They went to the new line of stores.",
+    "Never use an ellipsis in a title.",
+    "Each period lasts 45 minutes.",
+    "Third period starts at 10.",
+    "There was a long period without rain.",
+    "The plus sign is on the left.",
+    "I have a comma in my name.",
+    "Print the ampersand character.",
+    "They will slash the budget.",
+    "We got an extra period of time.",
+    "I'd dash home if I could.",
+    "The build is 1.0.3 and runs on Node.js.",
+    "Meet at 221B Baker Street, St. Louis, Mo. 63101.",
+    "The ratio was 3.5 to 1, i.e. quite high.",
+    "Dr. J. R. Smith Jr. is here.",
+    "Go to example.com/help?id=5 now.",
+    "My e-mail is a.b.c@mail.example.co.uk.",
+    "Call 1-800-555-0199 ext. 12.",
+    "It's 5 a.m. now.",
+    "We sell apples, etc. to schools.",
+    "The password is 1 1 2 2.",
+    "Room 5 5 5 is free.",
+    "New York, New York is a big city.",
+    "That was very, very good.",
+    "Bye bye.",
+    "It is what it is.",
+    "Knock knock.",
+    "No, no, no.",
+    "He had had a bad day.",
+    "I think that that is wrong.",
+    "The Er River is in China.",
+    "Uh-huh, that's right.",
+    "Uh-oh, I broke it.",
+    "My name is Um Hassan.",
+    "The meeting starts at 3:30 p.m. on Friday.",
+    "Go to www.example.com and open report.final.docx.",
+    "We met at 5 at example.com headquarters, and I saw it at example.com.",
+    "The U.S. economy grew by 2.5 percent, e.g. in Ohio.",
+    "The ER doctor saw me. Call 555 555 1234.",
+    "It was a long, long day, over and over and over.",
+])
+def test_correct_text_is_not_touched(cfg, said):
+    assert clean(said, cfg).text == said
 
 
-@needs_requests
-def test_llm_output_that_answers_the_question_is_rejected(monkeypatch):
-    inp = ("What are your guys' major confluences, and what are your negative confluences? I'm not looking to "
-           "copy trade you guys, but I am looking to understand how you read the chart.")
-    c = _client_with_output(monkeypatch, "My major confluences are the 50K level. My negative confluences are the 55K level and the trend line.")
-    assert c.cleanup(inp, "medium").used is False
+@pytest.mark.parametrize("said, typed", [
+    ("Dinner is ready period.", "Dinner is ready."),
+    ("I'm on my way exclamation mark!", "I'm on my way!"),
+    ("Are you home question mark?", "Are you home?"),
+    ("Buy milk new line buy eggs.", "Buy milk\nBuy eggs."),
+    ("Point one new paragraph point two.", "Point one\n\nPoint two."),
+    ("He is nice comma but he is always late period.", "He is nice, but he is always late."),
+    ("See you at 3 p.m. period new line Bring cake.", "See you at 3 p.m.\nBring cake."),
+    ("Is it at 5 p.m. question mark?", "Is it at 5 p.m.?"),
+    ("Write to jane.doe at example.com today.", "Write to jane.doe@example.com today."),
+    ("My e-mail is robin at example.org.", "My e-mail is robin@example.org."),
+    ("My handle is at sign robin.", "My handle is @robin."),
+    ("The site is www dot example dot com.", "The site is www.example.com."),
+    ("Write to info at sign example.org please.", "Write to info@example.org please."),
+    ("It's 20 percent sign off.", "It's 20% off."),
+    ("Use and slash or in that sentence.", "Use and/or in that sentence."),
+    ("Call 555 dash 123 dash 4567.", "Call 555-123-4567."),
+    ("Read pages 5 dash 10.", "Read pages 5-10."),
+    ("He said open quote I am tired close quote and left.", "He said \"I am tired\" and left."),
+    ("Total colon 45 dollars.", "Total: 45 dollars."),
+    ("The well hyphen known singer.", "The well-known singer."),
+    ("Wait dot dot dot what?", "Wait... what?"),
+    ("New line. New line. Hello.", "Hello."),
+    ("Thanks for the help. New paragraph. See you soon.", "Thanks for the help.\n\nSee you soon."),
+    ("We are going to to the store.", "We are going to the store."),
+    ("I want want to go.", "I want to go."),
+    ("It was it was raining.", "It was raining."),
+    ("He, um, he left.", "He left."),
+    ("I was, I was thinking.", "I was thinking."),
+    ("Um.", ""),
+    ("So, uh, what now?", "So, what now?"),
+    ("Great, um. Next, please.", "Great. Next, please."),
+    ("It fell by$3 to$20.", "It fell by $3 to $20."),
+    ("The um 3 o'clock train.", "The 3 o'clock train."),
+])
+def test_commands_stutters_and_symbols(cfg, said, typed):
+    assert clean(said, cfg).text == typed
 
 
-@needs_requests
-def test_llm_output_that_keeps_every_sentence_passes_the_word_check(monkeypatch):
-    inp = "um so I need for you to break down the difference uh between the two plans and like which one is cheaper for us"
-    out = "I need you to break down the difference between the two plans and which one is cheaper for us."
-    c = _client_with_output(monkeypatch, out)
-    r = c.cleanup(inp, "high")
-    assert r.used is True and r.text == out
+@pytest.mark.parametrize("said, typed, enter", [
+    ("Looks good to me, press enter.", "Looks good to me", True),
+    ("Run the tests. Press enter", "Run the tests.", True),
+    ("Ok press enter", "Ok", True),
+    ("When you are done, press enter.", "When you are done, press enter.", False),
+    ("Now hit enter.", "Now hit enter.", False),
+    ("Fill in the form, then press enter.", "Fill in the form, then press enter.", False),
+    ("Click the box, type your name, and hit enter.", "Click the box, type your name, and hit enter.", False),
+    ("I told her to press enter.", "I told her to press enter.", False),
+    ("Press enter.", "", True),
+    ("Send it now. Press Enter!", "Send it now.", True),
+    ("Yes please press enter.", "Yes please press enter.", False),
+])
+def test_press_enter_is_an_order_only_at_the_end_of_a_thought(cfg, said, typed, enter):
+    r = clean(said, cfg)
+    assert (r.text, r.press_enter) == (typed, enter)
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("I'd like to schedule, uh, schedule a call.", "I'd like to schedule a call."),
+    ("Put it on the, um, on the table.", "Put it on the table."),
+    ("We could go to, uh, um, to the lake.", "We could go to the lake."),
+    ("Then the new boss, uh, the new boss came in.", "Then the new boss came in."),
+    ("Can we move, like, move the meeting?", "Can we move the meeting?"),
+    ("Um, we need, um we need more time.", "We need more time."),
+])
+def test_a_word_said_again_after_a_filler_is_a_stutter(cfg, said, typed):
+    assert clean(said, cfg).text == typed
+
+
+@pytest.mark.parametrize("said, typed", [
+    ("Call 555, uh, 555 1234.", "Call 555 555 1234."),
+    ("It was a long, long day.", "It was a long, long day."),
+    ("We ran and ran, um, until noon.", "We ran and ran until noon."),
+    ("He knows the ER the nurse works in.", "He knows the ER the nurse works in."),
+    ("Again and again, uh, she called.", "Again and again she called."),
+])
+def test_a_repeat_without_a_filler_or_of_a_number_stays(cfg, said, typed):
+    assert clean(said, cfg).text == typed

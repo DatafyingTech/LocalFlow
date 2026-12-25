@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ CONFIG_PATH = PROJECT_DIR / "config.yaml"
 EXAMPLE_PATH = PROJECT_DIR / "config.example.yaml"
 
 DEFAULTS: dict[str, Any] = {
+    "config_version": 2,  # see _update
     "hotkeys": {
         # key names: ctrl, win, alt, shift, space, esc, tab, enter, a-z, 0-9, f1-f12
         "ptt": ["ctrl", "win"],  # hold to talk
@@ -49,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
         "handsfree_max_chunk_s": 30,  # force a chunk boundary at the next pause after this
     },
     "asr": {
-        "engine": "parakeet",  # parakeet | whisper
+        "engine": "auto",  # auto = cohere with an NVIDIA card, parakeet without | cohere | parakeet | whisper
         "parakeet_model": "nemo-parakeet-tdt-0.6b-v2",
         "parakeet_quantization": None,  # None = fp32 with an NVIDIA card, int8 without | "int8" | "fp32"
         "whisper_model": "turbo",  # large-v3-turbo; also distil-large-v3, large-v3
@@ -62,9 +64,9 @@ DEFAULTS: dict[str, Any] = {
         "gpu_mem_limit_mb": 3072,
     },
     "cleanup": {
-        # LLM level: none | light | medium | high. Rules below always run (they are ~1 ms).
-        "level": "medium",
-        "handsfree_level": "high",  # cleanup level for a whole hands-free speech (the enhanced pass)
+        # none = the built-in rules only | light, medium, high = plus the AI model. The rules always run (~1 ms).
+        "level": "none",
+        "handsfree_level": "none",  # the same choice for a whole hands-free speech
         "rules": True,  # set False for completely raw ASR output
         "spoken_punctuation": True,
         "remove_fillers": True,
@@ -103,6 +105,7 @@ DEFAULTS: dict[str, Any] = {
         "enabled": "auto",
         "host": "http://127.0.0.1:11434",
         "model": "gemma3:4b",  # benchmarked: 265-660 ms medium on 10-40 words; qwen3 reasons inline
+        "prompt_style": "examples",  # examples | instruction | bare: how `model` wants to be asked (prompts.py)
         "polish_model": "gemma3:4b",  # same model: two resident models spill out of VRAM with Parakeet
         # Skip the cleanup call outright when Ollama says the model is not in VRAM, start a
         # background warm, and let the NEXT dictation have it. Cold, one call costs 7-19 s;
@@ -116,12 +119,12 @@ DEFAULTS: dict[str, Any] = {
         "timeout_max_ms": 20000,  # ... up to this cap
         "polish_timeout_ms": 20000,
         "handsfree_timeout_ms": 60000,  # a long speech gets a long timeout; correctness over speed
-        "num_ctx": 4096,  # model context; the largest request the app can send is ~1,875 tokens
+        "num_ctx": 4096,  # model context; the largest request the app can send is ~2,250 tokens
         "segment_words": 400,  # long texts are cleaned in sentence-aligned segments of about this size
         # start Ollama ourselves when a probe finds it down and its own startup entry did not fire
         # (local hosts only; at most 3 attempts per session, 5 minutes apart)
         "autostart_ollama": True,
-        "keep_alive": 1800,  # seconds the model stays in VRAM after a call (-1 = forever); re-warmed on PTT press
+        "keep_alive": 300,  # seconds the model stays in VRAM after a call (-1 = forever); re-warmed on PTT press
         "temperature": 0,
     },
     "inject": {
@@ -133,6 +136,8 @@ DEFAULTS: dict[str, Any] = {
         "scancode_max_chars": 500,  # never type more than this into a game (chat-length only)
         "restore_clipboard_ms": 150,
         "enter_delay_ms": 150,  # wait before the Enter key for "press enter" (slow apps need more)
+        # a dictation right after another one, at the same place in the same window, gets a space (or a new line) before it
+        "join_dictations": True,
         "trailing_space": False,
         "handsfree_trailing_space": True,  # separate consecutive hands-free chunks with a space
         # window-title substrings / exe-name prefixes that always get scancode typing.
@@ -142,15 +147,19 @@ DEFAULTS: dict[str, Any] = {
     "ui": {
         "overlay": True,  # show the Flow Bar pill
         "sounds": True,
+        "sound_volume": 40,  # 0-100; the menu has Quiet (20), Medium (40) and Loud (80)
         "pill_x": None,  # remembered when you drag the pill; null = bottom-center
         "pill_y": None,
         # withdraw the dot while a fullscreen app is in front; off by default (the dot is useful in games),
         # turn on if a game stutters with the topmost overlay present
         "hide_when_fullscreen": False,
+        # the tour starts by itself: True = at the next start, "again" = once more, it was closed in the middle.
+        # config.example.yaml has it on, so only a new install gets it
+        "show_tour": False,
     },
     "gpu": {
         # pause LocalFlow (unload Parakeet + gemma) automatically while a fullscreen app is in front,
-        # resume ~5 s after it goes away. Off by default; the tray menu has a manual "Pause (free GPU)".
+        # resume ~5 s after it goes away. Off by default; the menu has "Pause LocalFlow (frees memory)".
         "auto_pause_fullscreen": False,
         "auto_resume_delay_s": 5,
     },
@@ -160,6 +169,12 @@ DEFAULTS: dict[str, Any] = {
         "caller_name": "Caller",
         "speaker": "",  # substring of one output device; "" = listen to every output
         "folder": "",  # where transcripts go; "" = %LOCALAPPDATA%\LocalFlow\calls
+        "open_when_done": True,  # when a call ends, hide the captions and open the transcript
+        "name_files": True,  # "1.35 PM - Pat Lee - Printer offline - 2026-12-23"; False = "2026-12-23 13-35 call"
+        "notes": False,  # a trial: work notes and an e-mail. "click" = when the notepad is clicked, "always" = after every call
+        "notes_open_when_done": True,
+        "technician": "",  # first and last name under the e-mail; "" = leave it out
+        "team": "",  # the line below it
         "caption_font_size": 14,
         "caption_x": None,  # remembered when you move or resize the caption window
         "caption_y": None,
@@ -219,6 +234,11 @@ def _seed_from_example(p: Path) -> bool:
         return False
 
 
+def merged(data: dict[str, Any]) -> dict[str, Any]:
+    """A config file's contents with the defaults for everything that is not in it."""
+    return _deep_merge(DEFAULTS, data)
+
+
 def load(path: Path | str | None = None) -> dict[str, Any]:
     p = Path(path) if path else CONFIG_PATH
     if not p.exists():
@@ -229,10 +249,60 @@ def load(path: Path | str | None = None) -> dict[str, Any]:
             log.info("Created default config at %s", p)
             return copy.deepcopy(DEFAULTS)
     with open(p, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
+        text = f.read()
+    data = yaml.safe_load(text) or {}
     if not isinstance(data, dict):
         raise ValueError(f"{p} must contain a YAML mapping")
-    return _deep_merge(DEFAULTS, data)
+    if "config_version" not in data:
+        _update(p, text, data)
+    return merged(data)
+
+
+def _update(p: Path, text: str, data: dict[str, Any]) -> None:
+    """Version 1 wrote `engine: parakeet` into every file, whether the user had chosen it or not. It becomes
+    "auto", once: `config_version` in the file says that it was done, so a later choice stays."""
+    a = data.get("asr")
+    if isinstance(a, dict) and a.get("engine") == "parakeet" \
+            and a.get("parakeet_model") in (None, DEFAULTS["asr"]["parakeet_model"]):
+        a["engine"] = "auto"
+        text = re.sub(r"""(?m)^(\s+engine:\s*)["']?parakeet["']?""", r"\1auto", text, count=1)
+    data["config_version"] = DEFAULTS["config_version"]
+    text = f"{text.rstrip()}\nconfig_version: {DEFAULTS['config_version']}  # leave this line\n"
+    try:
+        same = yaml.safe_load(text) == data
+    except yaml.YAMLError:
+        same = False
+    if not same:  # an unusual layout: then without the comments
+        text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    try:
+        tmp = p.with_suffix(".yaml.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError as e:
+        log.warning("could not update %s: %s", p.name, e)
+
+
+def change(section: str, key: str, value: Any, path: Path | str | None = None) -> None:
+    """Change one setting and leave everything else in the file as it is, its explanations too."""
+    p = Path(path) if path else CONFIG_PATH
+    cfg = load(p)
+    text = p.read_text(encoding="utf-8")
+    want = yaml.safe_load(text) or {}
+    if not isinstance(want.get(section), dict):
+        want[section] = {}
+    want[section][key] = value
+    said = yaml.safe_dump(value, allow_unicode=True).split("\n")[0]
+    new = re.sub(rf"(?m)(^{re.escape(section)}:[^\n]*\n(?:[ \t#][^\n]*\n|\n)*?[ \t]+{re.escape(key)}:[ \t]*)[^\s#]+", lambda m: m.group(1) + said, text, count=1)
+    try:
+        if yaml.safe_load(new) == want:
+            tmp = p.with_suffix(".yaml.tmp")
+            tmp.write_text(new, encoding="utf-8")
+            os.replace(tmp, p)
+            return
+    except yaml.YAMLError:
+        pass
+    cfg.setdefault(section, {})[key] = value  # not in the file, or an unusual layout: then without the explanations
+    save(cfg, p)
 
 
 def save(cfg: dict[str, Any], path: Path | str | None = None) -> None:

@@ -5,6 +5,8 @@
 # immediately and are saved back. Missing keys are filled in from the built-in defaults,
 # so you can delete anything you do not care about.
 
+config_version: 2               # leave this line
+
 # ---------------------------------------------------------------- hotkeys
 # Key names: ctrl win alt shift space esc tab enter a-z 0-9 f1-f12
 hotkeys:
@@ -28,9 +30,9 @@ audio:
   normalize_dbfs: -3.0
   max_seconds: 1200             # hands-free safety cap (20 min)
   # How hands-free (double-tap PTT / Ctrl+Win+Space / click the dot) behaves:
-  #   whole   - default. Records everything and does nothing until you stop, then transcribes the
-  #             whole speech in one pass and cleans it at cleanup.handsfree_level. Nothing is
-  #             pasted while you talk, so nothing can be cut off mid-sentence.
+  #   whole   - default. Shows nothing until you stop, then cleans the whole speech at
+  #             cleanup.handsfree_level and pastes it. Finished sentences are transcribed while you
+  #             talk, so the wait at the end hardly depends on how long you spoke.
   #   chunked - the old behaviour: a pause in your speech closes a chunk, which is transcribed and
   #             pasted while you keep talking. Live text, at the cost of accuracy across a pause.
   handsfree_mode: whole
@@ -43,7 +45,12 @@ audio:
 
 # ---------------------------------------------------------------- speech recognition
 asr:
-  engine: parakeet              # parakeet (fast, English) | whisper (multilingual fallback)
+  engine: auto                  # auto     = the best one for this computer: cohere with an NVIDIA
+                                #   card, parakeet without
+                                # cohere   = Cohere Transcribe 2.0 Nano: best with dictation, English,
+                                #   0.6 GB of video memory
+                                # parakeet = Parakeet TDT 0.6B v2: English, fastest without a card
+                                # whisper  = many languages
   parakeet_model: nemo-parakeet-tdt-0.6b-v2
   parakeet_quantization: null   # null = the best one for this computer: fp32 with an NVIDIA card,
                                 #   int8 without one
@@ -59,24 +66,28 @@ asr:
 
 # ---------------------------------------------------------------- text cleanup
 cleanup:
-  # LLM level: none | light | medium | high. The rules below always run (~1 ms) and work
-  # with no LLM installed at all.
-  #   none   - rules only, lowest latency
-  #   light  - fillers, punctuation, self-corrections; no rephrasing
-  #   medium - plus grammar and light restructuring (recommended)
-  #   high   - rewrite for clarity and brevity
-  level: medium
-  # Level used for a whole hands-free speech (same enhanced pass as the polish hotkey). "high"
-  # handles spoken corrections best but will also tidy away throwaway asides and repeated content;
-  # use "medium" to keep your wording closer to what you said, or "none" for a raw transcript.
-  handsfree_level: high
+  # none (the default) | light | medium | high. The rules below always run (~1 ms) and need no AI
+  # model. light, medium and high do the same thing now; all three are
+  # still accepted, here, in handsfree_level, in per_app and in the phone API.
+  #   none   - built-in rules only: fastest, no Ollama, no extra memory. The rules already lay out lists, letters, e-mails and
+  #            paragraphs, and resolve clear corrections such as "Tuesday, no, Wednesday".
+  #   light, medium, high - an AI model (see llm below) also cleans the sentences that the rules cannot. Only safe
+  #            edits are used: punctuation, fillers, stutters, corrections. It never adds a word.
+  # The menu shows this as "Built-in rules only" and "Rules, plus AI for messy sentences". To have
+  # your wording improved, hold the polish hotkey instead.
+  level: none
+  # The same choice for a whole hands-free speech. The menu sets both.
+  handsfree_level: none
   rules: true                   # false = completely raw ASR output
   spoken_punctuation: true      # "comma", "period", "new line", "at sign", ...
-  remove_fillers: true
+  remove_fillers: true          # um, uh; also "like", "you know", "I mean" where they are only filler,
+                                #   and full stops in a sentence that never ends
   fillers: [um, umm, uh, uhm, uhh, erm, er, hmm, hm, mhm, ah]
   filler_phrases: []            # e.g. ["you know", "sort of"]
   collapse_repeats: true        # "the the" -> "the"
-  backtrack: true               # spoken self-corrections drop the previous clause
+  backtrack: true               # "Tuesday, no, Wednesday" -> "Wednesday". Only the replaced words are
+                                #   cut, and only when it is clear which ones; "scratch that" also
+                                #   deletes a whole sentence. Your own phrases below act like it.
   backtrack_strong:
     - scratch that
     - strike that
@@ -90,9 +101,10 @@ cleanup:
     - I meant
     - let me rephrase
     - correction
-  backtrack_weak: [i mean, actually]   # only when they begin a comma-clause
+  backtrack_weak: [i mean, actually]   # everyday words: only for the same kind of word (day, number, name)
   press_enter_phrases: [press enter, hit enter]  # the ONLY way Enter is ever pressed
-  auto_lists: true              # 3+ spoken items after a lead-in become a bulleted list
+  auto_lists: true              # "I need to get milk, eggs and bread", "step one ... step two" and
+                                #   "bullet point ..." become lists
   list_leadins:
     - I need to get
     - I need to buy
@@ -113,26 +125,32 @@ cleanup:
     - to-do list
     - the steps are
     - the options are
-  # Fix words the recogniser gets wrong (whole word, case-insensitive).
+  # Fix words the recogniser gets wrong (whole word, case-insensitive). Common IT words are corrected by
+  # themselves ("merge the poll request into the branch" becomes "pull request"). A phrase in this list is left to
+  # it, so "poll request: poll request" switches that one correction off.
   dictionary:
     local flow: LocalFlow
   # Say the trigger phrase, get the expansion typed. Handy for addresses, signatures, boilerplate.
   snippets:
     my signature: "Best regards,\n<your name>"
-  # Different cleanup level per app, matched on a foreground window-title substring.
+  # none, or the model (medium), per app, matched on a foreground window-title substring.
   per_app: {}
   # per_app:
   #   Slack: medium
   #   Visual Studio Code: none
 
 # ---------------------------------------------------------------- optional local LLM (Ollama)
-# Entirely optional. With Ollama absent or stopped, LocalFlow logs it once and uses the rules text.
+# Entirely optional, and not contacted unless cleanup.level (or handsfree_level, per_app) asks for it or you
+# hold the polish hotkey. Needs Ollama (ollama.com) and the model: ollama pull gemma3:4b (3.3 GB).
 llm:
   enabled: auto                 # auto  = with an NVIDIA card, yes. Without one, LocalFlow times the
                                 #         model once and leaves Ollama alone if it is too slow to help
                                 # true  = always; false = never contact Ollama
   host: http://127.0.0.1:11434
   model: gemma3:4b              # ollama pull gemma3:4b
+  prompt_style: examples        # how the model is asked: examples = a general chat model;
+                                #   instruction = one plain instruction, for a small model;
+                                #   bare = only the text, for a model trained to clean dictation
   polish_model: gemma3:4b       # keep one resident model; a 12B next to Parakeet spills out of VRAM
   skip_when_cold: true          # before each cleanup call, ask Ollama whether the model is in
                                 #   VRAM (a few ms). If it is not, do not wait for it: paste the
@@ -149,14 +167,14 @@ llm:
                                 #   purpose: a long speech is worth waiting for, and a segment that
                                 #   does time out falls back to the rules cleanup on its own.
   num_ctx: 4096                 # model context window. The largest request LocalFlow can ever send
-                                #   is one full segment at level high: 835 prompt tokens plus at
-                                #   most 1,040 of output = 1,875, so 4096 leaves over 2x headroom
-                                #   and keeps gemma3:4b at 3,832 MB instead of 4,060 MB. Only raise
-                                #   it if you raise segment_words below.
+                                #   is one full segment of segment_words, about 2,250 tokens with
+                                #   the answer. A larger window only costs graphics memory. Raise it
+                                #   if you raise segment_words below.
   segment_words: 400            # a long text is cleaned in sentence-aligned segments of about this
                                 #   many words, then joined. Lower it if the model is short on
                                 #   context; a segment that fails only affects itself.
-  keep_alive: 1800               # seconds the model stays in VRAM after a call (-1 = forever)
+  keep_alive: 300               # seconds the model stays in VRAM after its last use (-1 = forever). It also
+                                #   leaves the card at once when a game or another app needs the memory
   temperature: 0
   autostart_ollama: true        # if a health probe finds Ollama down and nothing named ollama* is
                                 #   running, start it (Ollama's own Startup shortcut does not
@@ -176,6 +194,7 @@ inject:
   scancode_max_chars: 500       # never type more than this into a game
   restore_clipboard_ms: 150     # raise it if a slow app reads the clipboard late
   enter_delay_ms: 150           # raise it if Enter lands before the text
+  join_dictations: true         # a space before a dictation that follows another one at the same place
   trailing_space: false
   handsfree_trailing_space: true
   # Window-title substrings / exe-name prefixes that ALWAYS get keystroke typing instead of a
@@ -188,9 +207,11 @@ inject:
 ui:
   overlay: true                 # show the Flow Dot
   sounds: true
+  sound_volume: 40              # 0-100; the menu has Quiet (20), Medium (40) and Loud (80)
   pill_x: null                  # saved automatically when you drag the dot
   pill_y: null
   hide_when_fullscreen: false   # hide the dot while a fullscreen app is in front (fixes some stutter)
+  show_tour: true               # a short tour at the next start; LocalFlow switches this off when you have seen it
 
 # ---------------------------------------------------------------- GPU sharing
 gpu:
@@ -212,6 +233,12 @@ call:
   caller_name: Caller
   speaker: ''                   # part of one output device's name; '' = listen to every output
   folder: ''                    # where transcripts go; '' = %LOCALAPPDATA%\LocalFlow\calls
+  open_when_done: true          # when a call ends, hide the captions and open the transcript
+  name_files: true              # name transcripts by time, caller and subject; false = "2026-12-23 13-35 call"
+  notes: false                  # a trial: work notes and an e-mail. click = when the notepad is clicked, always = after every call
+  notes_open_when_done: true
+  technician: ''                # your first and last name, under the e-mail; '' = leave it out
+  team: ''                      # the line below it
   caption_font_size: 14
   caption_x: null               # remembered when you move or resize the caption window
   caption_y: null

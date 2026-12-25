@@ -26,3 +26,35 @@ def _own_appdata(monkeypatch, tmp_path_factory):
     app = sys.modules.get("localflow.__main__")
     if app is not None:  # it reads the variable once, when it is imported
         monkeypatch.setattr(app, "FAILED_AUDIO_DIR", folder / "LocalFlow" / "failed_audio")
+
+
+@pytest.fixture(autouse=True)
+def _no_ollama(monkeypatch):
+    """No test asks the Ollama of this computer for a model that writes notes."""
+    notesmodel = sys.modules.get("localflow.notesmodel")
+    if notesmodel is not None:
+        monkeypatch.setattr(notesmodel, "_ollama_models", lambda host: [])
+
+
+@pytest.fixture(autouse=True)
+def _no_voice_detector(monkeypatch):
+    """Tests dictate made-up sounds; what is a voice is the business of test_voice.py."""
+    voice = sys.modules.get("localflow.voice")
+    if voice is not None:
+        monkeypatch.setattr(voice, "_detector", False)
+
+
+@pytest.fixture(autouse=True)
+def _own_clipboard(monkeypatch):
+    """No test reads what is on the real clipboard."""
+    inject = sys.modules.get("localflow.inject")
+    if inject is not None:
+        monkeypatch.setattr(inject, "_clip_get", lambda: None)
+        monkeypatch.setattr(inject.clipboard, "keep", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_models(monkeypatch, tmp_path_factory):
+    """No test finds the speech models of this computer: which ones there are decides what is loaded."""
+    config = pytest.importorskip("localflow.config")
+    monkeypatch.setitem(config.DEFAULTS["asr"], "models_dir", str(tmp_path_factory.mktemp("models")))

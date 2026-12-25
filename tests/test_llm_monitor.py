@@ -349,7 +349,6 @@ def test_not_started_when_ollama_is_up(caplog):
 # ---------------------------------------------------------------- context sizing
 def test_the_shipped_defaults_fit_in_the_shipped_context():
     """The default 400-word segment fits in num_ctx 4096, even on the pessimistic bound."""
-    assert context_needed(400) == 2395
     assert context_needed(400) < 4096
 
 

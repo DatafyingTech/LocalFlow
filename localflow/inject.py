@@ -32,6 +32,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import random
+import re
 import threading
 import time
 from ctypes import wintypes
@@ -39,7 +40,7 @@ from ctypes import wintypes
 import pyperclip
 from pynput.keyboard import Controller, Key
 
-from . import winfocus
+from . import clipboard, winfocus
 
 log = logging.getLogger("localflow.inject")
 
@@ -51,6 +52,7 @@ _kb = Controller()
 _lock = threading.Lock()
 _last_text: str = ""
 
+SLOW_PASTE_S = 0.08  # normal is 0.04
 METHODS = ("auto", "paste", "scancode", "type")
 SCANCODE_JITTER_MS = 4  # +/- on every inter-key delay
 DEFAULT_SCANCODE_MAX_CHARS = 500
@@ -250,6 +252,15 @@ def _clip_get() -> str | None:
         return None
 
 
+def _clip_read() -> str | clipboard.Formats | None:
+    """What has to come back after the paste: text, or a picture, files or a table in all their formats."""
+    return clipboard.keep() or _clip_get()
+
+
+def _clip_restore(previous: str | clipboard.Formats) -> bool:
+    return _clip_set(previous) if isinstance(previous, str) else clipboard.put_back(previous)
+
+
 def _clip_set(text: str) -> bool:
     for _ in range(5):  # clipboard can be briefly locked by another app
         try:
@@ -261,6 +272,41 @@ def _clip_set(text: str) -> bool:
     return False
 
 
+_seen: tuple[int, str | clipboard.Formats | None] | None = None  # (sequence number, content) of the clipboard
+_looking = threading.Lock()
+
+
+def _clip_number() -> int:
+    """Windows counts every change of the clipboard. 0 = unknown."""
+    return _user32.GetClipboardSequenceNumber() if _user32 is not None else 0
+
+
+def look_at_clipboard() -> None:
+    """Read the clipboard in the background while the text is still being made. inject() has to put it
+    back afterwards, and reading it can take long: some programs only make the data when it is asked for."""
+
+    def look() -> None:
+        global _seen
+        with _looking:
+            _seen = None
+            for _ in range(3):
+                before = _clip_number()
+                text = _clip_read()
+                if before and _clip_number() == before:
+                    _seen = before, text
+                    return
+
+    threading.Thread(target=look, name="clipboard", daemon=True).start()
+
+
+def _clip_before() -> str | clipboard.Formats | None:
+    """What is on the clipboard now, from the last look if it has not changed since."""
+    global _seen
+    with _looking:
+        seen, _seen = _seen, None
+        return seen[1] if seen is not None and seen[0] == _clip_number() else _clip_read()
+
+
 def _press_enter() -> None:
     _kb.press(Key.enter)
     _kb.release(Key.enter)
@@ -268,6 +314,18 @@ def _press_enter() -> None:
 
 def last_text() -> str:
     return _last_text
+
+
+_ITEM = re.compile(r"(?:- |\d+[.)] )")
+
+
+def joint(before: str, text: str, line_breaks: bool = True) -> str:
+    """What belongs between two dictations that follow each other at the same place: "at 10." + "Thank you."."""
+    if not before or not text or before[-1].isspace() or text[0].isspace() or text[0] in ".,;:!?)]}%\u2019\u201d":
+        return ""
+    if line_breaks and (_ITEM.match(before.rsplit("\n", 1)[-1]) or _ITEM.match(text) or "\n" in text):
+        return "\n"  # a list, a letter or several paragraphs start on a line of their own, and nothing goes into the last item
+    return "" if before[-1] in "([{/@#$\u201c" else " "
 
 
 def inject(
@@ -281,12 +339,14 @@ def inject(
     scancode_delay_ms: int = 12,
     scancode_newlines: bool = False,
     scancode_max_chars: int = DEFAULT_SCANCODE_MAX_CHARS,
+    lead: str = "",
 ) -> bool:
     """Insert `text` at the cursor of the focused app. Returns True if the text was sent.
 
     `method` must already be concrete (see `resolve_method`); "auto" is resolved here as a
     convenience. Paste: on success the previous clipboard is restored after `restore_ms`; on
-    failure the dictated text stays on the clipboard so the user can paste it manually.
+    failure the dictated text stays on the clipboard so the user can paste it manually. `lead` goes before the text
+    and is not repeated when the text is pasted again.
     """
     global _last_text
     if not text:
@@ -296,6 +356,7 @@ def inject(
     if trailing_space and not text.endswith(("\n", " ")):
         text += " "
     _last_text = text
+    text = lead + text  # what separates it from the dictation before
 
     with _lock:
         if not wait_modifiers_released():
@@ -308,7 +369,7 @@ def inject(
             t = t.rstrip("\r\n")  # never end with a newline: a chat box would send the message
             if scancode_max_chars and len(t) > scancode_max_chars:
                 log.warning("scancode typing capped at %d of %d chars (inject.scancode_max_chars)", scancode_max_chars, len(t))
-                t = t[:scancode_max_chars]
+                t = t[:scancode_max_chars].rsplit(" ", 1)[0]
             ok = type_scancodes(t, delay_ms=scancode_delay_ms, newlines=scancode_newlines)
             if press_enter:  # only when the user literally said "press enter"
                 time.sleep(max(enter_delay_ms, 20) / 1000)
@@ -326,10 +387,13 @@ def inject(
             except Exception as e:
                 log.error("type() failed: %s; falling back to paste", e)
 
-        prev = _clip_get()
+        t = [time.perf_counter()]
+        prev = _clip_before()
+        t.append(time.perf_counter())
         if not _clip_set(text):
             log.error("could not set clipboard")
             return False
+        t.append(time.perf_counter())
         time.sleep(0.03)  # let the clipboard settle before the target app reads it
         try:
             _kb.press(Key.ctrl)
@@ -339,6 +403,10 @@ def inject(
         except Exception as e:
             log.error("Ctrl+V failed: %s (text left on clipboard)", e)
             return False
+        t.append(time.perf_counter())
+        if t[3] - t[0] > SLOW_PASTE_S:
+            log.info("slow paste: %.0f ms to read the clipboard, %.0f to set it, %.0f for the keys",
+                     *((b - a) * 1000 for a, b in zip(t, t[1:])))
         if press_enter:
             # the new Windows 11 Notepad (and Electron apps) apply the paste asynchronously;
             # give them time so the Enter lands after the text, not before it
@@ -347,10 +415,10 @@ def inject(
 
     if prev is not None:
 
-        def _restore(expected: str = text, previous: str = prev) -> None:
+        def _restore(expected: str = text, previous: str | clipboard.Formats = prev) -> None:
             try:
                 if _clip_get() == expected:  # only if nobody else changed it meanwhile
-                    _clip_set(previous)
+                    _clip_restore(previous)
             except Exception as e:
                 log.debug("clipboard restore failed: %s", e)
 

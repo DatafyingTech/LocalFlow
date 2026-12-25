@@ -17,10 +17,14 @@ onnx-asr==0.12.0
 huggingface_hub==1.30.0
 hf-xet==1.6.0
 
+# --- ASR engine: Cohere Transcribe (Vulkan on a graphics card, or the CPU; no compiler needed)
+transcribe-cpp==0.6.0
+transcribe-cpp-native==0.6.0
+
 # --- ASR engine B deps (faster-whisper itself: see install.ps1 / requirements-whisper.txt)
 ctranslate2==4.8.2
 tokenizers==0.23.2
-av==18.1.0
+av==18.1.1
 tqdm==4.70.0
 
 # --- Windows integration
@@ -30,7 +34,7 @@ numpy==2.5.2; python_version >= "3.12"
 numpy==2.4.6; python_version < "3.12"   # numpy 2.5 dropped Python 3.11; 2.4.6 is the newest that has 3.11 wheels
 pyperclip==1.11.0
 pystray==0.19.5
-pillow==12.3.0
+pillow==13.0.0
 PyYAML==6.0.3
 requests==2.34.2
 
@@ -39,12 +43,12 @@ pytest==9.1.1
 
 # --- transitive pins (kept explicit so installs are reproducible)
 anyio==4.15.0
-certifi==2026.7.22
+certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.1
 click==8.5.0
 colorama==0.4.6
-filelock==3.32.5
+filelock==4.3.0
 flatbuffers==25.12.19
 fsspec==2026.7.0
 h11==0.16.0
@@ -61,4 +65,4 @@ Pygments==2.21.0
 six==1.17.0
 sympy==1.14.0
 typing_extensions==4.16.0
-urllib3==2.7.0
+urllib3==2.8.1

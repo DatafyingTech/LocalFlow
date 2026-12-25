@@ -11,6 +11,7 @@ __pycache__/
 history.jsonl
 last_error.json
 llm_trial.json
+rules_default.json
 localflow.log
 localflow.log.*
 config.yaml
@@ -29,3 +30,6 @@ config.yaml.tmp
 dist/
 build/
 *.egg-info/
+
+# recordings and stills for the demo clip
+docs/images/_*/

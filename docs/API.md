@@ -51,6 +51,9 @@ run, a missing CUDA DLL, a full disk. `ready` is then false for good rather than
 `error` carries one plain sentence saying why, which the phone should show instead of "warming up".
 `/v1/dictate` answers 503 with the same sentence.
 
+With "Built-in rules only" (the default) `llm` is `""` and `llm_ok` is `false`: no model is used, which is not an
+error, and Ollama is not contacted.
+
 `llm_ok` is a live answer, not a startup one (since 0.2.3). Serving this endpoint re-probes Ollama
 whenever the current answer is false, and a background timer does the same every 30 s, so an
 Ollama that starts *after* LocalFlow flips `llm_ok` back to `true` on its own within about half a
@@ -59,7 +62,7 @@ pass; dictation keeps working and `/v1/dictate` still returns text.
 
 ### `POST /v1/warm`
 Auth required, empty body. Call it the moment recording starts. The PC unloads its cleanup model
-after idling (`llm.keep_alive`, 10 minutes by default) and reloading takes several seconds; this
+after idling (`llm.keep_alive`, 5 minutes by default) and reloading takes several seconds; this
 starts that reload in the background so it overlaps with the user speaking, exactly what the
 desktop hotkey does on key-down. Returns immediately. Cheap and harmless when the model is already
 loaded, so the phone may also call it when a text field gains focus.
@@ -84,9 +87,10 @@ little-endian). Other rates are resampled by the server. Maximum length is `audi
 | Name | Values | Default | Meaning |
 |---|---|---|---|
 | `mode` | `ptt`, `handsfree` | `ptt` | `ptt` = one phrase, cleaned at `cleanup.level`. `handsfree` = a whole speech, cleaned at `cleanup.handsfree_level` in sentence-aligned segments (the same path the PC uses for double-tap). |
-| `level` | `none`, `light`, `medium`, `high` | per mode | Override the cleanup level for this call. |
-| `app` | free text, max 80 chars | `phone` | Recorded in `history.jsonl` as the `app` field. Send the target app's package name if known. |
+| `level` | `none`, `light`, `medium`, `high` | per mode | Override the cleanup level for this call. `none` = built-in rules only; the other three all add the language model and do the same thing. |
+| `app` | free text, max 80 chars | `phone` | Recorded in `history.jsonl` as the `app` field. Send the target app's package name if known: it decides the layout. Mail apps get e-mail layout, notes and document apps get lists and letters as on the PC, terminals get no added line breaks, and every other app (also when `app` is missing) is treated as a chat, where only a clearly announced list or letter is laid out. |
 | `last_insert` | `commit`, `settext`, `paste`, `clipboard`, `none` | absent | How the phone delivered the PREVIOUS result: through the input connection, by setting the field's text, by pasting, or only to the clipboard. The PC logs it next to this dictation so insertion failures are visible from the desktop log. Optional; unknown values are logged as given. |
+| `multiline` | `0`, `1` | absent | Whether the field takes several lines. With `0` no list or letter is laid out. Optional. |
 
 **Response 200:**
 
@@ -117,7 +121,7 @@ little-endian). Other rates are resampled by the server. Maximum length is `audi
 | 401 | Missing or wrong token |
 | 413 | Audio longer than `audio.max_seconds` |
 | 415 | Unsupported `Content-Type` |
-| 503 | Models not loaded yet, the engine is paused ("Pause (free GPU)"), the PC is busy (`busy…`), or it is restarting |
+| 503 | Models not loaded yet, the engine is paused ("Pause LocalFlow"), the PC is busy (`busy…`), or it is restarting |
 
 The server processes one request at a time (it shares the GPU with the desktop hotkey), first come,
 first served. A concurrent request waits its turn, for up to 15 s (`ptt`) or 60 s (`handsfree`);

@@ -1,6 +1,7 @@
-"""The caption window and the dot's hover panel, built for real but far outside the screen."""
+"""The caption window and the dot with its call buttons, built for real but far outside the screen."""
 import ctypes
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -11,7 +12,8 @@ if sys.platform != "win32":
 tk = pytest.importorskip("tkinter")
 pytest.importorskip("PIL")
 
-from localflow import captions, config, ui  # noqa: E402
+from localflow import captions, config, dotart, ui  # noqa: E402
+from localflow.winfocus import window_class  # noqa: E402
 
 AWAY = -9000
 MADE = []
@@ -135,6 +137,25 @@ def test_showing_and_updating_never_takes_the_focus(window):
     assert style & ui.WS_EX_NOACTIVATE and style & ui.WS_EX_TOPMOST
 
 
+def test_the_captions_button_hides_the_window_and_shows_it_again(window):
+    window._thread = threading.current_thread()
+    window._begin()
+    for shown_now in (False, True, False):
+        window.toggle()
+        window._poll()
+        pump(window._root)
+        assert window.visible == bool(window._root.winfo_viewable()) == shown_now
+    window.toggle()
+    window.hide()
+    window._poll()
+    pump(window._root)
+    assert not window.visible and not window._root.winfo_viewable()
+    window._show("a", "caller", 1.0, "Said while it was hidden.", False)
+    window.toggle()
+    window._poll()
+    assert "Said while it was hidden." in window._text.get("1.0", "end")
+
+
 def test_header_follows_the_call(window):
     window._status("Catching up (14 s)", 754, {"me": True})
     assert window._title.cget("text") == "Recording 12:34" and window._note.cget("text") == "Catching up (14 s)"
@@ -213,107 +234,233 @@ def test_a_half_built_window_is_never_replaced(monkeypatch):
     assert not w.visible and w._thread is None
 
 
-# ---------------------------------------------------------------- hover panel
+# ---------------------------------------------------------------- the dot and its buttons
 @pytest.fixture
 def dot(monkeypatch):
     calls = []
     bar = ui.FlowBar(
         {}, on_click=lambda: calls.append("click"), on_moved=lambda x, y: calls.append((x, y)), menu_spec=list,
         call_spec=lambda: bar.items)
-    bar.items = [("Call", lambda: calls.append("call")), ("Last transcript", lambda: calls.append("last"))]
-    bar._tk, bar.calls, bar.at = tk, calls, (0, 0)
-    root = bar._root = built(tk.Tk)
-    root.withdraw()
-    root.overrideredirect(True)
-    bar._canvas = tk.Canvas(root, width=bar.W, height=bar.H)
-    bar._canvas.pack()
-    root.geometry(f"{bar.W}x{bar.H}+{AWAY}+{AWAY}")
-    root.update_idletasks()
-    ui.no_activate(root)
-    root.deiconify()
+    bar.items = [("headphones", lambda: calls.append("call")), ("transcript", lambda: calls.append("last"))]
+    bar.calls, bar.at = calls, (0, 0)
+    monkeypatch.setattr(ui, "animations_wanted", lambda: True)
+    bar._build(built(tk.Tk))
+    bar._x = bar._y = AWAY
+    bar._apply_state("idle")
+    bar._show()
+    painted, paint = [], bar._window.paint
+    monkeypatch.setattr(bar._window, "paint", lambda *a: painted.append(paint(*a)))
     monkeypatch.setattr(bar, "_screen", lambda: (AWAY - 500, AWAY - 500, AWAY + 500, AWAY + 500))
     monkeypatch.setattr(bar, "_pointer", lambda: bar.at)
-    pump(root)
+    pump(bar._root, 0.3)
     yield bar
-    root.destroy()
+    assert all(painted)
+    bar._window.close()
+    bar._root.destroy()
 
 
-def buttons(bar):
-    return [c.cget("text") for c in bar._panel.winfo_children()]
+def at(dot, dx, dy=0):
+    """The mouse event at a point measured from the middle of the dot."""
+    return SimpleNamespace(x_root=dot._x + dx, y_root=dot._y + dy)
 
 
-def test_the_panel_shows_after_a_moment_and_hides_after_the_pointer_left(dot):
-    dot.at = (AWAY + 5, AWAY + 5)
-    dot._hover(None)
-    pump(dot._root, 0.05)
-    assert not dot._panel_shown
-    pump(dot._root, 0.3)
-    assert dot._panel_shown and buttons(dot) == ["Call", "Last transcript"]
-    assert dot._panel.winfo_x() == AWAY + dot.W + dot.PANEL_GAP and dot._panel.winfo_height() == dot.PANEL_H
-    assert foreground() not in (dot._hwnd(), dot._panel.winfo_id())
-    dot.at = (dot._panel.winfo_x() + 10, AWAY + 5)  # from the dot onto the panel
-    pump(dot._root, 0.7)
-    assert dot._panel_shown
-    dot.at = (0, 0)
-    pump(dot._root, 0.3)
-    assert dot._panel_shown
+def button(dot, n):
+    return at(dot, round(dotart.CELL * dot._scale * (n + 1)) * (1 if dot._side == "right" else -1))
+
+
+def opened(dot):
+    dot.at = (dot._x, dot._y)
+    dot._hover(at(dot, 0))
     pump(dot._root, 0.5)
-    assert not dot._panel_shown
+    assert dot._open and dot._expand == 1.0
 
 
-def test_passing_over_the_dot_shows_nothing(dot):
-    dot._hover(None)
+def test_the_dot_opens_after_a_moment_and_closes_after_the_pointer_left(dot):
+    dot.at = (dot._x, dot._y)
+    dot._hover(at(dot, 0))
+    pump(dot._root, 0.04)
+    assert not dot._open
+    pump(dot._root, 0.5)
+    assert dot._expand == 1.0 and [name for name, _ in dot._items] == ["headphones", "transcript"]
+    assert foreground() != dot._window.hwnd
+    dot.at = (button(dot, 1).x_root, AWAY)  # from the dot to the last button
+    pump(dot._root, 0.6)
+    assert dot._open
+    dot.at = (0, 0)
+    pump(dot._root, 0.2)
+    assert dot._open
+    pump(dot._root, 0.7)
+    assert not dot._open and dot._expand == 0.0
+
+
+def test_the_dot_is_really_on_the_screen(dot):
+    """Everything can work on a window that shows nothing, so this one looks at the screen."""
+    grab = pytest.importorskip("PIL.ImageGrab").grab
+    dot._x, dot._y = 60, 60
+    dot._apply_state("handsfree")
+    pump(dot._root, 0.4)
+    try:
+        picture = grab((40, 40, 81, 81), include_layered_windows=True).convert("RGB")
+    except OSError as e:
+        pytest.skip(f"no screen to look at: {e}")
+    if window_class(foreground()).startswith("Shell_System"):
+        pytest.skip("a security dialog of Windows covers the whole screen")
+    orange = [colour for n, colour in picture.getcolors(2000) for _ in range(n)
+              if colour[0] > 220 and 120 < colour[1] < 190 and colour[2] < 110]
+    assert len(orange) > 80
+
+
+def test_the_dot_stays_above_other_windows_whenever_it_is_shown(dot):
+    u32 = ctypes.WinDLL("user32")
+    for _ in range(2):
+        assert u32.IsWindowVisible(dot._window.hwnd)
+        style = u32.GetWindowLongW(dot._window.hwnd, ui.GWL_EXSTYLE)
+        assert style & ui.WS_EX_TOPMOST and style & ui.WS_EX_NOACTIVATE
+        dot.hide()
+        dot._poll()
+        assert not u32.IsWindowVisible(dot._window.hwnd)
+        dot._q.put(("show", None))
+        dot._poll()
+
+
+def test_a_dot_that_does_not_change_is_not_drawn_again(dot, monkeypatch):
+    drawn = []
+    monkeypatch.setattr(dot._window, "paint", lambda *a: drawn.append(1))
+    opened(dot)
+    drawn.clear()
+    pump(dot._root, 0.3)
+    assert not drawn
+    dot._apply_state("listening")
+    pump(dot._root, 0.3)
+    assert len(drawn) > 3
+
+
+def test_passing_over_the_dot_opens_nothing(dot):
+    dot._hover(at(dot, 0))
     dot._unhover(None)
     pump(dot._root, 0.25)
-    assert not dot._panel_shown
+    assert not dot._open
 
 
-def test_the_panel_goes_to_the_left_near_the_right_edge_and_stays_on_the_screen(dot, monkeypatch):
-    monkeypatch.setattr(dot, "_screen", lambda: (AWAY - 500, AWAY, AWAY + 60, AWAY + 22))
-    x, y = dot._panel_place(150)
-    assert x == AWAY - dot.PANEL_GAP - 150 and y == AWAY + 22 - dot.PANEL_H
+@pytest.mark.parametrize("room, side", [(500, "right"), (40, "left")])
+def test_the_dot_opens_to_the_side_with_room(dot, monkeypatch, room, side):
+    monkeypatch.setattr(dot, "_screen", lambda: (AWAY - 500, AWAY - 500, AWAY + room, AWAY + 500))
+    opened(dot)
+    assert dot._side == side
+    dot._press(button(dot, 0))
+    dot._release(button(dot, 0))
+    assert dot.calls == ["call"]
 
 
-def test_a_panel_button_runs_its_action_once_and_closes_the_panel(dot):
-    dot._show_panel()
-    pump(dot._root)
-    dot._panel.winfo_children()[0].event_generate("<ButtonRelease-1>")
-    pump(dot._root)
-    assert dot.calls == ["call"] and not dot._panel_shown
+def test_a_button_runs_its_action_once_and_the_dot_closes(dot):
+    opened(dot)
+    dot._press(button(dot, 1))
+    dot._release(button(dot, 1))
+    pump(dot._root, 0.4)
+    assert dot.calls == ["last"] and not dot._open
+
+
+def test_letting_go_beside_a_button_does_nothing(dot):
+    opened(dot)
+    dot._press(button(dot, 0))
+    dot._motion(at(dot, 0, 60))
+    dot._release(at(dot, 0, 60))
+    assert not dot.calls
 
 
 def test_the_buttons_change_when_a_call_starts(dot):
-    dot._show_panel()
-    dot.items = [("Stop", lambda: None), ("Captions", lambda: None)]
+    opened(dot)
+    dot.items = [("stop", lambda: None), ("captions", lambda: None)]
     dot.set_call(True)
     dot._poll()
-    assert buttons(dot) == ["Stop", "Captions"]
+    assert [name for name, _ in dot._items] == ["stop", "captions"]
+    pump(dot._root, 0.5)
+    assert dot._call_lit == 1.0
 
 
-@pytest.mark.parametrize("state", list(ui.STATES))
-def test_a_call_puts_a_red_ring_around_every_state(dot, state):
-    dot._state = state
-    dot._draw()
-    plain = len(dot._canvas.find_all())
-    dot._in_call = True
-    dot._draw()
-    assert len(dot._canvas.find_all()) == plain + 1
+def test_the_pen_writes_only_while_the_dot_is_open_and_the_notes_are_not_there(dot, monkeypatch):
+    drawn = []
+    monkeypatch.setattr(dot._window, "paint", lambda *a: drawn.append(1))
+    dot.items = [*dot.items, ("notes_busy", lambda: dot.calls.append("notes"))]
+
+    def frames(seconds):
+        drawn.clear()
+        pump(dot._root, seconds)
+        return len(drawn)
+
+    assert frames(0.3) == 0
+    opened(dot)
+    assert frames(0.4) > 4
+    dot.items = [*dot.items[:2], ("notes", dot.items[2][1])]
+    dot.refresh()
+    dot._poll()
+    pump(dot._root, 0.1)
+    assert [name for name, _ in dot._items][2] == "notes" and frames(0.3) == 0
+    dot._press(button(dot, 2))
+    dot._release(button(dot, 2))
+    assert dot.calls == ["notes"]
+
+
+def test_the_dot_opens_other_windows_on_its_thread_and_survives_their_errors(dot):
+    seen = []
+    dot.do(lambda root, near: 1 / 0)
+    dot.do(lambda root, near: seen.append((root is dot._root, near == dot._window.hwnd)))
+    dot._poll()
+    assert seen == [(True, True)]
+
+
+def test_a_button_says_what_it_does_when_the_pointer_rests_on_it(dot):
+    u32 = ctypes.WinDLL("user32")
+    dot.HINT_MS = 100
+    opened(dot)
+    dot.at = (button(dot, 0).x_root, dot._y)
+    dot._hover(button(dot, 0))
+    pump(dot._root, 0.03)
+    assert not u32.IsWindowVisible(dot._hint.hwnd)
+    pump(dot._root, 0.3)
+    assert u32.IsWindowVisible(dot._hint.hwnd) and foreground() != dot._hint.hwnd
+    dot._press(button(dot, 0))
+    assert not u32.IsWindowVisible(dot._hint.hwnd)
+
+
+@pytest.mark.parametrize("lasting, after", [(False, "idle"), (True, "error")])
+def test_the_dot_does_not_look_ready_while_nothing_can_be_transcribed(dot, monkeypatch, lasting, after):
+    monkeypatch.setattr(dot._root, "after", lambda ms, job=None, real=dot._root.after: real(min(ms, 60), job))
+    dot._apply_state("error", lasting)
+    pump(dot._root, 0.2)
+    assert dot._state == after
 
 
 def test_a_click_still_clicks_and_a_drag_still_drags(dot):
-    ev = lambda x, y: SimpleNamespace(x_root=x, y_root=y)  # noqa: E731
-    dot._press(ev(0, 0))
-    dot._release(ev(0, 0))
-    dot._show_panel()
-    dot._press(ev(0, 0))
-    dot._motion(ev(-50, 0))
-    assert not dot._panel_shown
-    pump(dot._root)
-    dot._release(ev(-50, 0))
-    assert dot.calls == ["click", (AWAY - 50, AWAY)]
+    dot._press(at(dot, 0))
+    dot._release(at(dot, 0))
+    opened(dot)
+    start, end = at(dot, 0), at(dot, -50)
+    dot._press(start)
+    dot._motion(end)
+    dot._release(end)
+    pump(dot._root, 0.4)
+    saved = round((AWAY - 50) / dot._scale) - dot.SAVED_AS, round(AWAY / dot._scale) - dot.SAVED_AS
+    assert dot.calls == ["click", saved] and not dot._open
 
 
-def test_a_dot_without_call_buttons_has_no_panel(dot):
+def test_a_dot_without_buttons_stays_closed(dot):
     dot.items = []
-    dot._show_panel()
-    assert not dot._panel_shown
+    dot._unfold()
+    assert not dot._open
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+def test_the_dot_comes_back_where_it_was_left(dot, scale):
+    dot._scale = scale
+    dot.cfg.update(pill_x=300, pill_y=200)
+    dot._place_initial()
+    assert (dot._x, dot._y) == (round(311 * scale), round(211 * scale))
+    dot.cfg.update(pill_x=-20000, pill_y=200)  # that monitor is gone
+    dot._place_initial()
+    assert 0 < dot._x < dot._root.winfo_screenwidth()
+
+
+def test_a_quiet_voice_shows_and_a_silent_room_does_not():
+    assert ui.loudness(0.0) == ui.loudness(0.0005) == 0.0
+    assert 0.2 < ui.loudness(0.003) < ui.loudness(0.02) < 1.0 == ui.loudness(0.5)

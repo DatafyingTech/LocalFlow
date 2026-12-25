@@ -17,7 +17,7 @@ from . import config, gpu
 
 log = logging.getLogger("localflow.llm")
 
-VERSION = 1  # raise it to have every computer run the trial again
+VERSION = 2  # raise it to have every computer run the trial again
 PHRASE = "um so can you ask them to move the the meeting on tuesday to thursday afternoon"
 QUIET_S = 30.0  # no dictation or call for this long before each try
 POLL_S = 0.25
