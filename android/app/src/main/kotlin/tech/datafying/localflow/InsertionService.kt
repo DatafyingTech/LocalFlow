@@ -12,6 +12,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings as SysSettings
+import android.text.Spanned
+import android.text.style.CharacterStyle
+import android.text.style.SuggestionSpan
+import android.text.style.UnderlineSpan
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -304,12 +308,18 @@ class InsertionService : AccessibilityService() {
         override fun setText(text: String, caret: Int): String? {
             val n = node() ?: return "no focused text field"
             if (n.isPassword) return "a password only shows as dots, so it cannot be rewritten"
+            if (hasLooks(n.text)) return "the text has formatting that would be lost"
             if (n.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return "node offers no SET_TEXT"
             return if (replaceText(n, text, caret)) null else "SET_TEXT refused"
         }
 
+        /** Bold, links, mentions: more than letters. What the keyboard underlines does not count. */
+        private fun hasLooks(text: CharSequence?): Boolean =
+            (text as? Spanned)?.getSpans(0, text.length, CharacterStyle::class.java).orEmpty()
+                .any { it !is SuggestionSpan && it !is UnderlineSpan }
+
         override fun paste(text: String): String? {
-            val n = findTargetNode() ?: return "no focused node"
+            val n = node() ?: return "no focused text field"
             copy(text)
             return if (n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) null else "paste refused"
         }

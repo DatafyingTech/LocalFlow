@@ -226,9 +226,9 @@ one worked:
 From 0.2.1 the phone **reads the field back** after each attempt and shows the green tick only when the
 text is there. That matters because the keyboard's channel never reports a failure: when an app
 replaces its own text, as messengers do when they empty the box after sending, Android can drop what is
-typed on the old connection without a word. A text that has not turned up (after half a second, or a
-little over a second in an app that still answers) goes in the next way, and never twice. A few apps do
-not show their text at all; there the dictation is typed once and copied as well, and a toast says so.
+typed on the old connection without a word. A text that did not turn up goes in the next way, and never
+twice. Where nothing shows whether all of it arrived (a few apps hide their text, some fields have a
+length limit) there is no tick: the dictation is copied as well, and a toast says so.
 
 On Android 8 to 12 the order is 2 → 3 → 4, as before. The phone also tells the PC how the
 previous result was delivered (`last_insert` in [API.md](API.md)), so the PC log shows when

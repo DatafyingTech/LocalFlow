@@ -76,7 +76,7 @@
     <string name="insertion_typed">Typed for you</string>
     <string name="copied_not_typed">Could not type it here. It is copied: paste it</string>
     <string name="copied_service_off">Copied: paste it. Turn on LocalFlow in Accessibility to have it typed</string>
-    <string name="copied_unconfirmed">If the text is missing here, paste it: it is copied too</string>
+    <string name="copied_unconfirmed">Is the text missing or cut off? It is copied too: paste it</string>
     <string name="insertion_copied">Only copied</string>
     <string name="permission_granted">Allowed</string>
     <string name="permission_missing">Not allowed yet</string>

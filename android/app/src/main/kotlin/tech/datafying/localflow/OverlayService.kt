@@ -865,7 +865,12 @@ class OverlayService : Service(), View.OnTouchListener {
             notTyped(getString(R.string.copied_not_typed))
             return
         }
-        if (!res.confirmed) toast(getString(R.string.copied_unconfirmed))
+        if (!res.confirmed) {                         // most likely it is there, but the tick is a promise
+            toast(getString(R.string.copied_unconfirmed))
+            setState(resting)
+            haptic()
+            return
+        }
         setState(DotView.State.DONE, DONE_MS)
         haptic()
         tone(ToneGenerator.TONE_PROP_ACK)

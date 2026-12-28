@@ -25,6 +25,10 @@ class DeliveryTest {
         var blocker: String? = null
         /** How long the app needs to show a change. */
         var delay = 0L
+        var limit = Int.MAX_VALUE
+        /** Takes the text into a model of its own and empties the field, as editors on web pages do. */
+        var swallows = false
+        var swallowed = ""
         var shows: (String) -> String = { it }
         var reconnectsAt = Long.MAX_VALUE
 
@@ -40,7 +44,9 @@ class DeliveryTest {
         }
 
         private fun type(piece: String) {
+            if (swallows) { swallowed += piece; return }
             due = (time + delay) to {
+                val piece = piece.take(limit - text.length)
                 text = text.substring(0, caret) + piece + text.substring(caret)
                 caret += piece.length
                 moves++
@@ -198,11 +204,63 @@ class DeliveryTest {
 
     @Test
     fun `fields that show something else than was typed`() {
-        for (shown in listOf<(String) -> String>({ "•".repeat(it.length) }, { it.uppercase() }, { it.replace(' ', '\u00A0') }, { it.take(14) })) {
+        for (shown in listOf<(String) -> String>({ "•".repeat(it.length) }, { it.uppercase() }, { it.replace(' ', '\u00A0') })) {
             val app = App().apply { shows = shown }
             assertEquals(Method.COMMIT, app.dictate("Hello out there.").method)
             assertEquals("Hello out there.", app.text)
         }
+    }
+
+    @Test
+    fun `a text that is cut off is copied and not tried again`() {
+        for (room in listOf(4, 14)) {
+            val app = App("Hi.").apply { limit = 3 + room }
+            val out = app.dictate("Hello out there.", separate = false, enter = true)
+            assertEquals(Delivery.Outcome(Method.COMMIT, false, listOf("commit: ${Delivery.CUT}")), out)
+            assertEquals("Hi." + "Hello out there.".take(room), app.text)
+            assertEquals("Hello out there.", app.clipboard)
+            assertEquals("not sent half", emptyList<Boolean>(), app.enters)
+        }
+    }
+
+    @Test
+    fun `an editor that keeps its text elsewhere gets it once`() {
+        val app = App().apply { swallows = true }
+        assertFalse(app.dictate("Hello.").confirmed)
+        assertEquals("Hello.", app.swallowed)
+        assertEquals("Hello.", app.clipboard)
+    }
+
+    @Test
+    fun `a paste that nobody can see is not called done`() {
+        val app = App().apply { blocker = "no editor has input"; nodeReadable = false; swallows = true }
+        val out = app.dictate("Hello.", separate = false)
+        assertEquals(Method.PASTE, out.method)
+        assertFalse(out.confirmed)
+        assertEquals("Hello.", app.clipboard)
+    }
+
+    @Test
+    fun `a new connection helps an app whose text accessibility cannot read, too`() {
+        val app = App("Hi.").apply { staleChannel = true; nodeReadable = false; reconnectsAt = 200 }
+        assertTrue(app.dictate("There.").confirmed)
+        assertEquals("Hi. There.", app.text)
+    }
+
+    @Test
+    fun `a cursor that the user moves does not stand for a text that is not there`() {
+        val app = object : Delivery.Field by App("Hi.").apply({ staleChannel = true }) {
+            var looks = 0
+            override fun look() = Delivery.Look(null, Delivery.Whole("Hi.", 3, 3), looks++)
+        }
+        assertFalse(Delivery(app, { time }, { time += it }).deliver("There.", true, false, InsertPolicy.order(35)).confirmed)
+    }
+
+    @Test
+    fun `older Android gives a slow page its time, too`() {
+        val app = App("Hi.").apply { blocker = "needs Android 13"; takesSetText = false; delay = 900 }
+        assertEquals(Method.PASTE, app.dictate("There.", sdk = 31).method)
+        assertEquals("Hi. There.", app.text)
     }
 
     @Test
