@@ -42,6 +42,21 @@ class OverlayServiceTest {
     private val answer = """{"text":"Hello.","raw":"hello","press_enter":false,"empty":false}"""
     private var dictate = MockResponse().setBody(answer)
 
+    /** The text field of the app in front. */
+    private class Box : Delivery.Field {
+        @Volatile var text = ""
+        @Volatile var works = true
+        override fun look() = Delivery.Look(null, Delivery.Whole(text, text.length, text.length), 0)
+        override fun commitBlocker(): String? = null
+        override fun commit(text: String) { if (works) this.text += text }
+        override fun setText(text: String, caret: Int) = "refused"
+        override fun paste(text: String) = "refused"
+        override fun copy(text: String) { copied = text }
+        override fun enter(likeKeyboard: Boolean) {}
+        @Volatile var copied: String? = null
+    }
+    private val box = Box()
+
     @Before
     fun setUp() {
         ShadowSettings.setCanDrawOverlays(true)
@@ -63,11 +78,17 @@ class OverlayServiceTest {
         pc.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
         Settings(app).serverUrl = "http://127.0.0.1:${pc.port}"
         Settings(app).token = "example-token"
+        InsertionService.instance = Robolectric.buildService(InsertionService::class.java).get()
+        InsertionService.fieldForTests = box
+        InsertionService.canType = true
     }
 
     @After
     fun tearDown() {
         service.destroy()
+        InsertionService.instance = null
+        InsertionService.fieldForTests = null
+        InsertionService.canType = false
         pc.shutdown()
         assertTrue("windows left behind", windows().isEmpty())
     }
@@ -243,6 +264,37 @@ class OverlayServiceTest {
         touch(MotionEvent.ACTION_UP)
         until("done") { dot.motion.state == State.DONE }
         assertEquals(2, dictations().size)
+    }
+
+    @Test
+    fun `the tick means that the text is in the field`() {
+        holdAndRelease(0f)
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals("Hello.", box.text)
+        assertNull(box.copied)
+    }
+
+    @Test
+    fun `a text that did not arrive never gets the tick`() {
+        box.works = false
+        holdAndRelease(0f)
+        until("not at work any more") {
+            assertTrue("no tick", dot.motion.state != State.DONE)
+            dot.motion.state == State.ERROR
+        }
+        assertEquals("", box.text)
+        assertEquals("Hello.", box.copied)
+        assertEquals(app.getString(R.string.copied_not_typed), ShadowToast.getTextOfLatestToast())
+        until("ready again") { dot.motion.state == State.IDLE }
+    }
+
+    @Test
+    fun `without the accessibility service it is copied and there is no tick`() {
+        InsertionService.instance = null
+        holdAndRelease(0f)
+        until("error") { dot.motion.state == State.ERROR }
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertEquals("Hello.", clip.getItemAt(0).text)
     }
 
     @Test

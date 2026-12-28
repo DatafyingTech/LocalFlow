@@ -23,6 +23,9 @@ object InsertPolicy {
     /** `last_insert` when the previous dictation delivered nothing (empty audio, an error). */
     const val WIRE_NONE = "none"
 
+    /** `last_insert` when the app did not show whether the text arrived. */
+    const val WIRE_UNCONFIRMED = "unconfirmed"
+
     /** API 33 = Android 13, where AccessibilityService.InputMethod arrived. */
     const val INPUT_METHOD_API = 33
 
