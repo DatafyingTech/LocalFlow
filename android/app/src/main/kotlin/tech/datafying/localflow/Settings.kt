@@ -16,6 +16,31 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_TOKEN, "") ?: ""
         set(v) = prefs.edit().putString(KEY_TOKEN, v.trim()).apply()
 
+    /** Who turns speech into text. Whoever had connected a PC before there was a choice keeps it. */
+    var where: Where
+        get() = Where.entries.firstOrNull { it.name == prefs.getString(KEY_WHERE, null) }
+            ?: if (hasPc) Where.PC else Where.PHONE
+        set(v) = prefs.edit().putString(KEY_WHERE, v.name).apply()
+
+    /** From the first start on it is the user's own choice, whatever happens to the PC's address. */
+    fun keepWhere() {
+        if (!prefs.contains(KEY_WHERE)) where = where
+    }
+
+    /** [EITHER]: the PC while it answers, otherwise this phone. */
+    enum class Where { PHONE, PC, EITHER }
+
+    val hasPc: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
+
+    /** The speech model used on this phone. */
+    var speechModel: SpeechModel
+        get() = SpeechModel.entries.firstOrNull { it.name == prefs.getString(KEY_MODEL, null) } ?: SpeechModel.ACCURATE
+        set(v) = prefs.edit().putString(KEY_MODEL, v.name).apply()
+
+    /** Why the last download of a model stopped, "" when it did not. */
+    fun downloadProblem(model: SpeechModel): String = prefs.getString("$KEY_PROBLEM${model.folder}", "") ?: ""
+    fun setDownloadProblem(model: SpeechModel, why: String) = prefs.edit().putString("$KEY_PROBLEM${model.folder}", why).apply()
+
     var showDot: Boolean
         get() = prefs.getBoolean(KEY_SHOW_DOT, false)
         set(v) = prefs.edit().putBoolean(KEY_SHOW_DOT, v).apply()
@@ -75,6 +100,9 @@ class Settings(context: Context) {
 
         private const val KEY_URL = "server_url"
         private const val KEY_TOKEN = "token"
+        const val KEY_WHERE = "where"
+        const val KEY_MODEL = "speech_model"
+        private const val KEY_PROBLEM = "download_problem_"
         private const val KEY_SHOW_DOT = "show_dot"
         private const val KEY_PRESS_ENTER = "press_enter"
         private const val KEY_HAPTICS = "haptics"

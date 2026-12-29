@@ -4,6 +4,19 @@ All notable changes to LocalFlow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [LocalFlow Mobile 0.3.0] - 2026-12-29
+
+### Added
+
+- **The phone app works without a PC**, and is now called LocalFlow Mobile. The speech model runs on the phone itself, with the PC's own rules for punctuation, corrections,
+  numbers and lists. It needs no account and, after one download, no internet. It starts writing while you are still talking.
+- A choice on the setup screen, *Who writes it down*: this phone, your PC, or your PC with this phone as a stand-in. Whoever had connected a PC keeps using it.
+- One address that always gives the newest app: https://github.com/DatafyingTech/LocalFlow/releases/download/mobile/LocalFlow-Mobile.apk
+
+### Changed
+
+- The app needs a 64-bit phone and is larger, because it contains the speech library.
+
 ## [0.6.2] - 2026-12-25
 
 ### Changed

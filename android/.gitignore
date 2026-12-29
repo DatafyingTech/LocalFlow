@@ -7,3 +7,6 @@ local.properties
 *.iml
 .kotlin/
 captures/
+
+# Fetched when the app is built (see app/build.gradle.kts).
+app/libs/*.aar

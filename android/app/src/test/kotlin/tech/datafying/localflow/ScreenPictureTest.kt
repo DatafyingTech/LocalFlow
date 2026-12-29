@@ -111,7 +111,13 @@ class ScreenPictureTest {
 
     @Test
     fun firstStart() = open("screen-first-light") {
+        assertEquals("Download the speech model", it.findViewById<TextView>(R.id.statusTitle).text)
+        assertEquals("nothing about a PC that nobody asked for", View.GONE, it.findViewById<View>(R.id.connectionCard).visibility)
+        it.findViewById<View>(R.id.wherePc).performClick()
         assertEquals("Connect your PC", it.findViewById<TextView>(R.id.statusTitle).text)
+        assertEquals(View.VISIBLE, it.findViewById<View>(R.id.connectionCard).visibility)
+        it.findViewById<View>(R.id.wherePhone).performClick()
+        it.findViewById<View>(R.id.where).jumpDrawablesToCurrentState()
     }
 
     @Test
@@ -136,6 +142,11 @@ class ScreenPictureTest {
     @Test
     @Config(qualifiers = "+night")
     fun firstStartDark() = open("screen-first-dark", whole = true)
+
+    /** For docs/images/android-setup.png. */
+    @Test
+    @Config(qualifiers = "+night")
+    fun firstStartGuide() = open("screen-guide-dark")
 
     @Test
     fun ready() = withPc {

@@ -1,39 +1,42 @@
-# LocalFlow for Android
+# LocalFlow Mobile, for Android phones
 
-A floating dot that dictates into any app on your phone, using the LocalFlow PC on your
-Tailscale network to do the transcription. Nothing leaves your own devices.
+A floating dot that dictates into any app on your phone. **It works by itself:** no PC, no account, no
+internet once it is set up, and what you say never leaves the phone. If you use LocalFlow on a PC, the
+phone can also let that PC do the work.
 
-> **Status.** Version 0.2.1: the green tick now only shows once the text has been seen in the app.
-> Since 0.2.0: the look of the new dot on the PC, a new setup screen, and recordings
-> that are kept when they do not get through. The tests draw the dot and the screens and play the
-> gestures without a phone. Updating from 0.1.5 needs no new permission; coming from 0.1.4 or older,
-> **switch the accessibility service on again** (see [Updating](#updating)). If something
-> misbehaves, see [What to report](#what-to-report).
+> **Status.** Version 0.3.0: the phone writes your words down by itself. Before, it always needed a PC.
+> Updating from 0.2 changes nothing until you choose *This phone* on the *Who writes it down* card.
+> Coming from 0.1.4 or older, **switch the accessibility service on again** (see [Updating](#updating)).
+> If something misbehaves, see [What to report](#what-to-report).
 
 ![The dot in all its states, and the pill while recording](images/android-dot.png)
 
+## Install in five steps
+
+1. **Download.** On your Android phone, open
+   **[this link](https://github.com/DatafyingTech/LocalFlow/releases/download/mobile/LocalFlow-Mobile.apk)**.
+2. **Install.** Open the downloaded file. Android asks whether your browser may install apps: allow it, go back
+   and tap **Install**. If Google Play Protect asks, choose **Install anyway**.
+3. **Get the speech model.** Open LocalFlow and tap **Download** (about 1 GB, once, over Wi-Fi).
+4. **Allow five things.** The app lists them; tap **Open** next to each: microphone, display over other apps,
+   accessibility service (it does the typing), notifications, and running in the background.
+5. **Talk.** Switch on **Show the dot**. Tap into any text field, tap the dot, talk, and tap the ✓.
+
+**If something is blocked**
+
+- *The accessibility switch is grey or says "Restricted setting":* open Settings → Apps → LocalFlow, tap **⋮** at the
+  top right, choose **Allow restricted settings**, and try again. Android does this to every app that is not from a store.
+- *Samsung refuses to install it:* switch off **Auto Blocker** under Settings → Security and privacy, install, and switch
+  it on again.
+
 ## What you need
 
-- A PC running LocalFlow with **phone access enabled** (`server.enabled: true` in
-  `config.yaml`; see [API.md](API.md)).
-- **Tailscale** installed and signed in on both the PC and the phone, on the same tailnet.
-- An Android phone on **Android 8.0 or newer** (Android 13+ recommended; that is what it was
-  written against).
-
-## Install
-
-1. On the phone, open the
-   [Releases page](https://github.com/DatafyingTech/LocalFlow/releases) and download the
-   newest `LocalFlow-android-v*.apk`.
-2. Open the download. Android will say the phone is not allowed to install unknown apps from
-   this source:
-   - **Stock Android / Pixel:** tap *Settings* on that prompt → turn on *Allow from this source*
-     (it is under Settings → Apps → Special app access → Install unknown apps → your browser).
-   - **Samsung One UI:** Settings → Apps → *⋮* (top right) → Special access → Install unknown
-     apps → pick your browser (or *My Files*) → *Allow from this source*.
-3. Go back and tap **Install**. If Play Protect asks, choose *Install anyway*: the app is not on
-   the Play Store and is signed with a development key.
-4. Open **LocalFlow**.
+- An Android phone with **Android 8 or newer** and a 64-bit processor, which is nearly every phone since
+  2018. Android 13 or newer is best.
+- For dictation without a PC: about **1.5 GB of free storage**, and **8 GB of memory** for the more
+  accurate model. With 6 GB take the faster one.
+- Only if a PC should do the work: LocalFlow on that PC with **phone access** switched on, and
+  **Tailscale** on both (see [Let your PC do the work](#connect-it-to-your-pc)).
 
 ## Updating
 
@@ -77,7 +80,38 @@ To check an APK before installing it, run `apksigner verify --print-certs LocalF
 the "Verify the release signature" step of every CI run on GitHub, so you can also compare it
 there. A different digest means the file is not one of ours.
 
+## Who writes it down
+
+The setup screen has a card with this name and three choices:
+
+| Choice | What happens |
+|---|---|
+| **This phone** | The phone does everything. Works anywhere, also in flight mode |
+| **My PC** | The recording goes to LocalFlow on your PC over your own Tailscale network. Nothing to download |
+| **My PC, or this phone when the PC is away** | The PC while it answers. When it is off, busy or out of reach, the phone takes over by itself |
+
+**The speech models.** Both are for English and run on the phone's processor.
+
+| Model | Download | 6 s of speech | 20 s | Word errors |
+|---|---|---|---|---|
+| **More accurate**: Cohere Transcribe 2.0 Nano | 1.0 GB | 0.9 s | 2.3 s | 2.4 % |
+| **Faster, for older phones**: Parakeet TDT 0.6B v2 | 0.7 GB | 0.4 s | 1.2 s | 3.9 % |
+
+Measured on a Galaxy S23 Ultra with 151 real dictations, from the end of the speech when nothing was done
+before. In practice it is often quicker, because the phone starts writing at the first pause, while you
+are still talking.
+
+The words then go through **the same rules as on the PC**: spoken punctuation, fillers, corrections such as
+"Tuesday, no, Wednesday", numbers, lists. The optional AI cleanup of the PC is not on the phone, and
+neither are your own dictionary and snippets from the PC.
+
+The model is loaded when you tap into a text field, and leaves the memory ten minutes after the last
+dictation. It takes part of the phone's memory meanwhile: about 0.5 GB that Android cannot take back, and
+about 0.9 GB that it can.
+
 ## Connect it to your PC
+
+Only for *My PC* and *My PC, or this phone when the PC is away*.
 
 ![The setup screen in light and dark](images/android-setup.png)
 
@@ -95,7 +129,7 @@ there. A different digest means the file is not one of ours.
    - Or type them by hand: the URL is the PC's MagicDNS name shown in the tray, not the
      `100.x.y.z` address (see API.md for why).
 
-**What happens while the address is blank.** The app ships with no PC address (the author's
+**What happens while the address is blank** and *My PC* is chosen. The app ships with no PC address (the author's
 tailnet name is not baked in), so until you paste the setup line:
 
 - The setup screen shows a hint under the empty Server URL field: *On the PC: right-click the
@@ -142,7 +176,7 @@ you deny, the switch goes back off and a toast says why.
 
 The accessibility page shows a warning about full control. That is Android's generic text for
 every accessibility service. LocalFlow reads only the focused text field to insert text and
-never sends anything anywhere except to your own PC.
+never sends anything anywhere, except your recording to your own PC if you chose that.
 
 Finally, flip **Show the dot**. The dot appears at the right edge of the screen the next time
 a text field is active (tap into any field, or open the app's own Server URL field, to see it;
@@ -160,24 +194,24 @@ The dot works like the one on the PC and shows the same marks.
 **When it appears.** Like Wispr Flow, the dot only shows itself when you can type: it appears
 as soon as a text field is focused or the keyboard comes up, and hides again about a third of a
 second after you leave (so it does not blink when you hop between fields). It never disappears
-while you are recording, while the PC is thinking, or while the green tick shows. The
+while you are recording, while it is writing, or while the green tick shows. The
 accessibility service is what tells the app that a field is active, so **with that service off
 the dot stays visible on every screen**. To have it always visible anyway, switch off *Show the
 dot only when a text field is active* in the app; the change applies immediately.
 
 | Do this | What happens |
 |---|---|
-| **Hold** the dot, talk, **release** | Push-to-talk. The dot stretches into a pill with an ✕, the live waveform and a ✓. The ✓ is under your finger, whichever edge the dot is on (on the left edge the ✓ is therefore on the left), so just let go: the pill closes, three blue dots show that the PC is at work, and the text appears at your cursor. Slide your finger onto the **✕** before releasing to throw the recording away; the ✕ lights up red and the rest goes dark. |
+| **Hold** the dot, talk, **release** | Push-to-talk. The dot stretches into a pill with an ✕, the live waveform and a ✓. The ✓ is under your finger, whichever edge the dot is on (on the left edge the ✓ is therefore on the left), so just let go: the pill closes, three blue dots show that it is being written down, and the text appears at your cursor. Slide your finger onto the **✕** before releasing to throw the recording away; the ✕ lights up red and the rest goes dark. |
 | **Tap** the dot | Hands-free. The waveform is dark on orange; talk as long as you like (up to 20 minutes). The **✕** is always on the left and the **✓** on the right. Tap the ✓ or the waveform when done, the ✕ to discard. Taps in the first 0.6 seconds are ignored, so a double tap cannot end the recording it has just started. Cleaned as one speech, like the desktop double-tap mode. |
 | **Drag** | Move it. It glides to the nearest edge and remembers where, also when you turn the phone and back. |
-| Say "**press enter**" at the end | The PC strips the words and, if the switch in the app is on (default on), the phone presses Enter for you (sends the message, submits the search). |
+| Say "**press enter**" at the end | LocalFlow strips the words and, if the switch in the app is on (default on), the phone presses Enter for you (sends the message, submits the search). |
 
 | Dot | Meaning |
 |---|---|
 | Small white light | Ready |
 | Red voice bars | Recording (push-to-talk). The bars follow your voice, a quiet one too |
 | Orange with dark voice bars | Hands-free is on, until you tap |
-| Three blue dots | The PC is transcribing and cleaning |
+| Three blue dots | It is being written down |
 | Green tick | Text inserted |
 | Red exclamation mark, and a toast saying why | Something went wrong. It clears after a couple of seconds; **tap it to see the message again** |
 | Red exclamation mark that **stays** | Your recording did not get through (the PC was busy, asleep, paused, restarting or out of reach, or the token was wrong). It is kept: **tap** the dot to send it again, or hold to start over. To drop it, start a new recording and slide onto the ✕. |
@@ -191,7 +225,7 @@ that nobody uses is not redrawn. When Android's animations are switched off (Set
 Every state change gives a short vibration (switch it off in the app). Sounds are off by
 default.
 
-**First dictation after a pause.** The PC unloads its cleanup model after about 10 idle minutes
+**First dictation after a pause, with a PC.** The PC unloads its cleanup model after about 10 idle minutes
 to free the GPU, so the first dictation after a pause can take a few extra seconds while it
 reloads. The app now pre-warms the PC when you tap into a text field and again the moment you
 start recording, so you will rarely notice. While you record it repeats that every 30 seconds, so a
@@ -268,6 +302,11 @@ top line of Recent insertions.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| The download says *waiting for Wi-Fi* | There is no Wi-Fi, the phone counts this Wi-Fi as metered, or the connection was lost | It goes on by itself where it stopped. Or cancel, tap **Download** again and choose *Use mobile data* |
+| *A file arrived damaged and was deleted* | The file did not match its checksum | Tap **Download** again: only that file is fetched |
+| Dictation on the phone is slow | An old phone, little free memory, or battery saver | Choose the *Faster* model; set battery to *Unrestricted* (row 5) |
+| Toast "That could not be understood" | Somebody spoke, but the model wrote nothing | Say it again, closer to the microphone |
+| Toast "Part of that could not be understood and is missing" | The model's answer for a few seconds of a longer dictation could not be right, so it was left out | Look where something is missing and say that part again |
 | The switch is on but there is no dot | *Display over other apps* is off | Grant it (row 2), then toggle the switch again |
 | The dot never appears (or only on some screens) | *Show the dot only when a text field is active* is on and no text field is focused; or the accessibility service is off, in which case the app cannot tell and keeps the dot visible everywhere | Tap into a text field or open the keyboard and the dot appears. To see it all the time, switch that setting off. If it is on but the dot still shows everywhere, turn on the accessibility service (row 3). |
 | Holding the dot shows a red exclamation mark and opens the app | No PC address or token is set yet | Paste the setup line (see *Connect it to your PC*); the highlighted card is where it goes |
@@ -296,9 +335,17 @@ Open an issue at <https://github.com/DatafyingTech/LocalFlow/issues> with:
 - The app you were dictating into (the PC's `history.jsonl` also records it as `app`).
 - Whether **Test connection** in the app succeeds, and what **Diagnose** prints (it names the
   failure and the exception class).
+- Which choice is set under *Who writes it down*, and which speech model.
 - The PC's `localflow.log` lines from around that time, if the request reached it.
 - For text-insertion problems: what ended up in the field versus what you expected, and the
   matching line from **Recent insertions** (app, method, reason).
+
+## Licences
+
+LocalFlow is MIT. The app also contains or downloads: sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT), the
+Silero voice detector (MIT), Python (PSF) through Chaquopy (MIT), NumPy (BSD),
+OkHttp (Apache-2.0), Cohere Transcribe 2.0 Nano (Apache-2.0) and NVIDIA Parakeet
+TDT 0.6B v2 (CC BY 4.0).
 
 ## Building it yourself
 
@@ -324,6 +371,19 @@ the two, or there will be two of them.
 environment variables or Gradle `-P` properties); otherwise Gradle prints a warning and the
 release APK comes out unsigned, which is fine for local development but will not install. The
 keystore is not in the repository; CI gets it from repository secrets.
+
+The app contains the PC's own Python files for the text rules and for writing while you talk; the build copies
+them from `localflow/`. So it also needs **Python 3.14** on the computer that builds it (if it is not found,
+pass `-PbuildPython=/path/to/python3.14`). The speech library is
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx); the build fetches it once and compares its checksum.
+The models are the sherpa-onnx packages of
+[Cohere](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) and
+[Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), the first with its weights moved into separate
+files by `tools/split_weights.py`, which lets Android give their memory back.
+
+`assembleDebug` also contains a self-test that plays recordings through the speech engine:
+`adb shell am start -n tech.datafying.localflow.test/tech.datafying.localflow.SelfTestActivity`, with WAV files
+(16 kHz, mono) in `Android/data/tech.datafying.localflow.test/files/test`.
 
 Needs JDK 17 and the Android SDK (platform 35; the build downloads build-tools 34.0.0 itself).
 On Windows use `.\gradlew.bat`, make sure `JAVA_HOME` points at the JDK 17 folder, and check

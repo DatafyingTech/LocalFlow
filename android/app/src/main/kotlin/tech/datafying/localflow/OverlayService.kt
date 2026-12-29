@@ -77,6 +77,9 @@ class OverlayService : Service(), View.OnTouchListener {
         /** How often to ask again while the dot shows that the PC is loading or paused. */
         private const val LOADING_POLL_MS = 3_000L
         private const val PAUSED_POLL_MS = 15_000L
+        /** The PC counts as reachable for so long after it said that it is ready. */
+        private const val PC_READY_MS = 90_000L
+        private const val PC_PATIENCE_MS = 5_000L
         private const val SNAP_MS = 220L
         /** From the first frame of a new window to when Android has really put it on the screen. */
         private const val WINDOW_MS = 50L
@@ -103,12 +106,17 @@ class OverlayService : Service(), View.OnTouchListener {
     private lateinit var dot: DotView
     private lateinit var lp: WindowManager.LayoutParams
     private lateinit var api: ApiClient
+    private lateinit var phone: PhoneSpeech
+    /** When the PC last said that it is ready, for [Settings.Where.EITHER]. */
+    private var pcReadyAt = -PC_READY_MS
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "localflow-net") }
     /** For /v1/warm and other small things, so that a dictation never waits behind them. */
     private val side = Executors.newSingleThreadExecutor { r -> Thread(r, "localflow-side") }
 
     private var recorder: Recorder? = null
+    /** The recording that the phone itself writes down while it grows. */
+    private var listeningTo: WavBuffer? = null
     private var currentMode: String = ApiClient.MODE_PTT
     private var pendingWav: WavBuffer? = null      // kept when it did not get through, so a tap can retry
     /** Last error toast, re-shown when the user taps the red mark to ask what happened. */
@@ -141,7 +149,10 @@ class OverlayService : Service(), View.OnTouchListener {
     private val hideJob = Runnable { applyVisibility() }
     private val canTypeListener: (Boolean) -> Unit = { v -> main.post { onCanType(v) } }
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == Settings.KEY_SHOW_ONLY_WHEN_TYPING) reevaluateVisibility()
+        when (key) {
+            Settings.KEY_SHOW_ONLY_WHEN_TYPING -> reevaluateVisibility()
+            Settings.KEY_WHERE, Settings.KEY_MODEL -> main.post { getReady(force = true) }
+        }
     }
 
     // gesture bookkeeping
@@ -161,10 +172,12 @@ class OverlayService : Service(), View.OnTouchListener {
         override fun run() {
             if (recorder == null) return
             warmPc(force = true)
-            main.postDelayed(this, RECORDING_WARM_INTERVAL_MS)
+            if (settings.where != Settings.Where.PHONE) main.postDelayed(this, RECORDING_WARM_INTERVAL_MS)
         }
     }
     private val pollPc = Runnable { if (dot.visibility == View.VISIBLE && state == resting) warmPc(force = true) }
+
+    private var ended = false
 
     private val state: DotView.State get() = dot.motion.state
 
@@ -173,6 +186,8 @@ class OverlayService : Service(), View.OnTouchListener {
         super.onCreate()
         settings = Settings(this)
         api = ApiClient(settings)
+        phone = PhoneEngine.of(this, settings)
+        settings.keepWhere()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
 
@@ -220,8 +235,10 @@ class OverlayService : Service(), View.OnTouchListener {
             try { wm.removeView(dot) } catch (e: Exception) { Log.w(TAG, "removeView", e) }
         }
         main.removeCallbacksAndMessages(null)
-        worker.shutdownNow()
+        ended = true
+        worker.shutdown()                                      // what is being written down is still finished, see afterTheEnd
         side.shutdownNow()
+        if (::phone.isInitialized) phone.close()
         toneGen?.release()
         super.onDestroy()
     }
@@ -529,9 +546,15 @@ class OverlayService : Service(), View.OnTouchListener {
         val gainedFocus = v && !canType
         canType = v
         reevaluateVisibility()
-        // A text field just gained focus: the user is likely about to dictate, so nudge the PC
-        // to reload its cleanup model now (rate-limited; harmless when already loaded).
-        if (gainedFocus) warmPc(force = false)
+        // A text field just gained focus: the user is likely about to dictate, so have the speech model
+        // ready, here or on the PC (rate-limited there; harmless when already loaded).
+        if (gainedFocus) getReady(force = false)
+    }
+
+    private fun getReady(force: Boolean) {
+        if (settings.where != Settings.Where.PC) phone.warm()
+        warmPc(force)
+        if (settings.where == Settings.Where.PHONE && resting != DotView.State.IDLE) onPcState(ApiClient.PcState.READY)
     }
 
     // ------------------------------------------------------------------ pre-warm
@@ -542,7 +565,7 @@ class OverlayService : Service(), View.OnTouchListener {
      * (used when recording actually starts). Silent when the app is not connected yet.
      */
     private fun warmPc(force: Boolean) {
-        if (settings.serverUrl.isBlank() || settings.token.isBlank()) return
+        if (settings.where == Settings.Where.PHONE || !settings.hasPc) return
         if (!force) {
             val now = SystemClock.elapsedRealtime()
             if (now - lastFocusWarmMs < FOCUS_WARM_INTERVAL_MS) return
@@ -550,10 +573,20 @@ class OverlayService : Service(), View.OnTouchListener {
         }
         if (!::api.isInitialized) return
         side.execute {
-            val answer = api.warm() ?: return@execute
-            main.post { onPcState(answer) }
+            val answer = api.warm()
+            main.post { onPcAnswer(answer) }
         }
     }
+
+    private fun onPcAnswer(pc: ApiClient.PcState?) {
+        pcReadyAt = if (pc == ApiClient.PcState.READY) SystemClock.elapsedRealtime() else -PC_READY_MS
+        when (settings.where) {
+            Settings.Where.PC -> pc?.let(::onPcState)
+            else -> onPcState(ApiClient.PcState.READY)          // the phone steps in, so there is nothing to wait for
+        }
+    }
+
+    private fun pcIsReady() = SystemClock.elapsedRealtime() - pcReadyAt < PC_READY_MS
 
     /** A dot at rest shows whether the PC is still loading or paused, and keeps asking until it is ready. */
     private fun onPcState(pc: ApiClient.PcState) {
@@ -722,13 +755,14 @@ class OverlayService : Service(), View.OnTouchListener {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        if (settings.serverUrl.isBlank() || settings.token.isBlank()) {
-            // Nothing to send the audio to. Do not record; take the user to the connection card.
-            fail("LocalFlow is not connected to your PC yet. Opening setup…")
+        val where = settings.where
+        if (!(where != Settings.Where.PHONE && settings.hasPc) && !(where != Settings.Where.PC && phone.available())) {
+            // Nobody to write it down. Do not record; take the user to the card where that is set up.
+            fail(getString(if (where == Settings.Where.PC) R.string.no_pc_yet else R.string.no_model_yet))
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(MainActivity.EXTRA_SHOW_CONNECTION, true),
+                    .putExtra(if (where == Settings.Where.PC) MainActivity.EXTRA_SHOW_CONNECTION else MainActivity.EXTRA_SHOW_WHERE, true),
             )
             return
         }
@@ -742,6 +776,8 @@ class OverlayService : Service(), View.OnTouchListener {
         )
         recorder = rec
         rec.start()
+        listeningTo?.let(phone::drop)                          // an earlier recording that nobody sent again
+        listeningTo = rec.audio.takeIf { where != Settings.Where.PC }?.also(phone::begin)
         currentMode = mode
         overCancel = false
         target = null
@@ -768,6 +804,7 @@ class OverlayService : Service(), View.OnTouchListener {
             return
         }
         recorder = null
+        forgetListening()
         closePill()
         fail("Microphone is busy or unavailable")
     }
@@ -777,6 +814,7 @@ class OverlayService : Service(), View.OnTouchListener {
         recorder = null
         val wav = rec.stop()
         if (wav.seconds * 1000 < MIN_AUDIO_MS) {
+            forgetListening()
             setState(if (pendingWav != null) DotView.State.ERROR else resting)
         } else {
             send(wav, currentMode)
@@ -785,9 +823,15 @@ class OverlayService : Service(), View.OnTouchListener {
         haptic()
     }
 
+    private fun forgetListening() {
+        listeningTo?.let(phone::drop)
+        listeningTo = null
+    }
+
     private fun discard() {
         recorder?.discard()
         recorder = null
+        forgetListening()
         pendingWav = null
         closePill()
         setState(resting)
@@ -800,11 +844,23 @@ class OverlayService : Service(), View.OnTouchListener {
         pendingWav = wav
         pendingMode = mode
         val previous = lastInsert
+        val where = settings.where
+        val askPc = where == Settings.Where.PC || where == Settings.Where.EITHER && settings.hasPc && (pcIsReady() || !phone.available())
         worker.execute {
             try {
                 // During a long hands-free speech the user may have gone to another app.
                 val field = target.takeIf { mode == ApiClient.MODE_PTT } ?: InsertionService.instance?.focusedField()
-                val result = api.dictate(wav.bytes, mode, field?.pkg, previous, wav.size(), field?.multiline)
+                val here = { phone.dictate(wav, field?.pkg, field?.multiline != false) }
+                val result = if (!askPc) here() else try {
+                    // With the phone as a stand-in nobody waits long for a PC that has gone to sleep.
+                    val withinMs = if (where == Settings.Where.EITHER && phone.available()) (PC_PATIENCE_MS + 300 * wav.seconds).toLong() else 0L
+                    api.dictate(wav.bytes, mode, field?.pkg, previous, wav.size(), field?.multiline, withinMs)
+                } catch (e: ApiClient.ApiException) {
+                    if (where != Settings.Where.EITHER || !phone.available()) throw e
+                    Log.i(TAG, "the PC did not do it (${e.kind}), so the phone does")
+                    main.post { pcReadyAt = -PC_READY_MS }
+                    here()
+                }
                 main.post { onResult(result, mode) }
             } catch (e: ApiClient.ApiException) {
                 main.post { onError(e) }
@@ -816,8 +872,21 @@ class OverlayService : Service(), View.OnTouchListener {
         setState(DotView.State.PROCESSING)
     }
 
+    /** The dot was switched off while this was being written down: nobody types it any more, but it is not lost. */
+    private fun afterTheEnd(text: String): Boolean {
+        if (!ended) return false
+        if (text.isNotEmpty()) {
+            copyToClipboard(text)
+            toast(getString(R.string.copied_dot_off))
+        }
+        return true
+    }
+
     private fun onResult(r: ApiClient.Dictation, mode: String) {
+        if (afterTheEnd(r.text)) return
+        if (r.incomplete) toast(getString(R.string.part_not_understood))
         pendingWav = null
+        forgetListening()
         lastErrorMessage = null
         resting = DotView.State.IDLE                 // whatever the PC said before, it works now
         if (r.empty || r.text.isEmpty()) {
@@ -855,6 +924,7 @@ class OverlayService : Service(), View.OnTouchListener {
     }
 
     private fun onInserted(text: String, res: InsertionService.Result?) {
+        if (afterTheEnd(if (res?.confirmed == true) "" else text)) return
         lastInsert = when {
             res == null -> InsertPolicy.Method.CLIPBOARD.wire
             res.confirmed -> res.method.wire
@@ -884,6 +954,7 @@ class OverlayService : Service(), View.OnTouchListener {
     }
 
     private fun onError(e: ApiClient.ApiException) {
+        if (ended) return
         Log.w(TAG, "API error ${e.kind} (${e.causeName}): ${e.message}")
         lastInsert = InsertPolicy.WIRE_NONE   // nothing was delivered for this one
         // When sending it again may work, the audio stays until the user taps (retry) or holds (new recording).

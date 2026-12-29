@@ -35,4 +35,24 @@ class SetupStatusTest {
         assertEquals("Connected: LocalFlow 0.5.1 · parakeet on GPU · gemma3:4b · ready", SetupStatus.describe(well, true))
         assertTrue(SetupStatus.describe(well, false).contains("401"))
     }
+
+    private fun phone(model: ModelDownload.State, missing: List<String> = emptyList(), dotOn: Boolean = true) =
+        SetupStatus.of(false, missing, dotOn, Pc.Unknown, Settings.Where.PHONE, model)
+
+    @Test
+    fun `on the phone alone it is about the speech model and never about a PC`() {
+        assertEquals("Download the speech model", phone(ModelDownload.State.Missing, listOf("microphone")).title)
+        assertTrue(phone(ModelDownload.State.Loading(250, 1000, false)).detail.startsWith("25 %"))
+        assertEquals("Waiting for Wi-Fi", phone(ModelDownload.State.Loading(250, 1000, true)).title)
+        assertEquals(State.ERROR, phone(ModelDownload.State.Failed("No room")).mark)
+        assertEquals("One permission to go", phone(ModelDownload.State.Ready, listOf("microphone")).title)
+        assertEquals("The dot is off", phone(ModelDownload.State.Ready, dotOn = false).title)
+        assertEquals("Ready", phone(ModelDownload.State.Ready).title)
+    }
+
+    @Test
+    fun `with both a PC that is away is no problem`() {
+        assertEquals("Ready", SetupStatus.of(true, emptyList(), true, Pc.Failed("x"), Settings.Where.EITHER, ModelDownload.State.Ready).title)
+        assertEquals("Not connected", SetupStatus.of(true, emptyList(), true, Pc.Failed("x"), Settings.Where.EITHER, ModelDownload.State.Missing).title)
+    }
 }

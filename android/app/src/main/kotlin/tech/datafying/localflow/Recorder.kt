@@ -34,6 +34,8 @@ class Recorder(
 
     @Volatile private var running = false
     private val out = WavBuffer()
+    /** What was recorded so far; it goes on growing. */
+    val audio: WavBuffer get() = out
     private val finished = CountDownLatch(1)
 
     /** Requires RECORD_AUDIO to have been granted; the caller checks. Use each Recorder once. */

@@ -30,7 +30,11 @@ class ApiClient(private val settings: Settings) {
      * three different jobs for the user: turn Tailscale on, start LocalFlow on the PC, wake the
      * PC up. NETWORK stays as the catch-all for an IOException none of them explain.
      */
-    enum class Kind { UNAUTHORIZED, UNAVAILABLE, TIMEOUT, NO_DNS, REFUSED, UNREACHABLE, NETWORK, SERVER, BAD_URL }
+    enum class Kind {
+        UNAUTHORIZED, UNAVAILABLE, TIMEOUT, NO_DNS, REFUSED, UNREACHABLE, NETWORK, SERVER, BAD_URL,
+        /** The speech model on this phone, not the PC. */
+        PHONE,
+    }
 
     /** What the PC answered when it was told that audio is coming. */
     enum class PcState { READY, LOADING, PAUSED }
@@ -67,6 +71,8 @@ class ApiClient(private val settings: Settings) {
         val empty: Boolean,
         val audioSeconds: Double,
         val totalMs: Double,
+        /** A part could not be understood and is not in the text. */
+        val incomplete: Boolean = false,
     )
 
     companion object {
@@ -125,6 +131,7 @@ class ApiClient(private val settings: Settings) {
             Kind.UNAVAILABLE -> "PC is warming up / paused"
             Kind.BAD_URL -> MSG_URL_MALFORMED
             Kind.SERVER -> "The PC answered with an error"
+            Kind.PHONE -> "The speech model on this phone did not work"
         }
 
         const val MSG_PAUSED = "LocalFlow is paused on the PC. Resume it from the tray"
@@ -232,11 +239,11 @@ class ApiClient(private val settings: Settings) {
      * or [MODE_HANDSFREE].
      * [lastInsert] is how the previous result was delivered (`last_insert` in docs/API.md);
      * null on the first dictation, when it is left out. [multiline]: whether the focused field takes
-     * line breaks; left out when null (unknown). PCs that do not know a parameter ignore it.
+     * line breaks; left out when null (unknown). [withinMs]: give up after that time; 0 = the usual patience. PCs that do not know a parameter ignore it.
      */
     fun dictate(
         wav: ByteArray, mode: String, app: String?, lastInsert: String? = null, size: Int = wav.size,
-        multiline: Boolean? = null,
+        multiline: Boolean? = null, withinMs: Long = 0,
     ): Dictation {
         val urlBuilder = baseUrl().newBuilder().addPathSegments("v1/dictate").addQueryParameter("mode", mode)
         if (!app.isNullOrBlank()) urlBuilder.addQueryParameter("app", app.take(80))
@@ -248,7 +255,7 @@ class ApiClient(private val settings: Settings) {
             .header("User-Agent", userAgent())
             .post(wav.toRequestBody(WAV, 0, size))
             .build()
-        val body = execute(if (mode == MODE_HANDSFREE) patient else client, req) { code, body ->
+        val body = execute(if (mode == MODE_HANDSFREE) patient else client, req, withinMs) { code, body ->
             when (code) {
                 200 -> body
                 401 -> throw ApiException(Kind.UNAUTHORIZED, messageFor(Kind.UNAUTHORIZED), code)
@@ -291,9 +298,11 @@ class ApiClient(private val settings: Settings) {
             null                                       // best effort only; the dictation reports real problems
         }
 
-    private fun <T> execute(c: OkHttpClient, req: Request, handle: (Int, String) -> T): T {
+    private fun <T> execute(c: OkHttpClient, req: Request, withinMs: Long = 0, handle: (Int, String) -> T): T {
         try {
-            c.newCall(req).execute().use { resp ->
+            val call = c.newCall(req)
+            if (withinMs > 0) call.timeout().timeout(withinMs, TimeUnit.MILLISECONDS)
+            call.execute().use { resp ->
                 val body = resp.body?.string() ?: ""
                 return handle(resp.code, body)
             }
