@@ -4,7 +4,7 @@ All notable changes to LocalFlow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.6.3] - unreleased
+## [0.6.3] - 2026-12-29
 
 ### Fixed
 
