@@ -13,6 +13,7 @@ All notable changes to LocalFlow are documented here. The format follows
   text is typed after a moment instead.
 - **A dictation that gets stuck says so.** The dots stop, the recording is kept, and the log says what it was waiting for.
 - **A call gets its transcript even when a dictation is stuck.** It could wait for ever.
+- **"Open log" and "Open config.yaml" work on every PC.** Where Windows has no program for such files nothing happened; now Notepad opens them.
 - **The setup works without administrator rights.** On some PCs the download of the speech model stopped with "A required privilege is not held
   by the client".
 

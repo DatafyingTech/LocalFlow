@@ -9,7 +9,6 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import logging
-import os
 import re
 import statistics
 import threading
@@ -23,6 +22,7 @@ import pyperclip
 from . import callaudio, callecho, callname, callnotes, calltranscript, cleanup, jargon, wasapi
 from .callasr import CallEngine, Decoder
 from .callaudio import RATE, Segment, Source
+from .openfile import open_text
 
 log = logging.getLogger("localflow.call")
 
@@ -691,7 +691,7 @@ class CallManager:
 
     def _open(self, path: Path) -> None:
         try:
-            (self._open_file or os.startfile)(str(path))
+            (self._open_file or open_text)(str(path))
         except OSError as e:
             self._notify(f"Windows could not open it: {e.strerror}")
 

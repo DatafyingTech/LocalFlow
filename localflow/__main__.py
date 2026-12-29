@@ -38,6 +38,7 @@ from .callasr import SharedEngine, StreamingEngine
 from .captions import CaptionWindow
 from .history import History
 from .locks import FairLock
+from .openfile import open_text
 from .hotkeys import Hotkeys
 from .tour import Tour
 from .ui import FlowBar, Tray
@@ -429,9 +430,9 @@ class App:
             ("check", "Enable phone access", lambda: bool(self.cfg["server"].get("enabled", False)), self.toggle_server),
             ("cmd", "Phone setup", self.phone_setup),
             ("sep",),
-            ("cmd", "Open config.yaml", lambda: os.startfile(str(self.cfg_path))),
+            ("cmd", "Open config.yaml", lambda: self._open_text(self.cfg_path)),
             ("cmd", "Open history", self.open_history),
-            ("cmd", "Open log", lambda: os.startfile(str(LOG_PATH))),
+            ("cmd", "Open log", lambda: self._open_text(LOG_PATH)),
             ("cmd", "Run doctor", self.run_doctor),
             ("cmd", "Show the tour", self.tour.show),
             ("cmd", f"About LocalFlow {__version__}", self.about),
@@ -970,9 +971,16 @@ class App:
             log.warning("could not start doctor.bat: %s", e)
             self.tray.notify(f"Could not run doctor.bat: {e}", "LocalFlow")
 
+    def _open_text(self, path: Path) -> None:
+        try:
+            open_text(path)
+        except OSError as e:
+            log.warning("%s could not be opened: %s", path.name, e)
+            self.tray.notify(f"{path.name} could not be opened. It is in {path.parent}", "LocalFlow")
+
     def open_history(self) -> None:
         if self.history.path.exists():
-            os.startfile(str(self.history.path))
+            self._open_text(self.history.path)
         else:
             self.tray.notify("No history yet.")
 
