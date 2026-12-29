@@ -788,3 +788,15 @@ def test_a_call_without_a_microphone_is_possible(wasapi):
     d = call_mod.Devices()
     d.read()
     assert not d.has_mic and wasapi.open == ["a", "b"]
+
+
+def test_a_call_ends_with_its_live_text_when_speech_recognition_is_stuck(rig):
+    """A dictation holds the speech engine and never gives it back."""
+    rig.engine.own_thread, rig.engine.stuck = True, lambda: True
+    rig.engine.gate.clear()
+    try:
+        rig.play(track(12, *ME), track(12, *CALLER, seed=1))
+        assert "speech recognition did not answer" in rig.text()
+        assert not rig.manager.busy
+    finally:
+        rig.engine.gate.set()

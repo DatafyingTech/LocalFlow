@@ -55,7 +55,13 @@ class SharedEngine:
     def ready(self) -> bool:
         return bool(self._app.ready and not self._app.paused and self._app.engine is not None)
 
+    def stuck(self) -> bool:
+        """The engine does not come back from a dictation."""
+        return bool(getattr(self._app, "stuck", False)) and self._app.engine_lock().locked()
+
     def dictation_waiting(self) -> bool:
+        if getattr(self._app, "stuck", False):
+            return False  # those that wait behind it do not need the engine
         return self._app._queue.qsize() > 0 or self._app.engine_lock().waiting() > 0
 
     def dictating(self) -> bool:

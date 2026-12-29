@@ -20,6 +20,7 @@ import secrets
 import sys
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -51,6 +52,7 @@ SLOW_ASR_MS = 1000.0
 SLOW_CPU_SHARE = 0.25
 # the user is told that a dictation is still being worked on after this long
 PATIENCE_S = 4.0
+STUCK_S, STUCK_PER_S = 30.0, 2.0  # a dictation that takes longer than this, and this for every second of speech, is stuck
 # A card that is busy with a game does not get faster by being kept awake: after so many seconds of work
 # in vain it is left alone for this long each time.
 WAKE_PUSH_S = 1.5
@@ -1410,9 +1412,26 @@ class App:
             log.info("re-pasted last text (%s)", method)
 
     # ------------------------------------------------------------------ pipeline
+    stuck = False  # a dictation has been under way for far too long
+
+    def _got_stuck(self, audio) -> None:
+        """It has taken so long that it will hardly end. The dots must not go on for ever: say so, keep the
+        recording, and write down what every thread is waiting for."""
+        self.stuck = True
+        names = {t.ident: t.name for t in threading.enumerate()}
+        for ident, frame in sys._current_frames().items():
+            where = [f"{Path(f.f_code.co_filename).name}:{line} {f.f_code.co_name}" for f, line in traceback.walk_stack(frame)]
+            log.error("stuck: %s waits in %s", names.get(ident, ident), " < ".join(where[:7]))
+        saved = self._save_failed_audio(audio)
+        self._set_worker_state("error")
+        self._notify_failed("This dictation got stuck. Right-click the dot and choose Restart LocalFlow, then say it again.", saved)
+
     def _worker_loop(self) -> None:
         while True:
             audio, polish, from_handsfree, ahead = self._queue.get()
+            limit = threading.Timer(STUCK_S + STUCK_PER_S * len(audio) / self.recorder.sr, self._got_stuck, (audio,))
+            limit.daemon = True
+            limit.start()
             try:
                 with self._pipe_lock:
                     self._process(audio, polish, from_handsfree, ahead)
@@ -1422,6 +1441,8 @@ class App:
                 self._set_worker_state("error")
                 self._notify_failed("This dictation could not be finished.", saved)
             finally:
+                limit.cancel()
+                self.stuck = False
                 self._queue.task_done()
 
     def _level_for_window(self, title: str) -> str:
@@ -1673,6 +1694,11 @@ class App:
 
         method = self._insert_method()
         self._last_result = (text, res.plain or text)
+        if self.stuck:  # the user has long gone on to something else: nothing is typed there
+            log.warning("a dictation that was stuck has ended after all; it can be pasted")
+            self.tray.notify("Your dictation is ready after all. Shift+Alt+Z pastes it.", "LocalFlow")
+            self._after_state()
+            return
         trailing = bool(icfg.get("handsfree_trailing_space", True)) if from_handsfree else bool(icfg.get("trailing_space", False))
         lead = self._joint(text, method)
         t = time.perf_counter()

@@ -4,6 +4,18 @@ All notable changes to LocalFlow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.3] - unreleased
+
+### Fixed
+
+- **A dictation no longer waits for the clipboard.** LocalFlow keeps what you had copied and puts it back after pasting. When the program it was
+  copied from did not hand it over, the three dots went on for half a minute or longer, and further dictations queued up behind it. Now the
+  text is typed after a moment instead.
+- **A dictation that gets stuck says so.** The dots stop, the recording is kept, and the log says what it was waiting for.
+- **A call gets its transcript even when a dictation is stuck.** It could wait for ever.
+- **The setup works without administrator rights.** On some PCs the download of the speech model stopped with "A required privilege is not held
+  by the client".
+
 ## [LocalFlow Mobile 0.3.0] - 2026-12-29
 
 ### Added

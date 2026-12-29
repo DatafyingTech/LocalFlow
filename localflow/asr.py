@@ -397,7 +397,9 @@ def setup_hf_cache(cfg: dict[str, Any]) -> None:
     os.environ.setdefault("HF_HOME", str(models_dir))
     os.environ.setdefault("HF_HUB_CACHE", str(models_dir / "hub"))
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    # Links need administrator rights on most PCs. The library tries whether it may make them, but with several
+    # files at once it uses the answer before it has it, and the download fails.
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
     _quiet_hub_logging()
     if model_is_cached(cfg):
         # cached: never phone home again, and never stall on a flaky connection
