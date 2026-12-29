@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib.util
 import logging
-import re
 import threading
 import time
 from pathlib import Path
@@ -19,34 +18,18 @@ from typing import Any, Callable
 import numpy as np
 
 from . import cpu, gpu
-from .ahead import FRAME_S, Stopped, Timed, levels, longest_quiet, pause_level
+from .ahead import Stopped, Timed
+from .answers import MIN_HALF_S, MIN_S, SILENT_PEAK, Unsure, in_two, tidy, together, too_much
 from .asr import CPU_APP_THREADS, Engine, Stop, cpu_threads, setup_hf_cache
 
 log = logging.getLogger("localflow.cohere")
 
 VRAM_MB = 650  # measured with transcribe-cpp 0.6.0
-SILENT_PEAK = 1e-3  # what is quieter even after it was made louder is digital silence
-MIN_S = 0.1
-MIN_HALF_S = 1.0  # shorter pieces are not divided
 KEEP_S = 180.0  # Parakeet stays in memory this long after it had to help out
-
-
-class Unsure(Exception):
-    """The model's answer cannot be right. It must not be typed."""
 
 
 def installed() -> bool:
     return importlib.util.find_spec("transcribe_cpp") is not None
-
-
-def too_much(text: str, seconds: float) -> bool:
-    """More words than anybody says in that time (fast speech is 5 a second)."""
-    return len(text.split()) > 6.5 * seconds + 6
-
-
-def tidy(text: str) -> str:
-    """It writes times as "4.30 p.m."."""
-    return re.sub(r"\b(1[0-2]|0?[1-9])\.([0-5]\d)(?=\s*[ap]\.?m\b)", r"\1:\2", text.strip(), flags=re.IGNORECASE)
 
 
 class _Cancel:
@@ -179,23 +162,6 @@ class CohereEngine(Engine):
         if too_much(text, seconds):
             raise Unsure(f"{len(text.split())} words in {seconds:.1f} s")
         return text
-
-
-def together(halves: list[str], at: float) -> Timed:
-    """The text of two halves, the second of which began `at` seconds later."""
-    text = Timed(" ".join(h for h in halves if h))
-    times = [getattr(h, "times", None) if h else [] for h in halves]
-    text.times = None if None in times else [*times[0], *(t + at for t in times[1])]
-    return text
-
-
-def in_two(audio: np.ndarray, sr: int = 16000) -> int:
-    """Where to divide a piece: in the longest pause of its middle half, or at its quietest place there."""
-    lv = levels(audio, sr)
-    first, last = lv.size // 4, lv.size - lv.size // 4
-    a, b = longest_quiet(lv[first:last], pause_level(lv))
-    middle = (a + b) / 2 if b > a else float(np.argmin(lv[first:last]))
-    return int((first + middle) * FRAME_S * sr)
 
 
 class WithParakeet:

@@ -394,6 +394,8 @@ class Ahead:
         with self._busy:
             text, t = self._text, time.monotonic()
             window = np.concatenate(self._got)[text.start - self._first:]
+            if what == "cut":  # a slow processor falls behind; what is too much for one window is for the next
+                window = window[: int(self.max_s * self.sr)]
             end = text.start + window.size
             self._stop, self._running, self._began = self._new_stop(), end, t
             try:
@@ -409,7 +411,7 @@ class Ahead:
             finally:
                 self._running = 0
             took = time.monotonic() - t
-            self._next = now + took * (1 + self.rest)
+            self._next = now + took * (1 + (0 if what == "cut" else self.rest))
         return True
 
     def _due(self) -> str:

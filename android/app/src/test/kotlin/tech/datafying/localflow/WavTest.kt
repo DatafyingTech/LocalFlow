@@ -57,4 +57,15 @@ class WavTest {
         assertEquals(1f, Wav.durationSeconds(32_000), 1e-6f)
         assertEquals(0.25f, Wav.durationSeconds(8_000), 1e-6f)
     }
+
+    @Test
+    fun aGrowingRecordingCanBeReadFromAnyPlace() {
+        val out = WavBuffer()
+        assertEquals(0, out.since(0).size)
+        out.write(byteArrayOf(1, 2, 3, 4, 5, 6), 0, 6)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), out.since(0))
+        assertArrayEquals(byteArrayOf(5, 6), out.since(2))
+        assertEquals(0, out.since(3).size)
+        assertEquals(0, out.since(99).size)
+    }
 }

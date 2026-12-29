@@ -1,0 +1,72 @@
+{
+ "level": "none",
+ "handsfree_level": "none",
+ "rules": true,
+ "spoken_punctuation": true,
+ "remove_fillers": true,
+ "fillers": [
+  "um",
+  "umm",
+  "uh",
+  "uhm",
+  "uhh",
+  "erm",
+  "er",
+  "hmm",
+  "hm",
+  "mhm",
+  "ah"
+ ],
+ "filler_phrases": [],
+ "collapse_repeats": true,
+ "backtrack": true,
+ "backtrack_strong": [
+  "scratch that",
+  "strike that",
+  "no no wait",
+  "no wait",
+  "wait no",
+  "no no",
+  "oops",
+  "I meant to say",
+  "I mean to say",
+  "I meant",
+  "let me rephrase",
+  "correction"
+ ],
+ "backtrack_weak": [
+  "i mean",
+  "actually"
+ ],
+ "press_enter_phrases": [
+  "press enter",
+  "hit enter"
+ ],
+ "auto_lists": true,
+ "list_leadins": [
+  "I need to get",
+  "I need to buy",
+  "I need to pick up",
+  "I need to do",
+  "we need to get",
+  "we need to buy",
+  "the list is",
+  "the items are",
+  "the following",
+  "here is the list",
+  "here's the list",
+  "things to do",
+  "things to get",
+  "things to buy",
+  "shopping list",
+  "to do list",
+  "to-do list",
+  "the steps are",
+  "the options are"
+ ],
+ "dictionary": {
+  "local flow": "LocalFlow"
+ },
+ "snippets": {},
+ "per_app": {}
+}

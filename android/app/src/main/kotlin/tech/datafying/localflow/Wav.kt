@@ -56,12 +56,21 @@ class WavBuffer : ByteArrayOutputStream(Wav.HEADER_SIZE + 320_000) {
     val bytes: ByteArray get() = buf
 
     /** Nothing more is added after this, not even by a microphone that answers late. */
+    @Synchronized
     override fun close() {
         closed = true
         Wav.header(pcmSize).copyInto(buf)
     }
 
+    @Synchronized
     override fun write(b: ByteArray, off: Int, len: Int) {
         if (!closed) super.write(b, off, len)
+    }
+
+    /** The samples from the [first] on, 16 bits each. For whoever listens while somebody still speaks. */
+    @Synchronized
+    fun since(first: Int): ByteArray {
+        val from = Wav.HEADER_SIZE + first * 2
+        return if (from >= count) ByteArray(0) else buf.copyOfRange(from, count)
     }
 }

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,9 +24,13 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
@@ -50,6 +55,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Boolean extra: scroll to and highlight the PC-connection card (the dot sends this when nothing is set up). */
         const val EXTRA_SHOW_CONNECTION = "tech.datafying.localflow.extra.SHOW_CONNECTION"
+        /** The same for the card with the phone's own speech model. */
+        const val EXTRA_SHOW_WHERE = "tech.datafying.localflow.extra.SHOW_WHERE"
+        private const val MODEL_POLL_MS = 1000L
     }
 
     private lateinit var settings: Settings
@@ -67,6 +75,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var showOnlyNote: TextView
     private lateinit var recentInsertions: LinearLayout
     private var pc: SetupStatus.Pc = SetupStatus.Pc.Unknown
+    private lateinit var download: ModelDownload
+    private var model: ModelDownload.State = ModelDownload.State.Missing
+    private val pollModel = Runnable { refreshModel() }
     /** All permissions are granted, but the user wants to see the list. */
     private var showPermissions = false
     /** The same for the address and the token once the PC answers. */
@@ -81,6 +92,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         keepClearOfSystemBars()
         settings = Settings(this)
+        download = ModelDownload(applicationContext, settings)
+        settings.keepWhere()
 
         serverUrl = findViewById(R.id.serverUrl)
         token = findViewById(R.id.token)
@@ -128,6 +141,8 @@ class MainActivity : AppCompatActivity() {
             refreshPermissions()
         }
 
+        setUpWhere()
+
         showDot.setOnCheckedChangeListener { _, on -> onShowDotToggled(on) }
         // OverlayService listens to the preference and re-evaluates the dot at once.
         bindSwitch(R.id.showOnlyWhenTyping, settings.showOnlyWhenTyping) { settings.showOnlyWhenTyping = it }
@@ -154,28 +169,128 @@ class MainActivity : AppCompatActivity() {
             "LocalFlow for Android ${BuildConfig.VERSION_NAME} · API contract v1"
 
         if (intent?.getBooleanExtra(EXTRA_SHOW_CONNECTION, false) == true) highlightConnection()
+        if (intent?.getBooleanExtra(EXTRA_SHOW_WHERE, false) == true) highlight(findViewById(R.id.whereCard)) {}
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_SHOW_CONNECTION, false)) highlightConnection()
+        if (intent.getBooleanExtra(EXTRA_SHOW_WHERE, false)) highlight(findViewById(R.id.whereCard)) {}
     }
 
     /** Scroll the connection card into view, flash it, and put the caret in the empty field. */
     private fun highlightConnection() {
         showConnection = true
         foldConnection()
-        connectionCard.post {
-            var p = connectionCard.parent
-            while (p != null && p !is ScrollView) p = p.parent
-            (p as? ScrollView)?.smoothScrollTo(0, connectionCard.top - p.paddingTop / 2)
-            connectionCard.foreground = ContextCompat.getDrawable(this, R.drawable.card_highlight)
-            connectionCard.postDelayed({ connectionCard.foreground = null }, HIGHLIGHT_MS)
+        highlight(connectionCard) {
             if (serverUrl.text.isNullOrBlank()) serverUrl.requestFocus() else if (token.text.isNullOrBlank()) token.requestFocus()
         }
     }
 
+    private fun highlight(card: View, then: () -> Unit) = card.post {
+        var p = card.parent
+        while (p != null && p !is ScrollView) p = p.parent
+        (p as? ScrollView)?.smoothScrollTo(0, card.top - p.paddingTop / 2)
+        card.foreground = ContextCompat.getDrawable(this, R.drawable.card_highlight)
+        card.postDelayed({ card.foreground = null }, HIGHLIGHT_MS)
+        then()
+    }
+
+    // ------------------------------------------------------------------ who writes it down
+    private fun setUpWhere() {
+        findViewById<RadioButton>(R.id.modelAccurate).text = getString(R.string.model_accurate, ModelDownload.gigabytes(SpeechModel.ACCURATE.bytes))
+        findViewById<RadioButton>(R.id.modelFast).text = getString(R.string.model_fast, ModelDownload.gigabytes(SpeechModel.FAST.bytes))
+        findViewById<RadioGroup>(R.id.where).apply {
+            check(when (settings.where) {
+                Settings.Where.PHONE -> R.id.wherePhone
+                Settings.Where.PC -> R.id.wherePc
+                Settings.Where.EITHER -> R.id.whereEither
+            })
+            setOnCheckedChangeListener { _, id ->
+                settings.where = when (id) {
+                    R.id.wherePhone -> Settings.Where.PHONE
+                    R.id.wherePc -> Settings.Where.PC
+                    else -> Settings.Where.EITHER
+                }
+                refreshModel()
+                if (settings.where != Settings.Where.PHONE && settings.serverUrl.isNotBlank()) askPc()
+            }
+        }
+        findViewById<RadioGroup>(R.id.model).apply {
+            check(if (settings.speechModel == SpeechModel.FAST) R.id.modelFast else R.id.modelAccurate)
+            setOnCheckedChangeListener { _, id ->
+                settings.speechModel = if (id == R.id.modelFast) SpeechModel.FAST else SpeechModel.ACCURATE
+                refreshModel()
+            }
+        }
+        findViewById<Button>(R.id.modelButton).setOnClickListener { onModelButton() }
+        findViewById<Button>(R.id.modelDelete).setOnClickListener {
+            val which = settings.speechModel
+            AlertDialog.Builder(this).setMessage(getString(R.string.model_delete_ask, ModelDownload.gigabytes(which.bytes)))
+                .setPositiveButton(R.string.btn_delete_model) { _, _ -> which.delete(this); refreshModel() }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
+
+    private fun onModelButton() {
+        val which = settings.speechModel
+        if (model is ModelDownload.State.Loading) {
+            download.cancel(which)
+            refreshModel()
+            return
+        }
+        fun begin(mobileData: Boolean) {
+            download.start(which, mobileData)?.let(::toast)
+            refreshModel()
+        }
+        val network = getSystemService(ConnectivityManager::class.java).activeNetwork
+        if (network == null || download.onWifi()) {
+            begin(false)
+            return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.mobile_title)
+            .setMessage(getString(R.string.mobile_text, ModelDownload.gigabytes(which.bytes)))
+            .setPositiveButton(R.string.mobile_wait) { _, _ -> begin(false) }
+            .setNegativeButton(R.string.mobile_yes) { _, _ -> begin(true) }.show()
+    }
+
+    /** Shows how the chosen model stands, and looks again while something is going on. */
+    private fun refreshModel() {
+        val where = settings.where
+        val which = settings.speechModel
+        connectionCard.removeCallbacks(pollModel)
+        model = download.state(which)
+        val now = model
+        findViewById<View>(R.id.modelBody).visibility = if (where == Settings.Where.PC) View.GONE else View.VISIBLE
+        connectionCard.visibility = if (where == Settings.Where.PHONE) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.whereNote).setText(when (where) {
+            Settings.Where.PHONE -> R.string.where_phone_note
+            Settings.Where.PC -> R.string.where_pc_note
+            Settings.Where.EITHER -> R.string.where_either_note
+        })
+        findViewById<TextView>(R.id.modelStatus).text = when (now) {
+            is ModelDownload.State.Loading -> getString(
+                if (now.waiting) R.string.model_waiting else R.string.model_loading,
+                ModelDownload.gigabytes(now.done), ModelDownload.gigabytes(now.total),
+            )
+            is ModelDownload.State.Failed -> now.message
+            ModelDownload.State.Checking -> getString(R.string.model_checking)
+            ModelDownload.State.Ready -> getString(R.string.model_ready)
+            ModelDownload.State.Missing -> getString(R.string.model_missing_note)
+        }
+        findViewById<ProgressBar>(R.id.modelProgress).apply {
+            visibility = if (now is ModelDownload.State.Loading) View.VISIBLE else View.GONE
+            if (now is ModelDownload.State.Loading) progress = (1000 * now.done / maxOf(1, now.total)).toInt()
+        }
+        findViewById<Button>(R.id.modelButton).apply {
+            visibility = if (now == ModelDownload.State.Ready || now == ModelDownload.State.Checking) View.GONE else View.VISIBLE
+            setText(if (now is ModelDownload.State.Loading) R.string.btn_cancel_download else R.string.btn_download)
+        }
+        findViewById<View>(R.id.modelDelete).visibility = if (now == ModelDownload.State.Ready) View.VISIBLE else View.GONE
+        if (now is ModelDownload.State.Loading || now == ModelDownload.State.Checking) connectionCard.postDelayed(pollModel, MODEL_POLL_MS)
+        refreshHeadline()
+    }
     /** The page scrolls under the bars; its first and last lines, and the keyboard, stay clear of them. */
     private fun keepClearOfSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -238,7 +353,7 @@ class MainActivity : AppCompatActivity() {
             if (!SysSettings.canDrawOverlays(this@MainActivity)) add("display over other apps")
             if (!InsertionService.isEnabled(this@MainActivity)) add("accessibility service")
         }
-        val h = SetupStatus.of(settings.serverUrl.isNotBlank() && settings.token.isNotBlank(), missing, showDot.isChecked, pc)
+        val h = SetupStatus.of(settings.hasPc, missing, showDot.isChecked, pc, settings.where, model)
         findViewById<DotView>(R.id.statusDot).apply {
             motion.speed = DotView.animationScale(context)
             show(h.mark)
@@ -265,8 +380,14 @@ class MainActivity : AppCompatActivity() {
         val canShow = settings.showDot && SysSettings.canDrawOverlays(this)
         if (canShow && !OverlayService.isRunning) OverlayService.start(this)
         setDotSwitch(canShow)
-        if (settings.serverUrl.isNotBlank()) askPc()
+        refreshModel()
+        if (settings.where != Settings.Where.PHONE && settings.serverUrl.isNotBlank()) askPc()
         refreshHeadline()
+    }
+
+    override fun onPause() {
+        connectionCard.removeCallbacks(pollModel)
+        super.onPause()
     }
 
     /** Sets the switch without firing [onShowDotToggled]. */

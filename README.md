@@ -8,11 +8,13 @@
 
 **It also turns recordings into text with a right-click, and captions your calls while they happen.**
 
-A free, private, GPU-accelerated voice dictation app for Windows.
-Everything runs on your own machine. No account, no subscription, no cloud, no word limits.
+Free, private voice dictation for Windows PCs, laptops and Android phones.
+Everything runs on your own device. No account, no subscription, no cloud, no word limits.
 
-**Want it on your PC?** [Which version do you need?](#which-version-do-you-need) · [Install](#install) · [Everything it can do](#everything-it-can-do) ·
-[Right-click a file to transcribe it](#transcribe-a-file) · [Caption a call](#caption-a-call) · [Use it from your phone](#from-your-phone)
+**Get it:** [LocalFlow for PC](#the-full-version) · [LocalFlow Lite for laptops](#localflow-lite) · [LocalFlow Mobile for Android](#localflow-mobile)
+
+[Which one do you need?](#which-version-do-you-need) · [Install](#install) · [Everything it can do](#everything-it-can-do) ·
+[Right-click a file to transcribe it](#transcribe-a-file) · [Caption a call](#caption-a-call) · [Use it from your phone](#localflow-mobile)
 
 [![Tests](https://github.com/DatafyingTech/LocalFlow/actions/workflows/tests.yml/badge.svg)](https://github.com/DatafyingTech/LocalFlow/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -54,21 +56,23 @@ It works in **any** app that accepts typed text — browser, Slack, Word, VS Cod
 | **[Lists, steps and letters](#things-you-can-just-say)** | Bullets, numbers, a greeting and a signature on their own lines | Just say it |
 | **[Your own words and phrases](#making-it-yours)** | Names spelled right, and a spoken phrase that becomes a whole text | `dictionary` and `snippets` in `config.yaml` |
 | **Get your last text back** | It is pasted again | **Shift+Alt+Z** |
-| **[Dictate on your phone](#from-your-phone)** | The same dot on Android. Your own PC does the work | Install the Android app |
+| **[Dictate on your phone](#localflow-mobile)** | The same dot on Android. Works by itself, no PC needed | [Download the app](https://github.com/DatafyingTech/LocalFlow/releases/download/mobile/LocalFlow-Mobile.apk) |
 | **Free the memory for a game** | Everything it uses, back in one click | Right-click the dot → **Pause LocalFlow (frees memory)** |
 
 ### Which version do you need?
 
-| | **LocalFlow** (the full version) | **LocalFlow Lite** |
-|---|---|---|
-| **For** | PCs with an **NVIDIA graphics card** with 4 GB of video memory or more, such as a gaming desktop | **Laptops**, office PCs, and everything else without one |
-| **What it does** | Everything in the list above | The same |
-| **Speech recognition** | The larger, more accurate model | A compact model that needs no graphics card. It makes more mistakes, above all when people nearby talk loudly |
-| **Your text appears** | In under 0.2 seconds | Usually in about a second |
-| **Installing** | A few steps, about 3 GB to download | One ZIP and a double-click, about 1 GB to download, no administrator rights |
-| **Get it** | **[Install the full version](#install)** | **[Download LocalFlow Lite](https://github.com/DatafyingTech/LocalFlow/releases/latest/download/LocalFlow-Lite.zip)**, then [three steps](#localflow-lite) |
+LocalFlow comes in three parts. Each works by itself, and you can use them side by side.
 
-**Not sure?** Press **Ctrl+Shift+Esc**, open **Performance** and click **GPU**. If the name at the top right begins with
+| | **LocalFlow** | **LocalFlow Lite** | **LocalFlow Mobile** |
+|---|---|---|---|
+| **For** | PCs with an **NVIDIA graphics card** with 4 GB of video memory or more, such as a gaming desktop | **Laptops**, office PCs, and every other Windows PC | **Android phones** |
+| **What it does** | Everything in the list above | The same | Dictation into any app, with the same dot and the same rules for punctuation, corrections and lists |
+| **Speech recognition** | The larger, more accurate model | A compact model that needs no graphics card. It makes more mistakes, above all when people nearby talk loudly | The larger model, or the compact one for older phones |
+| **Your text appears** | In under 0.2 seconds | Usually in about a second | Usually in about a second |
+| **Installing** | A few steps, about 3 GB to download | One ZIP and a double-click, about 1 GB to download, no administrator rights | One link, then one download of about 1 GB inside the app |
+| **Get it** | **[Install LocalFlow](#install)** | **[Download LocalFlow Lite](https://github.com/DatafyingTech/LocalFlow/releases/latest/download/LocalFlow-Lite.zip)**, then [three steps](#localflow-lite) | **[Download LocalFlow Mobile](https://github.com/DatafyingTech/LocalFlow/releases/download/mobile/LocalFlow-Mobile.apk)** on the phone, then [five steps](#localflow-mobile) |
+
+**Not sure which one for your PC?** Press **Ctrl+Shift+Esc**, open **Performance** and click **GPU**. If the name at the top right begins with
 NVIDIA, take the full version. In all other cases, take Lite.
 
 ### Why not just use a cloud dictation app?
@@ -117,9 +121,9 @@ what you can dictate. LocalFlow does the same job entirely on your own computer.
 - **A dot, not a window.** A small status dot you can drag anywhere. It never steals focus from
   whatever you're typing into.
 - **Your words stay yours.** A local history file you own, and nothing else. No telemetry at all.
-- **Works from your phone (optional).** An Android app puts the same dot on your phone screen. It
-  sends your voice to your own PC over Tailscale and types the result into whatever app you are in.
-  Your desktop does the work; nothing goes to anyone else's server.
+- **Works on your phone, also without a PC.** An Android app puts the same dot on your phone screen and
+  types into whatever app you are in. The phone does the work itself, even in flight mode, or your own PC
+  does it over Tailscale. Nothing goes to anyone else's server.
 
 ---
 
@@ -617,7 +621,7 @@ with keystroke typing, and in chat apps only what you clearly announce as a list
 Nothing you say or type is transmitted anywhere. There is no account, no telemetry, no crash
 reporting, no update check, and no analytics of any kind. LocalFlow opens no listening socket
 unless you turn on phone access, and then only on the local machine for Tailscale to reach
-(see [From your phone](#from-your-phone)).
+(see [LocalFlow Mobile](#localflow-mobile)).
 
 Everything it writes by default lives in the LocalFlow folder:
 
@@ -740,9 +744,30 @@ synthetic input. Use it for chat, and if a game's rules forbid any synthetic inp
 
 ---
 
-## From your phone
+## LocalFlow Mobile
 
-The Android app is a floating dot, like the desktop one, that dictates through your PC.
+LocalFlow for Android phones is a floating dot, like the desktop one. **It needs no PC and no account**, and once it is set
+up no internet either.
+
+1. **Download.** On your Android phone, open
+   **[this link](https://github.com/DatafyingTech/LocalFlow/releases/download/mobile/LocalFlow-Mobile.apk)**.
+2. **Install.** Open the downloaded file. Android asks whether your browser may install apps: allow it, go back
+   and tap **Install**. If Google Play Protect asks, choose **Install anyway**.
+3. **Get the speech model.** Open LocalFlow and tap **Download** (about 1 GB, once, over Wi-Fi).
+4. **Allow five things.** The app lists them; tap **Open** next to each: microphone, display over other apps,
+   accessibility service (it does the typing), notifications, and running in the background.
+5. **Talk.** Switch on **Show the dot**. Tap into any text field, tap the dot, talk, and tap the ✓.
+
+**If something is blocked**
+
+- *The accessibility switch is grey or says "Restricted setting":* open Settings → Apps → LocalFlow, tap **⋮** at the
+  top right, choose **Allow restricted settings**, and try again. Android does this to every app that is not from a store.
+- *Samsung refuses to install it:* switch off **Auto Blocker** under Settings → Security and privacy, install, and switch
+  it on again.
+
+You need Android 8 or newer, a 64-bit phone and about 1.5 GB of free storage. With less than 8 GB of memory,
+choose the *Faster* speech model. **To update,** open the same link again: it always gives the newest version, and
+your settings stay. It is also the link to send to a friend.
 
 ![The dot on Android in each of its states](docs/images/android-dot.png)
 
@@ -754,33 +779,26 @@ The Android app is a floating dot, like the desktop one, that dictates through y
 - The text is typed at the cursor of whatever field is focused, in any app. If an app blocks
   that, it goes to the clipboard and you paste it.
 
-**How it connects.** The phone talks to a small API on the PC over
-[Tailscale](https://tailscale.com), a private network between your own devices that works from
-anywhere with a signal. The PC transcribes and cleans exactly as it does for the desktop hotkey,
-so quality is identical. Round trip from LTE measured at about 40 ms plus the usual processing,
-so well under a second per phrase.
-
-**Setup, in order:**
+**Or let your PC do the work.** Choose *My PC* in the app, or *My PC, or this phone when the PC is away*. The
+phone then talks to a small API on the PC over [Tailscale](https://tailscale.com), a private network between
+your own devices that works from anywhere with a signal. The PC transcribes and cleans exactly as it does for
+the desktop hotkey, with your own dictionary and snippets.
 
 1. Install Tailscale on the PC and on the phone, signed in with the **same** account.
 2. On the PC, right-click the dot and turn on **Enable phone access**, then open **Phone setup**
    and press **Copy setup line**.
-3. Install the Android app from the [Releases page](https://github.com/DatafyingTech/LocalFlow/releases)
-   (the `.apk` asset of the latest `android-v*` release), open it, and press **Paste setup line**.
-4. Grant the four permissions the app asks for, in the order it asks: microphone, display over
-   other apps, the LocalFlow accessibility service, and notifications.
-5. Switch on **Show the dot**.
+3. In the Android app press **Paste setup line**.
 
 The full guide, with the exact Settings paths on Samsung and stock Android and a
 troubleshooting list, is in [docs/ANDROID.md](docs/ANDROID.md). The API the phone uses is
 documented in [docs/API.md](docs/API.md), so you can build your own client.
 
-**What this changes about privacy.** With phone access on, audio travels between your phone and
+**What this changes about privacy.** When the phone does the work, what you say never leaves it. With phone access on, audio travels between your phone and
 your PC through Tailscale, which is encrypted end to end and never sees the content. The PC API
 listens only on the local machine and is reachable only through that tunnel, with a token the PC
 generates. So the promise becomes "never leaves your own devices" rather than "never leaves this
-machine". Phone access is off by default. If the PC is asleep or off, the phone cannot dictate;
-it says so instead of failing silently.
+machine". Phone access is off by default. If the PC is asleep or off, the phone says so, or takes over
+itself if you chose that.
 
 **iPhone** is not supported. iOS keyboard extensions cannot draw a floating dot or type into
 other apps the way Android's accessibility services can.

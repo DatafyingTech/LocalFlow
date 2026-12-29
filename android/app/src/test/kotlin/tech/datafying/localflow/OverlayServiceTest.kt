@@ -57,6 +57,30 @@ class OverlayServiceTest {
     }
     private val box = Box()
 
+    /** The speech model on the phone. */
+    private class Phone : PhoneSpeech {
+        var there = true
+        @Volatile var fails: ApiClient.ApiException? = null
+        val begun = java.util.concurrent.CopyOnWriteArrayList<WavBuffer>()
+        val dropped = java.util.concurrent.CopyOnWriteArrayList<WavBuffer>()
+        val written = java.util.concurrent.CopyOnWriteArrayList<WavBuffer>()
+        @Volatile var warmed = 0
+        @Volatile var closed = false
+        @Volatile var takesMs = 0L
+        override fun available() = there
+        override fun warm() { warmed++ }
+        override fun begin(audio: WavBuffer) { begun += audio }
+        override fun drop(audio: WavBuffer) { dropped += audio }
+        override fun close() { closed = true }
+        override fun dictate(audio: WavBuffer, app: String?, lineBreaks: Boolean): ApiClient.Dictation {
+            written += audio
+            Thread.sleep(takesMs)
+            fails?.let { throw it }
+            return ApiClient.Dictation("From the phone.", "from the phone", "none", false, false, false, audio.seconds.toDouble(), 1.0)
+        }
+    }
+    private val phone = Phone()
+
     @Before
     fun setUp() {
         ShadowSettings.setCanDrawOverlays(true)
@@ -81,11 +105,14 @@ class OverlayServiceTest {
         InsertionService.instance = Robolectric.buildService(InsertionService::class.java).get()
         InsertionService.fieldForTests = box
         InsertionService.canType = true
+        PhoneEngine.forTests = phone
     }
 
     @After
     fun tearDown() {
         service.destroy()
+        assertTrue("the speech model was not closed", phone.closed)
+        PhoneEngine.forTests = null
         InsertionService.instance = null
         InsertionService.fieldForTests = null
         InsertionService.canType = false
@@ -337,6 +364,7 @@ class OverlayServiceTest {
 
     @Test
     fun `without a PC nothing is recorded and the mark tells again on a tap`() {
+        Settings(app).where = Settings.Where.PC
         Settings(app).token = ""
         start()
         touch(MotionEvent.ACTION_DOWN)
@@ -350,5 +378,132 @@ class OverlayServiceTest {
         touch(MotionEvent.ACTION_UP)
         assertEquals(said + 1, ShadowToast.shownToastCount())
         assertEquals(State.IDLE, dot.motion.state)
+    }
+
+    // ------------------------------------------------------------------ the phone's own speech model
+    private fun dictateOnce() {
+        touch(MotionEvent.ACTION_DOWN)
+        pass(600)
+        pass(1200)
+        touch(MotionEvent.ACTION_UP)
+    }
+
+    @Test
+    fun `on the phone alone the PC is never asked`() {
+        Settings(app).where = Settings.Where.PHONE
+        start()
+        dictateOnce()
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals("From the phone.", box.text)
+        assertEquals("listened to while it grew", phone.written, phone.begun)
+        assertEquals("not even to wake it", null, pc.takeRequest(100, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun `it works without any PC set up`() {
+        Settings(app).serverUrl = ""
+        Settings(app).token = ""
+        start()
+        dictateOnce()
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals("From the phone.", box.text)
+    }
+
+    @Test
+    fun `whoever had connected a PC goes on using it`() {
+        start()
+        dictateOnce()
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals("Hello.", box.text)
+        assertTrue(phone.begun.isEmpty() && phone.warmed == 0)
+    }
+
+    @Test
+    fun `the PC while it answers`() {
+        Settings(app).where = Settings.Where.EITHER
+        start()
+        dictateOnce()
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals("Hello.", box.text)
+        assertTrue(phone.written.isEmpty())
+        until("what the phone heard is forgotten") { phone.dropped.size == 1 }
+    }
+
+    @Test
+    fun `the phone when the PC fails`() {
+        Settings(app).where = Settings.Where.EITHER
+        dictate = MockResponse().setResponseCode(503).setBody("""{"error":"busy"}""")
+        start()
+        dictateOnce()
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals("From the phone.", box.text)
+        assertEquals("nothing is sent twice", 1, phone.written.size)
+    }
+
+    @Test
+    fun `the phone does not wait long for a PC that has gone to sleep`() {
+        Settings(app).where = Settings.Where.EITHER
+        dictate = MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE)
+        start()
+        dictateOnce()
+        val since = System.nanoTime()
+        while (dot.motion.state != State.DONE && System.nanoTime() - since < 15_000_000_000) pass(20)
+        assertEquals("From the phone.", box.text)
+    }
+
+    @Test
+    fun `switching the dot off while it is writing loses nothing`() {
+        Settings(app).where = Settings.Where.PHONE
+        phone.takesMs = 400
+        start()
+        dictateOnce()
+        until("it is writing") { phone.written.size == 1 }
+        service.destroy()
+        val clips = app.getSystemService(android.content.ClipboardManager::class.java)
+        until("the text is copied") { clips.primaryClip?.getItemAt(0)?.text == "From the phone." }
+        assertEquals("and not typed", "", box.text)
+        service = Robolectric.buildService(OverlayService::class.java).create()     // for tearDown
+    }
+
+    @Test
+    fun `emptying the PC's address does not change who writes`() {
+        start()
+        Settings(app).token = ""
+        assertEquals(Settings.Where.PC, Settings(app).where)
+    }
+
+    @Test
+    fun `without a model setup opens and nothing is recorded`() {
+        Settings(app).where = Settings.Where.PHONE
+        phone.there = false
+        start()
+        dictateOnce()
+        assertEquals(State.ERROR, dot.motion.state)
+        assertTrue(shadowOf(app).nextStartedActivity.getBooleanExtra(MainActivity.EXTRA_SHOW_WHERE, false))
+        assertTrue(phone.begun.isEmpty())
+    }
+
+    @Test
+    fun `a model that fails keeps the recording for a tap`() {
+        Settings(app).where = Settings.Where.PHONE
+        phone.fails = ApiClient.ApiException(ApiClient.Kind.PHONE, "did not work")
+        start()
+        dictateOnce()
+        until("the red mark") { dot.motion.state == State.ERROR }
+        phone.fails = null
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_UP)
+        until("done") { dot.motion.state == State.DONE }
+        assertEquals("From the phone.", box.text)
+        assertEquals(phone.written[0], phone.written[1])
+    }
+
+    @Test
+    fun `a recording thrown away is not listened to any longer`() {
+        Settings(app).where = Settings.Where.PHONE
+        holdAndRelease(-150f)
+        pass(100)
+        assertEquals(phone.begun, phone.dropped)
+        assertTrue(phone.written.isEmpty() && phone.begun.size == 1)
     }
 }

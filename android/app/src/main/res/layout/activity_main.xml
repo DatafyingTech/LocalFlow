@@ -60,6 +60,92 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/whereCard"
+                style="@style/Card">
+
+                <TextView style="@style/Line.Heading" android:text="@string/section_where" />
+
+                <RadioGroup
+                    android:id="@+id/where"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="8dp">
+
+                    <RadioButton
+                        android:id="@+id/wherePhone"
+                        style="@style/Pick"
+                        android:text="@string/where_phone" />
+
+                    <RadioButton
+                        android:id="@+id/wherePc"
+                        style="@style/Pick"
+                        android:text="@string/where_pc" />
+
+                    <RadioButton
+                        android:id="@+id/whereEither"
+                        style="@style/Pick"
+                        android:text="@string/where_either" />
+                </RadioGroup>
+
+                <TextView
+                    android:id="@+id/whereNote"
+                    style="@style/Line.Soft" />
+
+                <LinearLayout
+                    android:id="@+id/modelBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView style="@style/Line.Label" android:text="@string/label_model" />
+
+                    <RadioGroup
+                        android:id="@+id/model"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+
+                        <RadioButton
+                            android:id="@+id/modelAccurate"
+                            style="@style/Pick"
+                            android:text="@string/model_accurate" />
+
+                        <RadioButton
+                            android:id="@+id/modelFast"
+                            style="@style/Pick"
+                            android:text="@string/model_fast" />
+                    </RadioGroup>
+
+                    <TextView
+                        android:id="@+id/modelStatus"
+                        style="@style/Line.Soft"
+                        android:accessibilityLiveRegion="polite"
+                        android:paddingTop="8dp" />
+
+                    <ProgressBar
+                        android:id="@+id/modelProgress"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:max="1000"
+                        android:progressTint="@color/accent"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/modelButton"
+                        style="@style/Press.Filled"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/btn_download" />
+
+                    <Button
+                        android:id="@+id/modelDelete"
+                        style="@style/Press.Quiet"
+                        android:text="@string/btn_delete_model"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/connectionCard"
                 style="@style/Card">
 
