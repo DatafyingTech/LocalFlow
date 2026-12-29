@@ -272,6 +272,8 @@ def _clip_set(text: str) -> bool:
     return False
 
 
+CLIPBOARD_S = 1.5  # so long the clipboard may take to be read; then the text is typed
+TYPE_AT_ONCE = 20
 _seen: tuple[int, str | clipboard.Formats | None] | None = None  # (sequence number, content) of the clipboard
 _looking = threading.Lock()
 
@@ -284,6 +286,9 @@ def _clip_number() -> int:
 def look_at_clipboard() -> None:
     """Read the clipboard in the background while the text is still being made. inject() has to put it
     back afterwards, and reading it can take long: some programs only make the data when it is asked for."""
+
+    if _looking.locked():
+        return  # the last look is not over: another one would only queue up behind it
 
     def look() -> None:
         global _seen
@@ -299,12 +304,44 @@ def look_at_clipboard() -> None:
     threading.Thread(target=look, name="clipboard", daemon=True).start()
 
 
+class ClipboardStuck(Exception):
+    """Whoever put something on the clipboard does not hand it over. Windows waits 30 s for each format of it."""
+
+
 def _clip_before() -> str | clipboard.Formats | None:
-    """What is on the clipboard now, from the last look if it has not changed since."""
+    """What is on the clipboard now, from the last look if it has not changed since. Raises ClipboardStuck."""
     global _seen
-    with _looking:
-        seen, _seen = _seen, None
-        return seen[1] if seen is not None and seen[0] == _clip_number() else _clip_read()
+    if not _looking.acquire(timeout=CLIPBOARD_S):
+        raise ClipboardStuck
+    seen, _seen = _seen, None
+    if seen is not None and seen[0] == _clip_number():
+        _looking.release()
+        return seen[1]
+    got: list[str | clipboard.Formats | None] = []
+
+    def read() -> None:
+        try:
+            got.append(_clip_read())
+        finally:
+            _looking.release()
+
+    thread = threading.Thread(target=read, name="clipboard", daemon=True)
+    thread.start()
+    thread.join(CLIPBOARD_S)
+    if thread.is_alive():
+        raise ClipboardStuck
+    return got[0] if got else None
+
+
+def type_out(text: str) -> bool:
+    """Type the text without the clipboard. Line breaks become spaces: as keys they would send a message."""
+    units = [unit for char in " ".join(text.split("\n")) for unit in _utf16_units(char)]
+    ok = True
+    for i in range(0, len(units), TYPE_AT_ONCE):
+        keys = [_key_input(flags=up, unicode_char=unit) for unit in units[i: i + TYPE_AT_ONCE] for up in (0, KEYEVENTF_KEYUP)]
+        ok = _send(*keys) and ok
+        time.sleep(0.01)  # some programs lose keys that come faster
+    return ok
 
 
 def _press_enter() -> None:
@@ -388,11 +425,19 @@ def inject(
                 log.error("type() failed: %s; falling back to paste", e)
 
         t = [time.perf_counter()]
-        prev = _clip_before()
-        t.append(time.perf_counter())
-        if not _clip_set(text):
-            log.error("could not set clipboard")
-            return False
+        try:
+            prev = _clip_before()
+            t.append(time.perf_counter())
+            free = _clip_set(text)
+        except ClipboardStuck:
+            free = False
+        if not free:
+            log.warning("the clipboard cannot be used now (another program holds it), so the text is typed")
+            ok = type_out(text)
+            if press_enter:
+                time.sleep(max(enter_delay_ms, 20) / 1000)
+                _press_enter()
+            return ok
         t.append(time.perf_counter())
         time.sleep(0.03)  # let the clipboard settle before the target app reads it
         try:

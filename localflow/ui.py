@@ -254,7 +254,10 @@ class FlowBar:
             log.error("tkinter unavailable, Flow Bar disabled: %s", e)
             return
         sharp_on_scaled_displays()
-        self._build(tk.Tk())
+        root = tk.Tk()
+        # without a console an error in a menu entry or a click would be gone
+        root.report_callback_exception = lambda *error: log.error("a click failed", exc_info=error)
+        self._build(root)
         self._place_initial()
         self._paint()
         if self.enabled:

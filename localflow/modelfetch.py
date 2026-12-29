@@ -99,7 +99,8 @@ def fetch(cfg: dict[str, Any], model: Model) -> bool:
     log.info("downloading %s (%s, one time)", model.repo, model.size)
     done = subprocess.run(
         [sys.executable, "-c", _FETCH, model.repo, model.revision, str(_repo_dir(cfg, model.repo).parent), *model.files],
-        env={**os.environ, "HF_HUB_OFFLINE": "0", "HF_HUB_DISABLE_TELEMETRY": "1", "HF_HUB_DISABLE_PROGRESS_BARS": "1"},
+        env={**os.environ, "HF_HUB_OFFLINE": "0", "HF_HUB_DISABLE_TELEMETRY": "1", "HF_HUB_DISABLE_PROGRESS_BARS": "1",
+             "HF_HUB_DISABLE_SYMLINKS": "1"},
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace",
         creationflags=NO_WINDOW if sys.platform == "win32" else 0,
     )

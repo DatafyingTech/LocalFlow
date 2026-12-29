@@ -95,3 +95,45 @@ def test_a_picture_is_put_back_after_a_paste(monkeypatch):
     assert inject.inject("dictated", restore_ms=50)
     time.sleep(0.3)
     assert on_it == ["dictated"] and back == [picture]
+
+
+OWN_STATION = IN_A_STATION_OF_ITS_OWN.split("from localflow import clipboard as c, inject")[0]
+SOMEBODY_ELSE = OWN_STATION + r'''
+import time
+user32.CreateWindowExW.restype = wintypes.HWND
+user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+user32.OpenClipboard.argtypes = [wintypes.HWND]
+window = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+assert user32.OpenClipboard(window) and user32.EmptyClipboard()
+user32.SetClipboardData(8, None)  # a picture, to be made when somebody asks for it ...
+user32.CloseClipboard()
+print("offered", flush=True)
+time.sleep(60)  # ... and never made
+'''
+A_DICTATION = OWN_STATION + r'''
+import os, subprocess, time
+owner = subprocess.Popen([sys.executable, "-c", sys.argv[1]], stdout=subprocess.PIPE, text=True)
+try:
+    assert owner.stdout.readline().strip() == "offered"
+    from localflow import inject
+    typed = []
+    inject.type_out = lambda text: typed.append(text) or True
+    inject.wait_modifiers_released = lambda: True
+    inject.look_at_clipboard()
+    t = time.perf_counter()
+    assert inject.inject("dictated") and typed == ["dictated"]
+    assert time.perf_counter() - t < 5
+    print("fine", flush=True)
+finally:
+    owner.kill()
+sys.stdout.flush()
+os._exit(0)  # the look that is still under way would hold up a normal end
+'''
+
+
+def test_a_program_that_never_delivers_does_not_hold_up_a_dictation():
+    root = Path(inject.__file__).resolve().parent.parent
+    done = subprocess.run([sys.executable, "-c", A_DICTATION, SOMEBODY_ELSE], cwd=root, capture_output=True, text=True, timeout=60)
+    if done.stdout.strip() in ("no station", "no desktop"):
+        pytest.skip("this session may not make a window station")
+    assert done.stdout.strip() == "fine", done.stdout + done.stderr

@@ -218,3 +218,59 @@ def test_what_separates_two_dictations_is_not_pasted_again(monkeypatch):
     clip = Clip(monkeypatch)
     assert inject.inject("Thank you.", lead=" ")
     assert clip.sent[1] == ("v", " Thank you.") and inject.last_text() == "Thank you."
+
+
+# ---------------------------------------------------------------- a clipboard that does not answer
+def held(monkeypatch):
+    """Another program offers something and does not hand it over."""
+    import threading
+
+    clip, free, typed = Clip(monkeypatch), threading.Event(), []
+    monkeypatch.setattr(inject, "CLIPBOARD_S", 0.1)
+    monkeypatch.setattr(inject, "_clip_read", lambda: free.wait(10) and None)
+    monkeypatch.setattr(inject, "type_out", lambda text: typed.append(text) or True)
+    monkeypatch.setattr(inject, "_looking", threading.Lock())
+    return clip, free, typed
+
+
+def test_a_clipboard_that_does_not_answer_does_not_hold_up_the_text(monkeypatch):
+    import time
+
+    clip, free, typed = held(monkeypatch)
+    try:
+        inject.look_at_clipboard()
+        t = time.perf_counter()
+        for _ in range(3):  # and the next ones do not queue up behind it
+            inject.look_at_clipboard()
+            assert inject.inject("dictated")
+        assert time.perf_counter() - t < 2 and typed == ["dictated"] * 3 and clip.sent == []
+    finally:
+        free.set()
+
+
+def test_the_paste_is_back_when_the_clipboard_answers_again(monkeypatch):
+    import time
+
+    clip, free, typed = held(monkeypatch)
+    assert inject.inject("one") and typed == ["one"]
+    free.set()
+    time.sleep(0.2)
+    assert inject.inject("two") and typed == ["one"] and clip.sent[1] == ("v", "two")
+
+
+def test_a_clipboard_that_cannot_be_set_does_not_lose_the_text(monkeypatch):
+    Clip(monkeypatch)
+    typed = []
+    monkeypatch.setattr(inject, "_clip_set", lambda text: False)
+    monkeypatch.setattr(inject, "type_out", lambda text: typed.append(text) or True)
+    assert inject.inject("dictated") and typed == ["dictated"]
+
+
+def test_typed_text_has_every_character_and_never_presses_enter(monkeypatch):
+    keys = []
+    monkeypatch.setattr(inject, "_send", lambda *k: keys.extend(k) or True)
+    text = "Dear Zo\u00eb,\n- one \U0001f600 " + "x" * 50
+    assert inject.type_out(text)
+    down = [k.u.ki for k in keys if not k.u.ki.dwFlags & inject.KEYEVENTF_KEYUP]
+    assert len(keys) == 2 * len(down) and all(k.wVk == 0 for k in down)
+    assert b"".join(k.wScan.to_bytes(2, "little") for k in down).decode("utf-16-le") == text.replace("\n", " ")

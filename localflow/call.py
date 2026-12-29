@@ -9,7 +9,6 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import logging
-import os
 import re
 import statistics
 import threading
@@ -23,6 +22,7 @@ import pyperclip
 from . import callaudio, callecho, callname, callnotes, calltranscript, cleanup, jargon, wasapi
 from .callasr import CallEngine, Decoder
 from .callaudio import RATE, Segment, Source
+from .openfile import open_text
 
 log = logging.getLogger("localflow.call")
 
@@ -265,12 +265,14 @@ class Call:
 
     def _finish(self, t_end: float) -> None:
         self._m._show(self, "finishing")
+        stuck = getattr(self._m.decoder.engine, "stuck", bool)
         with self._decoded:
-            self._decoded.wait_for(lambda: not self._pending or self._hurry.is_set())
+            while self._pending and not self._hurry.is_set() and not stuck():
+                self._decoded.wait(1.0)
             rest = list(self._pending.values())
         self._m.decoder.abandon(self)
         for seg in rest:
-            self.give_up(seg, "LocalFlow was closed")
+            self.give_up(seg, "LocalFlow was closed" if self._hurry.is_set() else "speech recognition did not answer")
         for (kind, why, shown), seconds in self._given_up.items():
             how = "is only in its live version" if shown else "was not transcribed"
             self._note(t_end, f"{_length(seconds)} of speech ({self._names[kind]}) {how}: {why}")
@@ -689,7 +691,7 @@ class CallManager:
 
     def _open(self, path: Path) -> None:
         try:
-            (self._open_file or os.startfile)(str(path))
+            (self._open_file or open_text)(str(path))
         except OSError as e:
             self._notify(f"Windows could not open it: {e.strerror}")
 
