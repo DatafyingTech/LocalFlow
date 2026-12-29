@@ -33,15 +33,4 @@ class InsertLogTest {
         assertTrue(InsertLog.parse("not a line\n\nabc\tx\ty").isEmpty())
         assertTrue(InsertLog.parse(null).isEmpty())
     }
-
-    @Test
-    fun annotateAddsToTheMatchingEntryOnly() {
-        var s = InsertLog.append("", e(1))
-        s = InsertLog.append(s, e(2, reason = "x"))
-        s = InsertLog.annotate(s, 1, "unconfirmed")
-        s = InsertLog.annotate(s, 2, "y")
-        val list = InsertLog.parse(s)
-        assertEquals("x; y", list[0].reason)
-        assertEquals("unconfirmed", list[1].reason)
-    }
 }

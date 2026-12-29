@@ -838,16 +838,49 @@ class OverlayService : Service(), View.OnTouchListener {
                 this, System.currentTimeMillis(), null, InsertPolicy.Method.CLIPBOARD,
                 if (InsertionService.isEnabled(this)) "accessibility service on but not running" else "accessibility service off",
             )
-            toast("Copied, paste it where you want (turn on the LocalFlow accessibility service to auto-type)")
             AccessPrompt.show(this, getString(R.string.notif_typing_text_off))
-        } else {
-            val res = svc.insert(r.text, separate, pressEnter)
-            lastInsert = res.method.wire
-            if (res.method == InsertPolicy.Method.CLIPBOARD) toast("Copied, paste it where you want")
+            notTyped(getString(R.string.copied_service_off))
+            return
+        }
+        // The dot goes on showing that it is at work until the text has been seen in the field.
+        worker.execute {
+            val res = try {
+                svc.insert(r.text, separate, pressEnter)
+            } catch (e: Exception) {
+                Log.e(TAG, "insert failed", e)
+                null
+            }
+            main.post { onInserted(r.text, res) }
+        }
+    }
+
+    private fun onInserted(text: String, res: InsertionService.Result?) {
+        lastInsert = when {
+            res == null -> InsertPolicy.Method.CLIPBOARD.wire
+            res.confirmed -> res.method.wire
+            else -> InsertPolicy.WIRE_UNCONFIRMED
+        }
+        if (res == null) copyToClipboard(text)
+        if (res == null || res.method == InsertPolicy.Method.CLIPBOARD) {
+            notTyped(getString(R.string.copied_not_typed))
+            return
+        }
+        if (!res.confirmed) {                         // most likely it is there, but the tick is a promise
+            toast(getString(R.string.copied_unconfirmed))
+            setState(resting)
+            haptic()
+            return
         }
         setState(DotView.State.DONE, DONE_MS)
         haptic()
         tone(ToneGenerator.TONE_PROP_ACK)
+    }
+
+    /** The text is only on the clipboard: never the tick, which means that it is in the field. */
+    private fun notTyped(message: String) {
+        fail(message)
+        haptic()
+        tone(ToneGenerator.TONE_PROP_NACK)
     }
 
     private fun onError(e: ApiClient.ApiException) {

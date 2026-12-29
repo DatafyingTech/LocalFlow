@@ -12,6 +12,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings as SysSettings
+import android.text.Spanned
+import android.text.style.CharacterStyle
+import android.text.style.SuggestionSpan
+import android.text.style.UnderlineSpan
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -34,29 +38,32 @@ import tech.datafying.localflow.InsertPolicy.Method
  *  2. ACTION_SET_TEXT on the focused editable node (re-found now, not when recording started):
  *     splice at caret / over selection, then ACTION_SET_SELECTION after the new text;
  *  3. clipboard + ACTION_PASTE on that node;
- *  4. clipboard only (the overlay toasts "Copied, paste it where you want").
+ *  4. clipboard only (the overlay shows the red mark and says so).
+ * After each attempt [Delivery] reads the field to see whether the text is really there.
  */
 class InsertionService : AccessibilityService() {
 
-    /** What [insert] did. [reason] lists why the better methods failed ("" when the first worked). */
-    data class Result(val method: Method, val reason: String, val pkg: String?)
+    /**
+     * What [insert] did. [confirmed] is false when the app does not show whether the text arrived.
+     * [reason] lists why the better methods failed ("" when the first worked).
+     */
+    data class Result(val method: Method, val confirmed: Boolean, val reason: String, val pkg: String?)
 
     /** Where the user is about to dictate. [multiline] is null when nothing says whether it takes line breaks. */
     data class Field(val pkg: String?, val multiline: Boolean?)
 
     companion object {
         private const val TAG = "LocalFlow.Insert"
-        /** Characters before the cursor to ask for when deciding on the separator space. */
-        private const val SURROUND_CHARS = 8
         /** Time budget for the slow tree walk that looks for a focused editable node. */
         private const val TREE_WALK_BUDGET_MS = 30L
         private const val TREE_WALK_MAX_NODES = 600
-        /** After a commit, how long to wait for the editor to report a cursor move (diagnostics only). */
-        private const val COMMIT_CONFIRM_MS = 800L
 
         @Volatile
         var instance: InsertionService? = null
-            private set
+            internal set
+
+        /** Stands in for the focused field of another app, which tests do not have. */
+        internal var fieldForTests: Delivery.Field? = null
 
         /**
          * Last known "the user can type right now": an editable node has input focus, an editor has
@@ -65,7 +72,7 @@ class InsertionService : AccessibilityService() {
          */
         @Volatile
         var canType: Boolean = false
-            private set
+            internal set
 
         /**
          * Called (on the main thread) whenever [canType] is recomputed, and with false when the
@@ -126,8 +133,8 @@ class InsertionService : AccessibilityService() {
 
     /**
      * The accessibility side of the keyboard's input connection. Start/finish feed [canType] (a
-     * Compose field with no focused editable node still starts input); selection updates are how
-     * a commit is confirmed after the fact.
+     * Compose field with no focused editable node still starts input); selection updates help to
+     * confirm a commit in apps whose text cannot be read.
      */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private inner class TypingInputMethod : InputMethod(this@InsertionService) {
@@ -229,132 +236,107 @@ class InsertionService : AccessibilityService() {
     }
 
     /**
+     * Puts [text] into the focused field and checks that it arrived ([Delivery]). Takes a few frames, or
+     * a second or two when an app does not play along: not for the main thread.
+     *
      * @param separate this is a hands-free result following another hands-free result.
      * @param pressEnter the server said "press enter" and the user has that switch on.
      */
     fun insert(text: String, separate: Boolean, pressEnter: Boolean): Result {
         val now = System.currentTimeMillis()
-        val failures = mutableListOf<String>()
-        var pkg: String? = null
-        var nodeLooked = false
-        var node: AccessibilityNodeInfo? = null
-        var clipText: String? = null
-        var committed = false
+        val field = fieldForTests ?: FocusedField()
+        val pkg = try { focusedPackage() } catch (e: Exception) { null }
+        val fitted = InsertPolicy.fit(
+            text, try { takesBreaks { findTargetNode() } } catch (e: Exception) { null },
+        )
+        val out = Delivery(field, SystemClock::uptimeMillis)
+            .deliver(fitted, separate, pressEnter, InsertPolicy.order(Build.VERSION.SDK_INT))
+        val reason = out.notes.joinToString("; ")
+        Log.i(TAG, "inserted ${text.length} chars into ${pkg ?: "?"} via ${out.method.wire}" + if (reason.isEmpty()) "" else " ($reason)")
+        record(this, now, pkg, out.method, reason)
+        return Result(out.method, out.confirmed, reason, pkg)
+    }
 
-        fun target(): AccessibilityNodeInfo? {
-            if (!nodeLooked) {
-                nodeLooked = true
-                node = try { findTargetNode() } catch (e: Exception) { Log.d(TAG, "findTargetNode", e); null }
-                if (pkg == null) pkg = node?.packageName?.toString()
-            }
-            return node
+    /** The field that has the focus right now, looked up again each time: apps rebuild theirs at will. */
+    private inner class FocusedField : Delivery.Field {
+        private val api33 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+        override fun look() = Delivery.Look(
+            try { if (api33) near() else null } catch (e: Exception) { Log.d(TAG, "near", e); null },
+            try { whole() } catch (e: Exception) { Log.d(TAG, "whole", e); null },
+            selectionUpdates,
+        )
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun near(): Delivery.Near? {
+            if (commitBlocker() != null) return null
+            val s = inputMethod?.currentInputConnection
+                ?.getSurroundingText(Delivery.AROUND, Delivery.AROUND, 0) ?: return null
+            val t = s.text.toString()
+            val from = minOf(s.selectionStart, s.selectionEnd).coerceIn(0, t.length)
+            val to = maxOf(s.selectionStart, s.selectionEnd).coerceIn(0, t.length)
+            return Delivery.Near(t.substring(0, from), t.substring(to), if (s.offset < 0) -1 else s.offset + from)
         }
 
-        fun clip(text: String) {
-            if (clipText == text) return
-            val n = target()
-            val before = if (n != null && !n.isShowingHintText) {
-                val t = n.text?.toString() ?: ""
-                val cut = n.textSelectionStart.let { if (it < 0) t.length else it.coerceAtMost(t.length) }
-                t.substring(0, cut)
-            } else ""
-            val c = if (TextSplice.needsSeparator(before, separate)) " $text" else text
+        private fun node(): AccessibilityNodeInfo? = findTargetNode()?.takeIf { n ->
+            val typingInto = if (commitBlocker() == null) editorPackage() else null
+            n.refresh() && n.isEditable && (typingInto == null || n.packageName?.toString() == typingInto)
+        }
+
+        private fun whole(): Delivery.Whole? {
+            val n = node() ?: return null
+            val t = n.text?.toString() ?: ""
+            // Some apps report the hint as the text, without saying that it is one.
+            if (n.isShowingHintText || (t.isNotEmpty() && t == n.hintText?.toString() && n.textSelectionEnd <= 0)) {
+                return Delivery.Whole("", 0, 0)
+            }
+            return Delivery.Whole(t, n.textSelectionStart, n.textSelectionEnd)
+        }
+
+        override fun commitBlocker(): String? {
+            if (!api33) return "needs Android 13"
+            val im = inputMethod ?: return "no input method (service lacks flagInputMethodEditor; re-enable it)"
+            return InsertPolicy.commitBlocker(
+                im.currentInputConnection != null, im.currentInputStarted, im.currentInputEditorInfo?.inputType,
+            )
+        }
+
+        override fun commit(text: String) {
+            if (api33) inputMethod?.currentInputConnection?.commitText(text, 1, null)
+        }
+
+        override fun setText(text: String, caret: Int): String? {
+            val n = node() ?: return "no focused text field"
+            if (n.isPassword) return "a password only shows as dots, so it cannot be rewritten"
+            if (hasLooks(n.text)) return "the text has formatting that would be lost"
+            if (n.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return "node offers no SET_TEXT"
+            return if (replaceText(n, text, caret)) null else "SET_TEXT refused"
+        }
+
+        /** Bold, links, mentions: more than letters. What the keyboard underlines does not count. */
+        private fun hasLooks(text: CharSequence?): Boolean =
+            (text as? Spanned)?.getSpans(0, text.length, CharacterStyle::class.java).orEmpty()
+                .any { it !is SuggestionSpan && it !is UnderlineSpan }
+
+        override fun paste(text: String): String? {
+            val n = node() ?: return "no focused text field"
+            copy(text)
+            return if (n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) null else "paste refused"
+        }
+
+        override fun copy(text: String) {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("LocalFlow", c))
-            clipText = text
+            cm.setPrimaryClip(ClipData.newPlainText("LocalFlow", text))
         }
 
-        fun fitted(): String = InsertPolicy.fit(text, takesBreaks { target() })
-
-        var used = Method.CLIPBOARD
-        for (m in InsertPolicy.order(Build.VERSION.SDK_INT)) {
-            val failure: String? = try {
-                when (m) {
-                    Method.COMMIT ->
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            tryCommit(text, separate, pressEnter) { pkg = pkg ?: it }
-                        } else "needs Android 13"
-                    Method.SETTEXT -> trySetText(target(), fitted(), separate, pressEnter)
-                    Method.PASTE -> {
-                        val n = target()
-                        when {
-                            n == null -> "no focused node"
-                            else -> {
-                                clip(fitted())
-                                if (n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
-                                    if (pressEnter) pressEnterOnNode(n)
-                                    null
-                                } else "paste refused"
-                            }
-                        }
-                    }
-                    Method.CLIPBOARD -> { clip(text); null }   // for any field, so as it came
-                }
-            } catch (e: Exception) {
-                "${m.wire} threw ${e.javaClass.simpleName}"
-            }
-            if (failure == null) {
-                used = m
-                committed = m == Method.COMMIT
-                break
-            }
-            Log.i(TAG, "${m.wire} failed: $failure")
-            failures += "${m.wire}: $failure"
+        override fun enter(likeKeyboard: Boolean) {
+            if (likeKeyboard && api33) enterOnChannel() else findTargetNode()?.let { pressEnterOnNode(it) }
         }
 
-        if (pkg == null) pkg = try { focusedPackage() } catch (e: Exception) { null }
-        val reason = failures.joinToString("; ")
-        Log.i(TAG, "inserted ${text.length} chars into ${pkg ?: "?"} via ${used.wire}" + if (reason.isEmpty()) "" else " ($reason)")
-        record(this, now, pkg, used, reason)
-        if (committed) confirmCommitLater(now)
-        return Result(used, reason, pkg)
-    }
-
-    /**
-     * commitText returns nothing, so a field that silently ignores it looks like a success. The
-     * editor normally reports the cursor move within a few frames; if it never does, note that in
-     * Recent insertions (no retry: the text may well be there, and typing it twice is worse).
-     */
-    private fun confirmCommitLater(timeMs: Long) {
-        val mark = selectionUpdates
-        main.postDelayed({
-            if (selectionUpdates == mark) {
-                Log.w(TAG, "commit at $timeMs: the editor reported no cursor move")
-                val s = Settings(this)
-                s.recentInsertions = InsertLog.annotate(s.recentInsertions, timeMs, "unconfirmed: app reported no cursor move")
-            }
-        }, COMMIT_CONFIRM_MS)
-    }
-
-    /** Step 1 (Android 13+). Returns null on success, else why it could not be used. */
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun tryCommit(text: String, separate: Boolean, pressEnter: Boolean, onPkg: (String?) -> Unit): String? {
-        val im = inputMethod ?: return "no input method (service lacks flagInputMethodEditor; re-enable it)"
-        val ic = im.currentInputConnection
-        val info = im.currentInputEditorInfo
-        onPkg(info?.packageName)
-        InsertPolicy.commitBlocker(ic != null, im.currentInputStarted, info?.inputType)?.let { return it }
-        ic!!
-        info!!
-        val fitted = if (TextSplice.hasBreak(text)) InsertPolicy.fit(text, takesBreaks { findFocusedNode() }) else text
-        InsertPolicy.breakBlocker(fitted)?.let { return it }
-
-        // Only ask the editor what precedes the cursor when it matters (a hands-free follow-up).
-        val before: CharSequence? = if (separate) {
-            try {
-                ic.getSurroundingText(SURROUND_CHARS, 0, 0)?.let { s ->
-                    val t = s.text ?: ""
-                    val cut = minOf(s.selectionStart, s.selectionEnd).coerceIn(0, t.length)
-                    t.subSequence(0, cut)
-                }
-            } catch (e: Exception) {
-                Log.d(TAG, "getSurroundingText", e)
-                null
-            }
-        } else null
-        val piece = if (InsertPolicy.commitSeparator(before, separate)) " $fitted" else fitted
-        ic.commitText(piece, 1, null)
-        if (pressEnter) {
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun enterOnChannel() {
+            val ic = inputMethod?.currentInputConnection ?: return
+            val info = inputMethod?.currentInputEditorInfo ?: return
             val plan = InsertPolicy.enterPlan(info.inputType, info.imeOptions)
             when (plan.via) {
                 InsertPolicy.EnterVia.EDITOR_ACTION -> ic.performEditorAction(plan.action)
@@ -365,7 +347,17 @@ class InsertionService : AccessibilityService() {
             }
             Log.i(TAG, "press enter via ${plan.via} (action=${plan.action})")
         }
-        return null
+    }
+
+    private fun replaceText(node: AccessibilityNodeInfo, text: String, caret: Int): Boolean {
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        val sel = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret)
+        }
+        node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+        return true
     }
 
     /** An Enter key event shaped like the soft keyboard's. */
@@ -375,26 +367,6 @@ class InsertionService : AccessibilityService() {
             t, t, action, KeyEvent.KEYCODE_ENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
             KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE, InputDevice.SOURCE_KEYBOARD,
         )
-    }
-
-    /** Step 2. Returns null on success, else why it could not be used. */
-    private fun trySetText(node: AccessibilityNodeInfo?, text: String, separate: Boolean, pressEnter: Boolean): String? {
-        if (node == null) return "no focused node"
-        if (!node.isEditable) return "focused node not editable"
-        if (node.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }) return "node offers no SET_TEXT"
-        val existing = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
-        val r = TextSplice.splice(existing, node.textSelectionStart, node.textSelectionEnd, text, separate)
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, r.text)
-        }
-        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "SET_TEXT refused"
-        val sel = Bundle().apply {
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, r.caret)
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, r.caret)
-        }
-        node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
-        if (pressEnter) pressEnterOnNode(node)
-        return null
     }
 
     /** Cheap lookup (used for canType and the package name): input focus in the active window or any app window. */
@@ -448,13 +420,6 @@ class InsertionService : AccessibilityService() {
         val t = node.text?.toString() ?: ""
         val caret = node.textSelectionEnd.let { if (it < 0) t.length else it.coerceAtMost(t.length) }
         val r = TextSplice.splice(t, caret, caret, "\n", separate = false)
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, r.text) }
-        if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-            val sel = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, r.caret)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, r.caret)
-            }
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
-        }
+        replaceText(node, r.text, r.caret)
     }
 }

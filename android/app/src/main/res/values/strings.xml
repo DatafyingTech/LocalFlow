@@ -74,6 +74,9 @@
     <string name="recent_insertions_title">Recent insertions</string>
     <string name="recent_insertions_empty">Nothing dictated yet. Each result appears here with how it reached the app: commit (typed like the keyboard), settext, paste, or clipboard (you had to paste it yourself).</string>
     <string name="insertion_typed">Typed for you</string>
+    <string name="copied_not_typed">Could not type it here. It is copied: paste it</string>
+    <string name="copied_service_off">Copied: paste it. Turn on LocalFlow in Accessibility to have it typed</string>
+    <string name="copied_unconfirmed">Is the text missing or cut off? It is copied too: paste it</string>
     <string name="insertion_copied">Only copied</string>
     <string name="permission_granted">Allowed</string>
     <string name="permission_missing">Not allowed yet</string>

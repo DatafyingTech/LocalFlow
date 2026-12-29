@@ -35,11 +35,4 @@ object InsertLog {
     /** Puts [e] first and keeps at most [max] entries. */
     fun append(stored: String?, e: Entry, max: Int = MAX): String =
         (listOf(e) + parse(stored)).take(max).joinToString("\n") { encode(it) }
-
-    /** Adds [note] to the reason of the entry recorded at [timeMs] (no-op when it has rolled off). */
-    fun annotate(stored: String?, timeMs: Long, note: String): String =
-        parse(stored).joinToString("\n") { e ->
-            if (e.timeMs != timeMs) encode(e)
-            else encode(e.copy(reason = if (e.reason.isBlank()) note else "${e.reason}; $note"))
-        }
 }
