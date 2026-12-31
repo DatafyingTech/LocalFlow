@@ -15,7 +15,7 @@ targets:
   LocalFlow:
     type: application
     platform: iOS
-    sources: [App, Engine, Shared]
+    sources: [App, Engine, Shared, Widget/Common]
     info:
       path: Generated/App-Info.plist
       properties:
@@ -26,7 +26,7 @@ targets:
         NSMicrophoneUsageDescription: LocalFlow writes down what you say. Your voice stays on this iPhone, unless you choose to let your own PC do the work.
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Page }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         CFBundleURLTypes:
           - CFBundleURLName: tech.datafying.localflow
@@ -40,7 +40,7 @@ targets:
       properties:
         com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
     settings:
-      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow }
+      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow, ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon }
     dependencies:
       - target: LocalFlowKeyboard
       - target: LocalFlowWidget

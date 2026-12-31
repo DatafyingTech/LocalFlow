@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
     let models: ModelStore
     private let pcLink: PcLink
     private let mic: Microphone
+    private let mailbox: Mailbox
     private let tones = Tones()
 
     @Published private(set) var pc = SetupStatus.Pc.unknown
@@ -40,8 +41,9 @@ final class AppModel: ObservableObject {
     private var bag: Set<AnyCancellable> = []
 
     init() {
-        let mailbox = Plug.mailbox()
-        cutOff = mailbox == nil || Self.asked("noGroup")
+        let shared = Plug.mailbox()
+        cutOff = shared == nil || Self.asked("noGroup")
+        mailbox = shared ?? MemoryMailbox()
         #if DEBUG
         if Demo.has("fresh") { Self.forget() }
         #endif
@@ -60,7 +62,7 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if let says = Demo.text("says") { speech = FakeSpeech(says) }
         #endif
-        coordinator = Coordinator(settings: settings, speech: speech, mic: mic, mailbox: mailbox ?? MemoryMailbox(), outside: Island())
+        coordinator = Coordinator(settings: settings, speech: speech, mic: mic, mailbox: mailbox, outside: Island())
         later = coordinator
 
         coordinator.toast = { [weak self] in self?.say($0) }
@@ -81,6 +83,9 @@ final class AppModel: ObservableObject {
         for changes in [settings.objectWillChange.eraseToAnyPublisher(), coordinator.objectWillChange.eraseToAnyPublisher(), models.changes] {
             changes.receive(on: RunLoop.main).sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         }
+        coordinator.$wish.compactMap { $0 }.receive(on: RunLoop.main).sink { [weak self] wish in
+            if UIApplication.shared.applicationState == .active { self?.show(wish) }
+        }.store(in: &bag)
         Switchboard.on = { [weak self] in
             guard let self else { return "Open LocalFlow once" }
             if mic.permission != .granted { return "Open LocalFlow and allow the microphone first" }
@@ -112,7 +117,7 @@ final class AppModel: ObservableObject {
         let id = (Bundle.main.bundleIdentifier ?? "") + ".keyboard"
         let keyboards = UserDefaults.standard.stringArray(forKey: "AppleKeyboards") ?? []
         keyboardAdded = keyboards.contains(id) || Self.asked("keyboard")
-        fullAccess = keyboardAdded && settings.keyboardSeen || Self.asked("fullAccess")
+        fullAccess = keyboardAdded && mailbox.keyboardSeen != nil || Self.asked("fullAccess")
         liveActivities = ActivityAuthorizationInfo().areActivitiesEnabled
         #if DEBUG
         if let mic = demoMic { micAllowed = mic == "granted" ? .granted : mic == "denied" ? .denied : .unasked }
@@ -127,6 +132,8 @@ final class AppModel: ObservableObject {
         return missing
     }
 
+    /// The dictations that have reached a text field.
+    var typed: [UUID] { mailbox.typed }
     var allDone: Bool { missing.isEmpty && liveActivities }
     var model: ModelDownload.State { models.state(settings.speechModel) }
 

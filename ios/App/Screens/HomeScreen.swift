@@ -411,7 +411,7 @@ private struct DotCard: View {
 private struct SaidCard: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        let said = model.coordinator.said, typed = model.settings.typed
+        let said = model.coordinator.said, typed = model.typed
         CardBox {
             HStack {
                 Heading("Recent dictations")
@@ -423,7 +423,7 @@ private struct SaidCard: View {
                     .padding(.top, 4)
             }
             ForEach(said) { one in
-                let arrived = one.here || typed.contains(one.id.uuidString)
+                let arrived = one.here || typed.contains(one.id)
                 HStack(alignment: .top, spacing: 12) {
                     Mark(kind: arrived ? .ok : .missed, size: 20).padding(.top, 1)
                     VStack(alignment: .leading, spacing: 2) {

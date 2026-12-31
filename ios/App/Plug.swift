@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 enum Plug {
     /// Nil when the app was signed without its App Group: then the app cannot reach its keyboard.
-    static func mailbox() -> Mailbox? { AppGroup.defaults == nil ? nil : MemoryMailbox() }
+    static func mailbox() -> Mailbox? { AppMailbox() }
     static func models() -> ModelStore { ModelDownload.shared }
     static func pc(_ settings: AppSettings) -> PcLink { PcClient(settings: settings) }
     static func speech(_ settings: AppSettings, onPc: @escaping @MainActor (PcState) -> Void) -> Speech {
@@ -13,7 +13,6 @@ enum Plug {
         chooser.onPc = { state in Task { @MainActor in onPc(state) } }
         return chooser
     }
-    static func lineBreaks(_ command: Command) -> Bool { true }
 }
 
 /// What the app needs of the mailbox between itself and the keyboard.
@@ -23,13 +22,21 @@ protocol Mailbox: AnyObject {
     func deliver(_ result: Dictated)
     /// `take` gets every command from now on, also while the app is in the background.
     func commands(_ take: @escaping @MainActor (Command) -> Void)
+    /// When the keyboard was last on screen with Full Access; nil when never.
+    var keyboardSeen: Date? { get }
+    /// The recordings whose text the keyboard has seen arrive in a field.
+    var typed: [UUID] { get }
 }
+
+extension AppMailbox: Mailbox {}
 
 /// Keeps everything in this process: for tests, and for an app that has no App Group.
 @MainActor
 final class MemoryMailbox: Mailbox {
     private(set) var statuses: [Status] = []
     private(set) var results: [Dictated] = []
+    var keyboardSeen: Date?
+    var typed: [UUID] = []
     private var take: ((Command) -> Void)?
     func publish(_ status: Status) { statuses = statuses.suffix(499) + [status] }
     func deliver(_ result: Dictated) { results = results.suffix(49) + [result] }

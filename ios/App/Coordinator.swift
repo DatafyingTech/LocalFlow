@@ -26,7 +26,7 @@ final class Coordinator: ObservableObject {
     /// A card on the main screen that the user has to see to first.
     enum Wish { case model, pc, microphone }
 
-    static let longest = 20 * 60.0, shortest = 0.25, doneFor = 0.7, errorFor = 2.5, levelEvery = 0.08, staleAfter = 10.0
+    static let longest = 20 * 60.0, shortest = 0.25, doneFor = 0.7, errorFor = 2.5, levelEvery = 0.08
 
     @Published private(set) var state = DotState.asleep
     @Published private(set) var level: Float = 0
@@ -183,7 +183,6 @@ final class Coordinator: ObservableObject {
             if take == nil && writing == nil, let until, now() >= until { stopListening() }
         }
         if listening || writing != nil || resetAt != nil {
-            publish()
             tickOn()
         }
     }
@@ -201,12 +200,11 @@ final class Coordinator: ObservableObject {
 
     // ---------------------------------------------------------------- commands
     private func obey(_ command: Command) {
-        if now().timeIntervalSince(command.sent) > Self.staleAfter { return }
         switch command.kind {
         case .start: start(command.recording, handsfree: command.handsfree)
-        case .finish: finish(command.recording, lineBreaks: Plug.lineBreaks(command))
+        case .finish: finish(command.recording, lineBreaks: command.lineBreaks)
         case .cancel: cancel(command.recording)
-        case .retry: retry(command.recording, lineBreaks: Plug.lineBreaks(command))
+        case .retry: retry(command.recording, lineBreaks: command.lineBreaks)
         }
     }
 

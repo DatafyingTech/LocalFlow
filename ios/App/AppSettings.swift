@@ -88,12 +88,6 @@ final class AppSettings: ObservableObject, SpeechSettings, @unchecked Sendable {
     /// For the switch in Control Center.
     var listening: Bool { get { flag(ListeningControlKind.key, false) } set { store.set(newValue, forKey: ListeningControlKind.key) } }
 
-    /// Written by the keyboard when it opens with Full Access; without that it cannot write here at all.
-    var keyboardSeen: Bool { store.double(forKey: "keyboardSeen") > 0 }
-
-    /// The recordings whose text the keyboard has seen arrive in the field.
-    var typed: Set<String> { Set(store.stringArray(forKey: "typed") ?? []) }
-
     /// Trim, add a scheme if missing, drop a trailing slash.
     static func normaliseUrl(_ raw: String) -> String {
         var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
