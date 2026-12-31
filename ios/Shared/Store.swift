@@ -49,7 +49,16 @@ final class FileStore: Store {
             .filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
     }
 
-    func remove(_ name: String) -> Bool { unlink(path(name).path) == 0 }
+    /// Two processes that delete a file at the same moment can both be told that it was them. So one at a time.
+    func remove(_ name: String) -> Bool {
+        let lock = open(folder.appendingPathComponent("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard lock >= 0, flock(lock, LOCK_EX) == 0 else {
+            if lock >= 0 { close(lock) }
+            return false
+        }
+        defer { close(lock) }                                  // which also unlocks it
+        return unlink(path(name).path) == 0
+    }
 }
 
 /// Generic passwords in the access group that this program was signed with, whichever that is.

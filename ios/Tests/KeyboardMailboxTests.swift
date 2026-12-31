@@ -110,12 +110,22 @@ final class KeyboardMailboxTests: XCTestCase {
         let app = app(), id = UUID()
         app.deliver(Dictated(recording: id, text: "Hello", made: time))
         app.settle()
+        XCTAssertEqual(race(for: id) { self.store() }, 1)
+        XCTAssertTrue(keyboard().waiting().isEmpty)
+        for _ in 0..<50 {                                       // the file system alone lets two win now and then
+            let id = UUID()
+            app.deliver(Dictated(recording: id, text: "Hello", made: time))
+            app.settle()
+            XCTAssertEqual(race(for: id) { self.store() }, 1)
+        }
+    }
+
+    private func race(for id: UUID, _ store: @escaping () -> Store) -> Int {
         let winners = Tally()
         DispatchQueue.concurrentPerform(iterations: 40) { _ in
-            if KeyboardMailbox(store: self.store()).take(id) != nil { winners.add() }
+            if KeyboardMailbox(store: store()).take(id) != nil { winners.add() }
         }
-        XCTAssertEqual(winners.count, 1)
-        XCTAssertTrue(keyboard().waiting().isEmpty)
+        return winners.count
     }
 
     private final class Tally: @unchecked Sendable {
@@ -214,6 +224,9 @@ final class KeyboardMailboxTests: XCTestCase {
         XCTAssertEqual(keys.status?.alive(), true)
         XCTAssertEqual(keys.take(id)?.text, "Hello")
         XCTAssertNil(keys.take(id))
+        app.deliver(Dictated(recording: id, text: "Hello"))
+        app.settle()
+        XCTAssertEqual(race(for: id) { store }, 1)
         store.names().forEach { store.remove($0) }
     }
 
