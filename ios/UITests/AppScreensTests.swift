@@ -121,9 +121,21 @@ final class AppScreensTests: XCTestCase {
         app.buttons["Open Settings"].tap()
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20))
-        let keyboards = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Keyboards'")).firstMatch
-        let there = keyboards.waitForExistence(timeout: 90)      // a simulated iPhone can take that long to fill the page
+        func row(_ name: String) -> XCUIElement {
+            settings.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN {9, 48, 75}", name)).firstMatch
+        }
+        let keyboards = row("Keyboards")
+        XCTAssertTrue(settings.staticTexts.firstMatch.waitForExistence(timeout: 90))     // a simulated iPhone can take that long
         shot("settings-page", whole: true)
+        if !keyboards.waitForExistence(timeout: 10) {
+            for name in ["Apps", "LocalFlow"] {
+                for _ in 0 ..< 10 where !(row(name).waitForExistence(timeout: 2) && row(name).isHittable) { settings.swipeUp(velocity: .slow) }
+                row(name).tap()
+                Thread.sleep(forTimeInterval: 1.5)
+            }
+        }
+        let there = keyboards.waitForExistence(timeout: 30)
+        shot("settings-localflow", whole: true)
         XCTAssertTrue(there, "the steps speak of a row that is not there")
         keyboards.tap()
         XCTAssertTrue(settings.switches.firstMatch.waitForExistence(timeout: 30))

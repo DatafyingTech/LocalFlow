@@ -9,9 +9,9 @@ struct KeyboardSteps: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Add the LocalFlow keyboard").sized(24, .semibold, like: .title2).foregroundStyle(Look.text).accessibilityAddTraits(.isHeader)
-                step(1, "Tap Open Settings below, then tap Keyboards.")
-                step(2, "Switch on LocalFlow.")
-                step(3, "Switch on Allow Full Access and confirm.")
+                step(1, "Tap Open Settings below.")
+                step(2, "Tap Keyboards. If it is not there, first tap Apps at the very end of the page, then LocalFlow.")
+                step(3, "Switch on LocalFlow, then Allow Full Access, and confirm.")
                 VStack(spacing: 0) {
                     row("LocalFlow")
                     Divider().overlay(Look.fieldLine)
@@ -26,7 +26,7 @@ struct KeyboardSteps: View {
                 Apple warns that a keyboard with Full Access could pass on what you type. LocalFlow needs it for one thing: to get your text from the \
                 app, because Apple keeps a keyboard away from the microphone. The keyboard sends nothing over the internet, and nothing you type is saved.
 
-                No Keyboards on that page? Then: Settings → General → Keyboard → Keyboards → Add New Keyboard → LocalFlow. Tap it once more there for Full Access.
+                Still no Keyboards? Then: Settings → General → Keyboard → Keyboards → Add New Keyboard → LocalFlow. Tap it once more there for Full Access.
                 """)
                 Button("Done") { dismiss() }.buttonStyle(Press(kind: .tonal))
             }
