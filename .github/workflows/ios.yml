@@ -65,6 +65,17 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false   # or no keyboard comes up
           xcodebuild test -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
             -derivedDataPath build/dd -resultBundlePath build/result.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee build/tests.log | xcbeautify --renderer github-actions
+      # iOS starts a keyboard again that has crashed, so a test may not notice.
+      - name: No crashes
+        if: always()
+        run: |
+          mkdir -p build/crashes
+          find ~/Library/Logs/DiagnosticReports \( -name "LocalFlow*.ips" -o -name "KeyboardHost*.ips" \) -exec cp {} build/crashes/ \;
+          for f in build/crashes/*.ips; do [ -e "$f" ] && { echo "::error::$(basename "$f")"; tail -n +2 "$f" | head -c 6000; echo; }; done
+          [ -z "$(ls build/crashes)" ]
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: crashes, path: ios/build/crashes, if-no-files-found: ignore }
       - name: Speed, memory and texts
         if: always()
         run: grep -a "^LOCALFLOW" build/tests.log || echo "nothing"
