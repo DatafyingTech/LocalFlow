@@ -121,14 +121,13 @@ final class AppScreensTests: XCTestCase {
         app.buttons["Open Settings"].tap()
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20))
-        Thread.sleep(forTimeInterval: 3)
-        shot("settings-page", whole: true)
         let keyboards = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Keyboards'")).firstMatch
-        if keyboards.waitForExistence(timeout: 5) {
-            keyboards.tap()
-            Thread.sleep(forTimeInterval: 2)
-            shot("settings-keyboards", whole: true)
-        }
+        let there = keyboards.waitForExistence(timeout: 90)      // a simulated iPhone can take that long to fill the page
+        shot("settings-page", whole: true)
+        XCTAssertTrue(there, "the steps speak of a row that is not there")
+        keyboards.tap()
+        XCTAssertTrue(settings.switches.firstMatch.waitForExistence(timeout: 30))
+        shot("settings-keyboards", whole: true)
     }
 
     func testTheDotInTheKeyboardLeadsToWhatIsMissing() {
