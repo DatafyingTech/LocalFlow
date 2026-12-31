@@ -13,8 +13,9 @@ struct Status: Codable, Equatable, Sendable {
     /// Written at least every two seconds while the app listens for the keyboard; older means the app is gone.
     var beat: Date = .distantPast
     /// The recording that `state` is about.
+    /// Together with `.error` it means that the audio is kept: `retry` sends it again.
     var recording: UUID?
-    /// Loudness from 0 to 1, for the moving dot.
+    /// Loudness by ear (DotArt.loudness), from 0 to 1, for the moving dot.
     var level: Float = 0
     /// Something to tell the user, "" when there is nothing.
     var message = ""
@@ -29,6 +30,8 @@ struct Command: Codable, Equatable, Sendable {
     /// Made up by the keyboard at `start`; the later commands and the result carry the same one.
     var recording: UUID
     var handsfree = false
+    /// Whether the text field takes line breaks; counts at `finish` and `retry`.
+    var lineBreaks = true
     var sent = Date()
 }
 
