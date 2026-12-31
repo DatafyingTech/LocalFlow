@@ -24,6 +24,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var keyboardAdded = false
     @Published private(set) var fullAccess = false
     @Published private(set) var liveActivities = true
+    /// Has dictated before. Looked up when the app opens and not later, or the page would jump after the first text.
+    @Published private(set) var knowsTheWay = false
     @Published private(set) var toast = ""
     /// The page that says "swipe back" is up.
     @Published var showsWayBack = false
@@ -122,6 +124,7 @@ final class AppModel: ObservableObject {
         keyboardAdded = seen || Self.keyboardId.map(added.contains) == true || Self.asked("keyboard")
         fullAccess = seen || Self.asked("fullAccess")
         liveActivities = ActivityAuthorizationInfo().areActivitiesEnabled
+        if cameToFront == .distantFuture || cameToFront.timeIntervalSinceNow > -1 { knowsTheWay = settings.hasDictated }
         #if DEBUG
         if let mic = demoMic { micAllowed = mic == "granted" ? .granted : mic == "denied" ? .denied : .unasked }
         #endif
@@ -168,13 +171,12 @@ final class AppModel: ObservableObject {
 
     /// The button under the headline: the next step, or nothing when all is well.
     var nextStep: (title: String, go: () -> Void)? {
-        guard [.asleep, .ready].contains(coordinator.state) else { return nil }
         guard canWrite else { return nil }                   // the button for that is on the first card
         switch missing.first {
         case .microphone: return ("Allow the microphone", { self.allowMicrophone() })
         case .keyboard: return ("Add the keyboard", { self.showsKeyboardSteps = true })
         case .fullAccess: return ("Allow Full Access", { self.showsKeyboardSteps = true })
-        case nil: return settings.hasDictated ? nil : ("Try it", { self.goTo = .tryIt })
+        case nil: return knowsTheWay ? nil : ("Try it", { self.goTo = .tryIt })
         }
     }
 

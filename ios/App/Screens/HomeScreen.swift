@@ -74,7 +74,7 @@ private struct Header: View {
                 .onTapGesture { if model.coordinator.state == .error { model.coordinator.askWhy() } }
             VStack(spacing: 4) {
                 Text(head.title).sized(26, .medium, like: .title).foregroundStyle(Look.text).accessibilityAddTraits(.isHeader)
-                Text(head.detail).sized(15.5, like: .subheadline).foregroundStyle(Look.soft).padding(.horizontal, 16)
+                Steady(alignment: .top) { detail(head.detail) } longest: { detail("\n") }
             }
             .multilineTextAlignment(.center)
             .accessibilityElement(children: .combine)
@@ -85,6 +85,10 @@ private struct Header: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, 12)
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(text).sized(15.5, like: .subheadline).foregroundStyle(Look.soft).padding(.horizontal, 16)
     }
 }
 
@@ -111,14 +115,15 @@ private struct SessionCard: View {
             Choice("Keep the microphone ready", size: 18, weight: .medium,
                    on: Binding(get: { model.coordinator.listening }, set: { model.setListening($0) }))
                 .padding(.vertical, -8)
-            if model.canWrite { Soft(note).padding(.top, 8) }        // before that there is enough to read
+            if model.canWrite {                                        // before that there is enough to read
+                Steady { Soft(model.coordinator.listening ? on : off) } longest: { Soft(on) }.padding(.top, 8)
+            }
         }
     }
 
-    private var note: String {
-        guard model.coordinator.listening else {
-            return "Then the dot in the keyboard records at once. While it is off, a tap on the dot opens LocalFlow first."
-        }
+    private let off = "Then the dot in the keyboard records at once. While it is off, a tap on the dot opens LocalFlow first."
+
+    private var on: String {
         let light = "The orange light at the top of the screen stays on, but nothing said outside a dictation is kept."
         guard let until = model.coordinator.until else { return "On until you switch it off. " + light }
         return "On until \(until.formatted(date: .omitted, time: .shortened)), longer when you dictate. " + light
@@ -335,13 +340,16 @@ private struct TryDot: View {
     let took: (Dictated) -> Void
     @State private var recording: UUID?
     @State private var pressedAt: Date?
+    @GestureState private var down = false
     @State private var holding = false
 
     var body: some View {
         let dot = model.coordinator
         DotView(state: dot.state == .asleep ? .ready : dot.state, level: dot.level)
             .frame(width: 64, height: 64).contentShape(.circle)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in press() }.onEnded { _ in release() })
+            .gesture(DragGesture(minimumDistance: 0).updating($down) { _, down, _ in down = true }
+                .onChanged { _ in press() }.onEnded { _ in release() })
+            .onChange(of: down) { if !down { letGo(of: pressedAt) } }
             .accessibilityElement()
             .accessibilityIdentifier("dot")
             .accessibilityLabel(label).accessibilityAddTraits(.isButton)
@@ -361,13 +369,26 @@ private struct TryDot: View {
     }
 
     private func release() {
-        pressedAt = nil
-        if holding {
-            holding = false
-            if let recording { model.coordinator.finish(recording) }
-        } else {
+        guard pressedAt != nil else { return }
+        if holding { letGo() } else {
+            pressedAt = nil
             tap()
         }
+    }
+
+    /// When the page takes the finger over for scrolling, nobody says that the press has ended.
+    private func letGo(of press: Date?) {
+        guard let press else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))        // an ordinary end comes first
+            if pressedAt == press { letGo() }
+        }
+    }
+
+    private func letGo() {
+        pressedAt = nil
+        if holding, let recording { model.coordinator.finish(recording) }
+        holding = false
     }
 
     private func tap() {

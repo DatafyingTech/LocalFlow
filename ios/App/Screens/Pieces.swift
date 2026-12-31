@@ -27,6 +27,19 @@ struct Soft: View {
     }
 }
 
+/// Takes as much room as the longest of its texts, so that nothing below moves away from the finger when it changes.
+struct Steady<Shown: View, Longest: View>: View {
+    var alignment = Alignment.topLeading
+    @ViewBuilder let shown: Shown
+    @ViewBuilder let longest: Longest
+    var body: some View {
+        ZStack(alignment: alignment) {
+            longest.hidden().accessibilityHidden(true)
+            shown
+        }
+    }
+}
+
 /// A small heading over a field or a choice.
 struct FieldLabel: View {
     let text: String

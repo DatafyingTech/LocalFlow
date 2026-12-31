@@ -55,6 +55,15 @@ final class AppScreensTests: XCTestCase {
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
     }
 
+    /// Taps the dot. On a slow machine a tap can last so long that it counts as holding, which ends by itself.
+    private func talk(_ dot: XCUIElement, _ line: UInt = #line) {
+        for _ in 1 ... 3 {
+            dot.tap()
+            if app.staticTexts["Tap when you are done"].waitForExistence(timeout: 5) { return }
+        }
+        XCTFail("the dot does not record", line: line)
+    }
+
     func testFirstOpenInLightDarkAndLargestText() {
         start(["-model", "missing"])
         XCTAssertTrue(headline.contains("Download the speech model"))
@@ -150,8 +159,7 @@ final class AppScreensTests: XCTestCase {
         shot("try-it")
         let dot = app.buttons["dot"]
         reach(dot)
-        dot.tap()
-        see("Tap when you are done")
+        talk(dot)
         Thread.sleep(forTimeInterval: 2)
         shot("try-handsfree")
         dot.tap()
@@ -171,7 +179,7 @@ final class AppScreensTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         let dot = app.buttons["dot"]
         reach(dot)
-        dot.tap()
+        talk(dot)
         Thread.sleep(forTimeInterval: 1.5)
         dot.tap()
         see("Tap the dot to retry")
