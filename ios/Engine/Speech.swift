@@ -4,10 +4,34 @@ import Foundation
 protocol Recording: AnyObject, Sendable {
     /// The samples from the `first`th on, little-endian.
     func since(_ first: Int) -> Data
+    /// A whole speech instead of one phrase: the PC may take longer for it.
+    var handsfree: Bool { get }
+}
+
+extension Recording {
+    var handsfree: Bool { false }
 }
 
 enum SpeechError: Error, Equatable {
     case modelMissing, notUnderstood, busy, noAnswer(String), failed(String)
+
+    /// The one sentence the user sees.
+    var message: String {
+        switch self {
+        case .modelMissing: "The speech model is not on this phone yet"
+        case .notUnderstood: "That could not be understood. Please say it again"
+        case .busy: "PC busy, tap to retry"
+        case .noAnswer(let why), .failed(let why): why
+        }
+    }
+
+    /// True when the same audio may well succeed later: it is kept, so a tap can send it again.
+    var retryable: Bool {
+        switch self {
+        case .modelMissing, .busy, .noAnswer: true
+        case .notUnderstood, .failed: false
+        }
+    }
 }
 
 struct Dictation: Equatable, Sendable {
