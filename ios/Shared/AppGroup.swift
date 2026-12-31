@@ -11,7 +11,7 @@ enum AppGroup {
     static let defaults: UserDefaults? = id.flatMap { UserDefaults(suiteName: $0) }
 
     /// What to tell the user when the keyboard and the app have no way to reach each other.
-    static let missing = "This copy of LocalFlow was signed without its App Group, so its keyboard cannot reach the app. Install it again and keep “App Groups” switched on"
+    static let missing = "This copy of LocalFlow was signed without its App Group, so its keyboard cannot reach the app. Install it again with AltStore, over this one"
 
     private static func folder(of id: String) -> URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
