@@ -130,7 +130,7 @@ final class EngineDownloadTests: XCTestCase {
     func testNoRoom() {
         let d = download([.init(name: "huge", size: 1 << 50, sha256: "")], piece: 1 << 50)
         let why = d.start(.fast, mobileData: false)
-        XCTAssertTrue(why?.hasPrefix("Not enough room: 1126424.") == true, why ?? "nil")
+        XCTAssertTrue(why?.hasPrefix("Not enough room: 1125900.4 GB needed, ") == true, why ?? "nil")
         XCTAssertEqual(d.state(.fast), .missing)
     }
 
