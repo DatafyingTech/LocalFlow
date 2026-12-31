@@ -6,7 +6,7 @@ import UIKit
 @main
 struct HostApp: App {
     @StateObject private var fake = FakeApp()
-    var body: some Scene { WindowGroup { HostScreen(fake: fake) } }
+    var body: some Scene { WindowGroup { HostScreen(fake: fake).preferredColorScheme(ProcessInfo.processInfo.environment["DARK"] == nil ? .light : .dark) } }
 }
 
 @MainActor final class FakeApp: ObservableObject {
@@ -20,7 +20,6 @@ struct HostApp: App {
         let env = ProcessInfo.processInfo.environment
         mode = env["FAKE"] ?? "ready"
         text = env["TEXT"] ?? "This is what I said."
-        if let size = env["SIZE"] { AppGroup.defaults?.set(size, forKey: "size") } else { AppGroup.defaults?.removeObject(forKey: "size") }
         // Nothing left over from the test before.
         if let store = Stores.shared { for old in Letters(store: store).results() { _ = Letters(store: store).take(old.recording) } }
         guard mode != "none" else { return }
@@ -56,7 +55,7 @@ struct HostApp: App {
             voice?.invalidate()
             tell(.processing, id)
             let fails = mode == "failing" && command.kind == .finish
-            DispatchQueue.main.asyncAfter(deadline: .now() + (mode == "slow" ? 5 : 0.8)) { [self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (mode == "slow" ? 9 : 0.8)) { [self] in
                 if fails { return tell(.error, id, "The PC is offline or asleep") }
                 box?.deliver(Dictated(recording: id, text: mode == "empty" ? "" : text, pressEnter: mode == "enter", empty: mode == "empty"))
                 tell(.ready)

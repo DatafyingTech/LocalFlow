@@ -41,7 +41,7 @@ import XCTest
         var id: UUID? = UUID()
         var takesLineBreaks = true
         func type(_ text: String) async -> Bool { true }
-        func enter() async {}
+        func enter() {}
         func openApp() {}
         func feel() {}
     }

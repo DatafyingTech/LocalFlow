@@ -20,9 +20,9 @@ struct KeyPlan: Equatable {
     var edge: CGFloat = 0
 
     /// Sizes of Apple's keyboard on an iPhone.
-    static func rowHeight(width: CGFloat, low: Bool) -> CGFloat { low ? 40 : width >= 428 ? 56 : 54 }
+    static func rowHeight(width: CGFloat, low: Bool) -> CGFloat { low ? 36 : width >= 428 ? 56 : 54 }
 
-    private var low: Bool { size.height < 180 }
+    var low: Bool { size.height < 180 }
 
     private static let rows: [Typist.Page: [String]] = [
         .letters: ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
@@ -32,7 +32,7 @@ struct KeyPlan: Equatable {
 
     var slots: [Slot] {
         let unit = (size.width - 2 * edge) / 10, high = size.height / 4
-        let gapX: CGFloat = 3, gapY: CGFloat = low ? 3.5 : 5.5
+        let gapX: CGFloat = 3, gapY: CGFloat = low ? 3.6 : 5.6
         var out: [Slot] = []
 
         func add(_ key: Key, _ row: Int, _ from: CGFloat, _ to: CGFloat, cap: ClosedRange<CGFloat>? = nil) {

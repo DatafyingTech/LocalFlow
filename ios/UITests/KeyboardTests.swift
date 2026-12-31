@@ -8,7 +8,6 @@ final class KeyboardTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
         if Self.tried, !Self.switchedOn { throw XCTSkip("the keyboard could not be switched on in Settings") }
         Self.tried = true
         if !Self.switchedOn { try switchOn() }
@@ -17,7 +16,6 @@ final class KeyboardTests: XCTestCase {
     override func tearDown() {
         if let run = testRun, run.failureCount > 0, let host { note("tree", host.debugDescription) }
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
     }
 
     private func shot(_ name: String) {
@@ -78,11 +76,11 @@ final class KeyboardTests: XCTestCase {
     }
 
     // ---------------------------------------------------------------- the host
-    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", size: String? = nil) {
+    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false) {
         host = XCUIApplication(bundleIdentifier: "tech.datafying.localflow.testhost")
         host.launchEnvironment = ["FAKE": fake, "KIND": kind]
         if let text { host.launchEnvironment["TEXT"] = text }
-        if let size { host.launchEnvironment["SIZE"] = size }
+        if dark { host.launchEnvironment["DARK"] = "1" }
         host.launch()
     }
 
@@ -136,7 +134,8 @@ final class KeyboardTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("ours light")
         write("H")
-        write("ello  ")                                        // two spaces: a full stop
+        write("ello")
+        key("space").doubleTap()                               // a full stop
         write("Y")
         write("es")
         wait("first", "Hello. Yes")
@@ -247,8 +246,7 @@ final class KeyboardTests: XCTestCase {
     }
 
     func test6Looks() throws {
-        XCUIDevice.shared.appearance = .dark
-        open(kind: "email")
+        open(kind: "email", dark: true)
         goTo("first")
         Thread.sleep(forTimeInterval: 1)
         shot("ours dark")
@@ -259,7 +257,6 @@ final class KeyboardTests: XCTestCase {
         goTo("third")
         Thread.sleep(forTimeInterval: 1)
         shot("ours email dark")
-        XCUIDevice.shared.appearance = .light
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 2)
         shot("ours landscape")
@@ -284,53 +281,46 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(key("space").waitForExistence(timeout: 8))
         Thread.sleep(forTimeInterval: 1.5)
         shot("back again")
-        note("facts", host.staticTexts["facts"].label)
+        XCTAssertTrue(host.staticTexts["facts"].label.contains("x 272"), host.staticTexts["facts"].label)
         key("dot").press(forDuration: 1)                       // a finger that rests does the same
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
     }
 
-    func test8Sizes() throws {
-        var all = ""
-        for way in ["A", "B", "C", "D"] {
-            open(size: way)
-            goTo("first")
-            var line = way + ":"
-            func see() {
-                Thread.sleep(forTimeInterval: 1.8)
-                line += " | " + (host.staticTexts["facts"].label.components(separatedBy: ", ").dropFirst(3).first ?? "?")
-            }
-            see()
-            for field in ["third", "second", "first"] {
-                host.descendants(matching: .any)[field].firstMatch.tap()
-                see()
-            }
-            XCUIDevice.shared.orientation = .landscapeLeft
-            see()
-            shot("ours landscape " + way)
-            XCUIDevice.shared.orientation = .portrait
-            see()
-            all += line + "\n"
+    /// The keyboard stays as high as it is, whatever happens around it.
+    func test8Height() throws {
+        open()
+        goTo("first")
+        func height() -> String {
+            Thread.sleep(forTimeInterval: 1.8)                  // the label with the facts is renewed every second
+            return host.staticTexts["facts"].label.components(separatedBy: ", ").dropFirst(3).first ?? "?"
         }
-        note("sizes", all)
+        let upright = height()
+        XCTAssertTrue(upright.hasSuffix("x 272"), upright)
+        for field in ["third", "second", "first"] {
+            host.descendants(matching: .any)[field].firstMatch.tap()
+            XCTAssertEqual(height(), upright, field)
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let across = height()
+        XCTAssertTrue(across.hasSuffix("x 188"), across)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertEqual(height(), upright)
+        note("facts", host.staticTexts["facts"].label)
     }
 
     /// Apple's own keyboard, to compare with.
     func test9Apples() throws {
-        open()
-        for field in ["first", "second", "third"] {
-            host.descendants(matching: .any)[field].firstMatch.tap()
-            Thread.sleep(forTimeInterval: 1.5)
-            for _ in 0..<3 where key("page").exists {
-                host.buttons["Next keyboard"].firstMatch.tap()
+        for dark in [false, true] {
+            open(dark: dark)
+            for field in dark ? ["first", "second"] : ["first", "second", "third"] {
+                host.descendants(matching: .any)[field].firstMatch.tap()
                 Thread.sleep(forTimeInterval: 1.5)
+                for _ in 0..<3 where key("page").exists {
+                    host.buttons["Next keyboard"].firstMatch.tap()
+                    Thread.sleep(forTimeInterval: 1.5)
+                }
+                shot("apple " + field + (dark ? " dark" : ""))
             }
-            shot("apple " + field)
         }
-        XCUIDevice.shared.appearance = .dark
-        Thread.sleep(forTimeInterval: 1.5)
-        shot("apple dark")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        Thread.sleep(forTimeInterval: 2)
-        shot("apple landscape")
     }
 }

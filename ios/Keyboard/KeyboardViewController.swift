@@ -9,20 +9,16 @@ final class KeyboardViewController: UIInputViewController {
     private var height: NSLayoutConstraint!
     private var clock: Timer?
     private var waiting: DispatchWorkItem?
-    private var changes = 0
     private var fieldSeen: UUID?
     private let knock = UIImpactFeedbackGenerator(style: .light)
 
-    private var variant = "B"
+    /// It carries the height of the keyboard. A height on the root view itself is not kept: iOS has one of its
+    /// own there, from the last keyboard or from the whole screen.
     private let stage = UIView()
 
     override func loadView() {
         let surface = Surface(frame: CGRect(x: 0, y: 0, width: 390, height: 270), inputViewStyle: .keyboard)
-        #if DEBUG
-        if let v = AppGroup.defaults?.string(forKey: "size") { variant = v }
-        #endif
-        surface.allowsSelfSizing = variant != "A"
-        if variant == "D" { surface.translatesAutoresizingMaskIntoConstraints = false }
+        surface.allowsSelfSizing = true
         view = surface
     }
 
@@ -34,21 +30,17 @@ final class KeyboardViewController: UIInputViewController {
         bar = BarView(dictation: dictation)
         keys = KeysView(typist: typist)
         typist.place = self
-        hasDictationKey = dictation.access == .full            // or iOS puts its own microphone next to ours
         view.addSubview(bar)
         view.addSubview(keys)                                  // after the bar: the balloons lie over it
-        if variant == "C" {
-            stage.isUserInteractionEnabled = false
-            stage.translatesAutoresizingMaskIntoConstraints = false
-            view.insertSubview(stage, at: 0)
-            NSLayoutConstraint.activate([
-                stage.leadingAnchor.constraint(equalTo: view.leadingAnchor), stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                stage.topAnchor.constraint(equalTo: view.topAnchor), stage.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            ])
-        }
-        height = (variant == "C" ? stage : view).heightAnchor.constraint(equalToConstant: 270)
+        stage.isUserInteractionEnabled = false
+        stage.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(stage, at: 0)
+        height = stage.heightAnchor.constraint(equalToConstant: 270)
         height.priority = UILayoutPriority(999)                // the system has its own wishes while it turns
-        height.isActive = true
+        NSLayoutConstraint.activate([
+            stage.leadingAnchor.constraint(equalTo: view.leadingAnchor), stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stage.topAnchor.constraint(equalTo: view.topAnchor), stage.bottomAnchor.constraint(equalTo: view.bottomAnchor), height,
+        ])
         keys.globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keys.click = { UIDevice.current.playInputClick() }
         bar.feel = { [weak self] in self?.feel() }
@@ -60,7 +52,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         height.constant = Self.height(width: view.bounds.width, low: low)
         meetField()
-        dictation.appear()
+        dictation.look()
         clock?.invalidate()
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -72,17 +64,33 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        settled = true                                         // from now on iOS knows which field it is
+        fieldSeen = fieldId
+        dictation.appear()
+        #if DEBUG
+        if shown == 0 { shown = CACurrentMediaTime() }
+        #endif
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        settled = false
+    }
+
     #if DEBUG
     private let born = CACurrentMediaTime()
 
     private let atFirst = KeyboardViewController.footprint()
-    private var arrival = ""
 
     /// For the tests: how long the keyboard took to appear and how much memory it uses.
     private func measure() {
         let view = view.bounds.size
         AppGroup.defaults?.set(
-            String(format: "%.1f MB, %.1f at first, up after %.0f ms, %.0f x %.0f, %@", Self.footprint(), atFirst, (shown - born) * 1000, view.width, view.height, arrival),
+            String(
+                format: "%.1f MB, %.1f at first, up after %.0f ms, %.0f x %.0f, %d alive", Self.footprint(), atFirst, (shown - born) * 1000,
+                view.width, view.height, Count.all),
             forKey: "facts")
     }
 
@@ -96,10 +104,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private var shown = 0.0
+    private let count = Count()
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        if shown == 0 { shown = CACurrentMediaTime() }
+    private final class Count {
+        static var all = 0
+        init() { Self.all += 1 }
+        deinit { Self.all -= 1 }
     }
     #endif
 
@@ -133,7 +143,6 @@ final class KeyboardViewController: UIInputViewController {
     // ---------------------------------------------------------------- the field
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        changes += 1
         let id = fieldId
         if id != fieldSeen { meetField() } else { keys.look = lookOfField() }
         typist.look()
@@ -142,14 +151,11 @@ final class KeyboardViewController: UIInputViewController {
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
-        changes += 1
         typist.look()
     }
 
-    private var fieldId: UUID? {
-        // The property is not optional, but in some apps there is nothing behind it.
-        textDocumentProxy.perform(#selector(getter: UITextDocumentProxy.documentIdentifier))?.takeUnretainedValue() as? UUID
-    }
+    private var settled = false
+    private var fieldId: UUID? { settled ? LocalFlowFieldId(textDocumentProxy) : nil }
 
     private func meetField() {
         fieldSeen = fieldId
@@ -208,34 +214,23 @@ extension KeyboardViewController: DictationField {
         let proxy = textDocumentProxy, before = proxy.documentContextBeforeInput
         let fit = takesLineBreaks ? text : Splice.oneLine(text)
         let piece = Splice.piece(fit, before: before, after: proxy.documentContextAfterInput)
-        let wanted = Splice.tail(piece), changesBefore = changes
+        let wanted = Splice.tail(piece)
         proxy.insertText(piece)
-        #if DEBUG
-        let began = CACurrentMediaTime()
-        var (read, told) = (-1.0, -1.0)
-        for _ in 0..<60 {
-            if read < 0, Splice.tail(proxy.documentContextBeforeInput ?? "").hasSuffix(wanted) { read = (CACurrentMediaTime() - began) * 1000 }
-            if told < 0, changes > changesBefore { told = (CACurrentMediaTime() - began) * 1000 }
-            if read >= 0, told >= 0 { break }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
-        arrival = String(format: "read %.0f ms, told %.0f ms", read, told)
-        #endif
-        for _ in 0..<24 {
+        // The proxy shows the text at once, before the app has it. What the app made of it comes a moment later.
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 60_000_000)
             let now = proxy.documentContextBeforeInput
-            if !wanted.isEmpty, Splice.tail(now ?? "").hasSuffix(wanted) { return true }
-            if now != before, changes > changesBefore { return true }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            if wanted.isEmpty ? now != before : Splice.tail(now ?? "").hasSuffix(wanted) {
+                try? await Task.sleep(nanoseconds: 140_000_000)
+                return wanted.isEmpty || Splice.tail(proxy.documentContextBeforeInput ?? "").hasSuffix(wanted)
+            }
         }
-        return changes > changesBefore
+        return false
     }
 
-    /// Sent right behind a text, iOS would make one piece of the two, and the field would get a space instead of
-    /// its Return key.
-    func enter() async {
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        textDocumentProxy.insertText("\n")
-    }
+    /// Not right behind a text: iOS would make one piece of the two, and the field would get a space instead of
+    /// its Return key. `type` has waited long enough.
+    func enter() { textDocumentProxy.insertText("\n") }
 
     func openApp() {
         bar.door.build(in: self)

@@ -7,7 +7,7 @@ import Foundation
     var takesLineBreaks: Bool { get }
     /// Types a text at the cursor. False when nothing showed that it arrived.
     func type(_ text: String) async -> Bool
-    func enter() async
+    func enter()
     func openApp()
     func feel()
 }
@@ -284,7 +284,7 @@ import Foundation
         go(.typing)
         Task {
             let arrived = await field?.type(result.text) ?? false
-            if result.pressEnter, field?.id == target { await field?.enter() }
+            if result.pressEnter, field?.id == target { field?.enter() }
             box?.origin = nil
             forget()
             box?.wasTyped(result.recording, confirmed: arrived)
