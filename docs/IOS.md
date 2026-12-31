@@ -4,8 +4,8 @@ A keyboard with a dot that dictates into any app on your iPhone. **It works by i
 internet once it is set up, and what you say never leaves the phone. If you use LocalFlow on a PC, the
 iPhone can also let that PC do the work.
 
-> **Status.** Being tested, not released yet. Everything below was tried on a simulated iPhone; how fast it is,
-> how much memory it takes and how long it stays alive in the background has not been measured on a real one.
+> **Status.** Being tested, not released yet. This page describes how it is meant to work. How fast it is,
+> how much memory it takes and how long it stays alive in the background has not been measured on a real iPhone.
 > If something misbehaves, see [What to report](#what-to-report).
 
 ## Good to know first
