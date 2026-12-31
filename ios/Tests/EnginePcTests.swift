@@ -111,9 +111,13 @@ final class EnginePcTests: XCTestCase {
     /// An address that never answers: known after a few seconds, not after thirty.
     func testAPcThatIsOff() async {
         settings.serverUrl = "https://192.0.2.1"        // iOS refuses plain http to a strange number
-        let start = Date()
-        let e = await failure { try await PcClient(settings: settings, connectSeconds: 1).dictate(wav, handsfree: false) }
+        let start = Date(), away = PcClient(settings: settings, connectSeconds: 1)
+        let e = await failure { try await away.dictate(wav, handsfree: false) }
         XCTAssertEqual(e?.kind, .unreachable)
+        do {
+            _ = try await away.health()
+            XCTFail("nobody is there")
+        } catch { XCTAssertEqual((error as? PcError)?.kind, .unreachable) }
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
     }
 
