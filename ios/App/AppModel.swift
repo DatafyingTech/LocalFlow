@@ -43,12 +43,12 @@ final class AppModel: ObservableObject {
     private var bag: Set<AnyCancellable> = []
 
     init() {
-        let shared = Plug.mailbox()
-        cutOff = shared == nil || Self.asked("noGroup")
-        mailbox = shared ?? MemoryMailbox()
         #if DEBUG
         if Demo.has("fresh") { Self.forget() }
         #endif
+        let shared = Plug.mailbox()
+        cutOff = shared == nil || Self.asked("noGroup")
+        mailbox = shared ?? MemoryMailbox()
         settings = AppSettings()
         #if DEBUG
         let file: Microphone? = Demo.text("micFile").flatMap { FileMicrophone($0) }
@@ -111,6 +111,7 @@ final class AppModel: ObservableObject {
     private var demoMic = Demo.text("mic")
     private static func forget() {
         for store in [AppGroup.defaults, .standard] { store?.dictionaryRepresentation().keys.forEach { store?.removeObject(forKey: $0) } }
+        if let folder = AppGroup.folder { try? FileManager.default.removeItem(at: folder.appendingPathComponent("Library/Caches/mailbox")) }
     }
     #endif
 
