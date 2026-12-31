@@ -30,10 +30,10 @@ private final class TestMicrophone: Microphone {
 
 private final class TestSpeech: Speech, @unchecked Sendable {
     var ready = true, answer: Result<Dictation, SpeechError> = .success(Dictation(text: "Hello.", raw: "hello", empty: false))
-    var begun = 0, dropped = 0, asked = 0, bytes = 0, breaks: [Bool] = []
+    var begun = 0, dropped = 0, asked = 0, bytes = 0, breaks: [Bool] = [], before: [String?] = []
     func available() -> Bool { ready }
     func warm() {}
-    func begin(_ recording: Recording) { begun += 1 }
+    func begin(_ recording: Recording) { begun += 1; before.append((recording as? GrowingRecording)?.lastInsert) }
     func drop(_ recording: Recording) { dropped += 1 }
     func close() {}
     func dictate(_ recording: Recording, lineBreaks: Bool) async throws -> Dictation {
@@ -279,6 +279,24 @@ final class AppCoordinatorTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(coordinator.state, .ready)
         XCTAssertNil(mic.recording)
+    }
+
+    func testThePcHearsHowTheTextBeforeWasDelivered() async {
+        await coordinator.listen()
+        let first = UUID()
+        dictate(first)
+        await wait(for: .done)
+        pass(1)
+        dictate()
+        await wait(for: .done)
+        mailbox.typed = [first, coordinator.said[0].id]
+        pass(1)
+        speech.answer = .success(Dictation())
+        dictate()
+        await wait(for: .ready)
+        dictate()
+        await wait(for: .ready)
+        XCTAssertEqual(speech.before, [nil, "unconfirmed", "commit", "none"])
     }
 
     func testPressEnterCanBeSwitchedOff() async {

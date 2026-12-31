@@ -35,7 +35,7 @@ struct PcHealth: Equatable, Sendable {
     var ok = true, version = "", engine = "", gpu = false, llm = "", llmOk = false, ready = false, error = ""
 }
 
-enum PcErrorKind: String, Sendable { case unauthorized, unavailable, timeout, noDns, refused, unreachable, network, server, badUrl, phone }
+enum PcErrorKind: Sendable { case unauthorized, unavailable, timeout, noDns, refused, unreachable, network, server, badUrl, phone }
 
 struct PcError: Error {
     var kind: PcErrorKind, message: String, status = 0, causeName = ""

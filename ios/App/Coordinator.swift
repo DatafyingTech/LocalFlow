@@ -74,6 +74,8 @@ final class Coordinator: ObservableObject {
     private var kept: Take?
     /// Will record as soon as the microphone is ready.
     private var starting: UUID?
+    /// The one before: nil when nothing was delivered for it.
+    private var previous: UUID??
     /// What the dot shows while nothing goes on: ready, or that the PC is still loading or paused.
     private var pc = DotState.ready
     /// Somebody else has the microphone, a call for example.
@@ -229,7 +231,7 @@ final class Coordinator: ObservableObject {
             return
         }
         if let kept { speech.drop(kept.audio) }
-        let audio = GrowingRecording(handsfree: handsfree)
+        let audio = GrowingRecording(handsfree: handsfree, lastInsert: lastInsert)
         take = Take(id: id, audio: audio, answer: answer)
         mic.record(into: audio)
         speech.begin(audio)
@@ -333,6 +335,7 @@ final class Coordinator: ObservableObject {
             let empty = result.empty || result.text.isEmpty
             deliver(Dictated(recording: take.id, text: result.text, pressEnter: result.pressEnter && settings.pressEnter,
                              empty: empty, incomplete: result.incomplete, made: now()), take)
+            previous = .some(empty ? nil : take.id)
             use()
             if empty { return set(resting) }
             settings.hasDictated = true
@@ -341,6 +344,7 @@ final class Coordinator: ObservableObject {
             set(.done, for: Self.doneFor)
             cue(.sent)
         } catch {
+            previous = .some(nil)
             let problem = error as? SpeechError ?? .failed("Unexpected error")
             writing = nil
             // When sending it again may work, the audio stays until a retry or a new recording.
@@ -360,6 +364,12 @@ final class Coordinator: ObservableObject {
 
     private func deliver(_ result: Dictated, _ take: Take) {
         if let answer = take.answer { answer(result) } else { mailbox.deliver(result) }
+    }
+
+    private var lastInsert: String? {
+        guard let before = previous else { return nil }
+        guard let id = before else { return "none" }
+        return mailbox.typed.contains(id) || said.contains { $0.id == id && $0.here } ? "commit" : "unconfirmed"
     }
 
     func forgetSaid() { said = [] }

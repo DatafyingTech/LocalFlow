@@ -213,8 +213,8 @@ final class Ear: @unchecked Sendable {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             end()
         }
-        await withCheckedContinuation { waiting in
-            let before = lock.withLock {
+        await withCheckedContinuation { (waiting: CheckedContinuation<Void, Never>) in
+            let before = lock.withLock { () -> CheckedContinuation<Void, Never>? in
                 defer { ending = waiting }
                 return ending
             }

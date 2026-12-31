@@ -293,9 +293,9 @@ final class AppModel: ObservableObject {
                 case .refused: "Connection refused → " + error.message
                 case .unreachable: "No answer / no route → " + error.message
                 case .badUrl: "Address problem → " + error.message
-                default: "\(error.kind.rawValue): \(error.message)"
+                default: "\(error.kind): \(error.message)"
                 }
-                pcText = "\(verdict)\n\nkind=\(error.kind.rawValue)  error=\(error.causeName.isEmpty ? "PcError" : error.causeName)"
+                pcText = "\(verdict)\n\nkind=\(error.kind)  error=\(error.causeName.isEmpty ? "PcError" : error.causeName)"
                     + (error.status == 0 ? "" : "  http=\(error.status)")
             } catch { pcText = "Unexpected: \(error)" }
         }
