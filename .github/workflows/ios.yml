@@ -1,0 +1,54 @@
+name: ios
+
+on:
+  push:
+    branches: ["ios-*"]
+    paths: ["ios/**", "localflow/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", "localflow/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build + tests on a simulated iPhone
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: |
+          ls -d /Applications/Xcode*.app; xcodebuild -version; sysctl -n hw.memsize hw.ncpu
+          xcrun simctl list devices available | grep -E "^--|iPhone" | tail -20
+          command -v xcodegen || brew install xcodegen
+      - name: Make the project
+        run: xcodegen
+      - name: Tests
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+ Pro" | sort -V | tail -1)
+          echo "Testing on $DEVICE"
+          xcodebuild test -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
+            -derivedDataPath build/dd -resultBundlePath build/result.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | xcbeautify --renderer github-actions
+      - name: Pictures from the tests
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/pictures || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: pictures, path: ios/build/pictures, if-no-files-found: ignore }
+      - name: App for a real iPhone, not signed
+        run: |
+          xcodebuild build -project LocalFlow.xcodeproj -scheme LocalFlow -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+          mkdir -p build/Payload && cp -R build/device/Build/Products/Release-iphoneos/LocalFlow.app build/Payload/
+          (cd build && zip -qry LocalFlow.ipa Payload) && ls -la build/LocalFlow.ipa
+      - uses: actions/upload-artifact@v7
+        with: { name: LocalFlow.ipa, path: ios/build/LocalFlow.ipa }

@@ -1,0 +1,101 @@
+# The Xcode project is made from this file: cd ios && xcodegen
+name: LocalFlow
+options:
+  bundleIdPrefix: tech.datafying
+  deploymentTarget: { iOS: "18.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    LOCALFLOW_GROUP: group.tech.datafying.localflow
+targets:
+  LocalFlow:
+    type: application
+    platform: iOS
+    sources: [App, Engine, Shared]
+    info:
+      path: Generated/App-Info.plist
+      properties:
+        CFBundleDisplayName: LocalFlow
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LocalFlowGroup: $(LOCALFLOW_GROUP)
+        NSMicrophoneUsageDescription: LocalFlow writes down what you say. Your voice stays on this iPhone, unless you choose to let your own PC do the work.
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: tech.datafying.localflow
+            CFBundleURLSchemes: [localflow]
+        # The PC is reached inside Tailscale's encrypted network, where its address is plain http.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            ts.net: { NSIncludesSubdomains: true, NSExceptionAllowsInsecureHTTPLoads: true }
+    entitlements:
+      path: Generated/App.entitlements
+      properties:
+        com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow }
+    dependencies:
+      - target: LocalFlowKeyboard
+      - target: LocalFlowWidget
+  LocalFlowKeyboard:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard, Shared]
+    info:
+      path: Generated/Keyboard-Info.plist
+      properties:
+        CFBundleDisplayName: LocalFlow
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LocalFlowGroup: $(LOCALFLOW_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes: { IsASCIICapable: true, PrefersRightToLeft: false, PrimaryLanguage: en-US, RequestsOpenAccess: true }
+    entitlements:
+      path: Generated/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow.keyboard, APPLICATION_EXTENSION_API_ONLY: "YES" }
+  LocalFlowWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    info:
+      path: Generated/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: LocalFlow
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LocalFlowGroup: $(LOCALFLOW_GROUP)
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: Generated/Widget.entitlements
+      properties:
+        com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow.widget, APPLICATION_EXTENSION_API_ONLY: "YES" }
+  LocalFlowTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+    dependencies: [{ target: LocalFlow }]
+  LocalFlowUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+    dependencies: [{ target: LocalFlow }]
+schemes:
+  LocalFlow:
+    build: { targets: { LocalFlow: all } }
+    test: { targets: [LocalFlowTests, LocalFlowUITests] }
