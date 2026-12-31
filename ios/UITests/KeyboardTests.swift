@@ -11,7 +11,10 @@ final class KeyboardTests: XCTestCase {
         if Self.hopeless { throw XCTSkip("the keyboard could not be switched on in Settings") }
         let missing = KeyboardSwitch.on()
         Self.hopeless = !missing.isEmpty
-        if Self.hopeless { shot("settings") }
+        if Self.hopeless {
+            shot("settings")
+            note("settings", KeyboardSwitch.tree)
+        }
         XCTAssertEqual(missing, "", "not found in Settings")
     }
 
