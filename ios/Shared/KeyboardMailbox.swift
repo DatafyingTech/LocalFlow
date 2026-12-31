@@ -44,5 +44,7 @@ final class KeyboardMailbox {
         AppGroup.defaults?.set(letters.typed.map(\.uuidString), forKey: "typed")
     }
 
+    var typed: Int { letters.typed.count }
+
     func listen(_ heard: @escaping () -> Void) { bell = Bell(.toKeyboard, heard) }
 }
