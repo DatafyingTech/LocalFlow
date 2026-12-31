@@ -19,7 +19,7 @@ jobs:
   build:
     name: build + tests on a simulated iPhone
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: ios
@@ -31,14 +31,48 @@ jobs:
           ls -d /Applications/Xcode*.app; xcodebuild -version; sysctl -n hw.memsize hw.ncpu
           xcrun simctl list devices available | grep -E "^--|iPhone" | tail -20
           command -v xcodegen || brew install xcodegen
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14" }
+      - uses: actions/cache/restore@v5
+        id: sherpa
+        with: &sherpa
+          path: ios/Frameworks/SherpaOnnx.xcframework
+          key: sherpa-${{ hashFiles('ios/scripts/sherpa.sh') }}
+      - name: Speech library
+        run: bash scripts/sherpa.sh
+      - uses: actions/cache/save@v5   # now, so that a failing test does not cost it
+        if: steps.sherpa.outputs.cache-hit != 'true'
+        with: *sherpa
+      - name: Python and numpy
+        run: bash scripts/python.sh
+      # The tests fill this folder through the app's own download when it is empty.
+      - uses: actions/cache@v5
+        with:
+          path: ios/build/models
+          key: speech-models-${{ hashFiles('ios/Engine/SpeechModel.swift') }}
+      - name: Speech for the tests
+        run: mkdir -p build/models && bash scripts/clips.sh
       - name: Make the project
         run: xcodegen
       - name: Tests
+        env:   # xcodebuild hands these to the tests without the prefix
+          TEST_RUNNER_LOCALFLOW_MODELS: ${{ github.workspace }}/ios/build/models
+          TEST_RUNNER_LOCALFLOW_CLIPS: ${{ github.workspace }}/ios/build/clips
+          TEST_RUNNER_LOCALFLOW_RESULTS: ${{ github.workspace }}/ios/build
         run: |
           DEVICE=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+ Pro" | sort -V | tail -1)
           echo "Testing on $DEVICE"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false   # or no keyboard comes up
           xcodebuild test -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
-            -derivedDataPath build/dd -resultBundlePath build/result.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | xcbeautify --renderer github-actions
+            -derivedDataPath build/dd -resultBundlePath build/result.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | tee build/tests.log | xcbeautify --renderer github-actions
+      - name: Speed, memory and texts
+        if: always()
+        run: grep -a "^LOCALFLOW" build/tests.log || echo "nothing"
+      - name: The same texts as on Android and the PC
+        run: python3.14 -m pip install -q numpy==2.6.0 && python3.14 scripts/check_same.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: speech, path: "ios/build/speech-*.json\nios/build/clips\nios/build/tests.log", if-no-files-found: ignore }
       - name: Pictures from the tests
         if: always()
         run: xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/pictures || true

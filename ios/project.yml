@@ -11,11 +11,13 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1"
     LOCALFLOW_GROUP: group.tech.datafying.localflow
+    # numpy and the speech library are there for arm64 only.
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
 targets:
   LocalFlow:
     type: application
     platform: iOS
-    sources: [App, Engine, Shared]
+    sources: [App, { path: Engine, excludes: ["*.py"] }, Shared, Widget/Common]
     info:
       path: Generated/App-Info.plist
       properties:
@@ -26,13 +28,14 @@ targets:
         NSMicrophoneUsageDescription: LocalFlow writes down what you say. Your voice stays on this iPhone, unless you choose to let your own PC do the work.
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Page }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         CFBundleURLTypes:
           - CFBundleURLName: tech.datafying.localflow
             CFBundleURLSchemes: [localflow]
         # The PC is reached inside Tailscale's encrypted network, where its address is plain http.
         NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
           NSExceptionDomains:
             ts.net: { NSIncludesSubdomains: true, NSExceptionAllowsInsecureHTTPLoads: true }
     entitlements:
@@ -40,8 +43,22 @@ targets:
       properties:
         com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
     settings:
-      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow }
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: Engine/Rules.h
+        OTHER_LDFLAGS: [$(inherited), -lc++]
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER: "NO"   # Python's own headers
+    # From scripts/sherpa.sh and scripts/python.sh.
+    postBuildScripts:
+      - name: Python and the text rules
+        path: scripts/embed_python.sh
+        basedOnDependencyAnalysis: false
     dependencies:
+      - { framework: Frameworks/SherpaOnnx.xcframework, embed: false }
+      - { framework: Frameworks/Python.xcframework, embed: true }
+      - { sdk: CoreML.framework }
       - target: LocalFlowKeyboard
       - target: LocalFlowWidget
   LocalFlowKeyboard:
@@ -86,16 +103,40 @@ targets:
   LocalFlowTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources: [{ path: Tests, excludes: ["Keyboard/**"] }]
     settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
     dependencies: [{ target: LocalFlow }]
+  # An extension cannot be tested from outside, so its code is compiled into its tests.
+  LocalFlowKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/Keyboard, Keyboard, Shared]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+    dependencies: [{ target: KeyboardHost }]
+  # Another app with text fields for the keyboard to type into. Only for tests, never part of LocalFlow.
+  KeyboardHost:
+    type: application
+    platform: iOS
+    sources: [UITests/KeyboardHost, Shared]
+    info:
+      path: Generated/KeyboardHost-Info.plist
+      properties:
+        LocalFlowGroup: $(LOCALFLOW_GROUP)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    entitlements:
+      path: Generated/KeyboardHost.entitlements
+      properties:
+        com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow.testhost }
   LocalFlowUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [UITests]
+    sources: [{ path: UITests, excludes: ["KeyboardHost/**"] }]
     settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
-    dependencies: [{ target: LocalFlow }]
+    dependencies: [{ target: LocalFlow }, { target: KeyboardHost }]
 schemes:
   LocalFlow:
     build: { targets: { LocalFlow: all } }
-    test: { targets: [LocalFlowTests, LocalFlowUITests] }
+    test: { targets: [LocalFlowTests, LocalFlowKeyboardTests, LocalFlowUITests] }
