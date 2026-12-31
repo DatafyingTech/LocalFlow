@@ -78,11 +78,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: pictures, path: ios/build/pictures, if-no-files-found: ignore }
-      - name: App for a real iPhone, not signed
+      - name: App for a real iPhone
         run: |
           xcodebuild build -project LocalFlow.xcodeproj -scheme LocalFlow -configuration Release -sdk iphoneos \
             -destination generic/platform=iOS -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
-          mkdir -p build/Payload && cp -R build/device/Build/Products/Release-iphoneos/LocalFlow.app build/Payload/
-          (cd build && zip -qry LocalFlow.ipa Payload) && ls -la build/LocalFlow.ipa
+          scripts/pack.sh build/device/Build/Products/Release-iphoneos/LocalFlow.app build/LocalFlow.ipa
       - uses: actions/upload-artifact@v7
         with: { name: LocalFlow.ipa, path: ios/build/LocalFlow.ipa }
