@@ -58,7 +58,7 @@ final class KeyboardViewController: UIInputViewController {
         startClock()
     }
 
-    private var bare: Bool { AppGroup.defaults?.bool(forKey: "bare") == true }
+    private let bare = AppGroup.defaults?.bool(forKey: "bare") == true
 
     private func startClock() {
         clock?.invalidate()
