@@ -77,10 +77,12 @@ Always use the same Apple ID. With another one LocalFlow becomes a second, empty
 
 LocalFlow lists what is still missing; the headline at the top always names the next step.
 
-1. **Get the speech model.** Tap **Download** (about 1 GB, once, over Wi-Fi).
-2. **Microphone.** Tap **Open** and allow it.
-3. **The keyboard.** Settings → Apps → LocalFlow → **Keyboards** → switch on **LocalFlow** and
-   **Allow Full Access**. (Or Settings → General → Keyboard → Keyboards → Add New Keyboard.)
+1. **Get the speech model.** Tap **Download** (about 1 GB, once, over Wi-Fi). You can close the app meanwhile.
+2. **Allow the microphone.**
+3. **Add the keyboard.** Tap **Open Settings** → **Keyboards** and switch on **LocalFlow** and
+   **Allow Full Access**. (No *Keyboards* there? Settings → General → Keyboard → Keyboards → Add New Keyboard.)
+4. **Try it here.** The app has a field to practise in. The tick next to *Full Access* comes when you have opened the
+   LocalFlow keyboard once.
 
 iOS shows a warning about Full Access: a keyboard that has it *could* send away what you type. That is Apple's text for every
 such keyboard. LocalFlow needs it for one thing, which is to exchange the start signal and the finished text with the
@@ -92,7 +94,7 @@ iOS itself switches back to Apple's keyboard in password fields.
 1. Tap into a text field and hold the **globe key** until the list appears; choose **LocalFlow**. iOS remembers it.
 2. **Tap the dot.** The first time, LocalFlow opens: it has to, because Apple gives a keyboard no microphone. Go back to
    your app: tap its name at the top left, or swipe right along the bottom edge.
-3. **Talk.** Tap the **✓** when you are done, or the **✕** to throw it away. The text appears at the cursor.
+3. **Tap the dot again and talk.** Tap the **✓** when you are done, or the **✕** to throw it away. The text appears at the cursor.
 
 From then on the dot records at once, without opening the app, for as long as LocalFlow goes on listening.
 
@@ -107,7 +109,7 @@ The marks are the same as on Android and on the PC:
 | Dot | Meaning |
 |---|---|
 | Small white light | Ready |
-| Dim dot | LocalFlow is not listening; a tap opens it |
+| Small grey ring | The microphone is off; a tap opens LocalFlow |
 | Red voice bars | Recording while you hold it |
 | Orange with dark voice bars | Hands-free is on, until you tap |
 | Three blue dots | It is being written down |
@@ -121,6 +123,10 @@ To start at once when you tap the dot, LocalFlow keeps the microphone open for a
 orange light during that time.** What the microphone picks up outside a dictation is thrown away at once: it is not
 stored, not written down and not sent. You choose how long: 5 minutes, **15 minutes** (the setting you start with), 1 hour, or
 until you switch it off. After that the light goes out and the next tap on the dot opens the app again.
+
+You can also switch it on and off yourself, with **Keep the microphone ready** in the app, with the *Off* button on the Lock
+Screen, or with LocalFlow's switch in Control Center. **Start LocalFlow** can be put on the Action button (Settings →
+Action Button → Shortcut); then the dot works without opening the app first.
 
 It uses some battery. A phone call, Siri or another app that takes the microphone ends the listening; tap the dot to start again.
 
@@ -144,7 +150,8 @@ The words then go through the same rules as on the PC and on Android: spoken pun
 
 **To use your PC:** right-click the LocalFlow tray icon → **Phone setup** → **Copy setup line**, get that line onto the iPhone
 (a note or a message to yourself), copy it there and tap **Paste setup line** in the app. Both need
-[Tailscale](https://tailscale.com/download), and the address must be the name that ends in `.ts.net`.
+[Tailscale](https://tailscale.com/download), and the address must be the name that ends in `.ts.net`: iOS refuses a plain
+number such as `100.x.y.z`.
 [ANDROID.md](ANDROID.md#connect-it-to-your-pc) explains the rest; it works the same way.
 
 ## What is different from Android, and why
@@ -156,6 +163,7 @@ The words then go through the same rules as on the PC and on Android: spoken pun
 | No light while idle | The orange light stays on for as long as you chose | The app has to keep the microphone open to be able to start at once |
 | Move the dot around | It has a fixed place in the keyboard | It cannot leave the keyboard |
 | Tick when the text was read back from the field | The same, as far as iOS lets a keyboard see the text around the cursor | |
+| *Recent insertions* names the app and the way the text got in | *Recent dictations* shows the text and whether it arrived, and forgets it when the app closes | iOS does not tell a keyboard which app it types into. The PC does not learn it either |
 | Works in every field | Not in password fields and in apps that forbid other keyboards | iOS shows Apple's own keyboard there |
 | Accessibility service, overlay and battery permissions | Keyboard and Full Access instead | They do not exist on iOS |
 | Installed once | Renewed every 7 days | Apple's rule for free Apple IDs |
@@ -200,7 +208,7 @@ Open an issue at <https://github.com/DatafyingTech/LocalFlow/issues> with:
 - iPhone model and iOS version (Settings → General → About).
 - What you installed it with (AltStore, SideStore, Sideloadly, Xcode) and its version.
 - What you did (tap, hold, ✓, ✕), what the dot showed, and the exact message.
-- The app you were dictating into, and the matching line under **Recent insertions**.
+- The app you were dictating into, and whether **Recent dictations** in LocalFlow has a tick for it.
 - Which choice is set under *Who writes it down*, which speech model, and whether LocalFlow was already listening.
 - With a PC: what **Diagnose** prints.
 
