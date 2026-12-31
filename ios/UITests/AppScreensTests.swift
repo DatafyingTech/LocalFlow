@@ -113,6 +113,35 @@ final class AppScreensTests: XCTestCase {
         shot("no-app-group")
     }
 
+    /// What the steps say has to be there on Apple's page. A picture of it, because the page is not ours.
+    func testApplesPageForTheKeyboard() {
+        start(["-model", "ready", "-mic", "granted"])
+        app.buttons["next"].tap()
+        XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 5))
+        app.buttons["Open Settings"].tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 20))
+        Thread.sleep(forTimeInterval: 3)
+        shot("settings-page", whole: true)
+        let keyboards = settings.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Keyboards'")).firstMatch
+        if keyboards.waitForExistence(timeout: 5) {
+            keyboards.tap()
+            Thread.sleep(forTimeInterval: 2)
+            shot("settings-keyboards", whole: true)
+        }
+    }
+
+    func testTheDotInTheKeyboardLeadsToWhatIsMissing() {
+        app.terminate()
+        app.launchArguments = ["-fresh", "1", "-model", "missing", "-mic", "granted", "-keyboard", "1", "-fullAccess", "1"]
+        app.open(URL(string: "localflow://listen")!)
+        XCTAssertTrue(app.descendants(matching: .any)["headline"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1.2)
+        XCTAssertFalse(app.staticTexts["Listening is on"].exists)
+        XCTAssertTrue(app.buttons["Download"].isHittable)
+        shot("door-without-model")
+    }
+
     func testThePcCard() {
         start(done + ["-pc", "ready"])
         app.buttons["My PC"].tap()

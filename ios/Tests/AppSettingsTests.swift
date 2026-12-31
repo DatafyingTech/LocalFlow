@@ -161,6 +161,30 @@ final class AppMicrophoneTests: XCTestCase {
 }
 
 @MainActor
+final class AppIntentTests: XCTestCase {
+    func testTheButtonsOutsideTheAppReachIt() async throws {
+        let before = (Switchboard.on, Switchboard.off)
+        defer { (Switchboard.on, Switchboard.off) = before }
+        var calls: [String] = [], problem: String?
+        Switchboard.on = { calls.append("on"); return problem }
+        Switchboard.off = { calls.append("off") }
+        _ = try await StartListening().perform()
+        _ = try await StopListening().perform()
+        let control = SetListening()
+        control.value = true
+        _ = try await control.perform()
+        control.value = false
+        _ = try await control.perform()
+        XCTAssertEqual(calls, ["on", "off", "on", "off"])
+        problem = "Open LocalFlow and allow the microphone first"
+        do {
+            _ = try await StartListening().perform()
+            XCTFail("it has to say why it cannot")
+        } catch { XCTAssertEqual((error as? CannotListen)?.why, problem) }
+    }
+}
+
+@MainActor
 final class AppPictureTests: XCTestCase {
     func testTheKeyboardInsideTheAppIsFound() {
         XCTAssertEqual(AppModel.keyboardId, "tech.datafying.localflow.keyboard")
