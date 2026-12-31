@@ -23,6 +23,7 @@ jobs:
     defaults:
       run:
         working-directory: ios
+        shell: bash   # stops at a failure in the middle of a pipe
     steps:
       - uses: actions/checkout@v7
       - name: Tools
