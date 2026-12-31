@@ -98,7 +98,7 @@ private final class Balloon: UIView {
         left = x + 4
         chosen = many && !toRight ? ordered.count - 1 : 0
 
-        shape.path = Self.joined(top, key, corner)
+        shape.path = many ? Self.stacked(top, key, corner) : Self.joined(top, key, corner)
         shape.shadowPath = shape.path
         shape.fillColor = KeyColour.balloon.resolvedColor(with: traitCollection).cgColor
         labels = ordered.enumerated().map { i, text in
@@ -132,6 +132,13 @@ private final class Balloon: UIView {
         p.addArc(tangent1End: CGPoint(x: top.minX, y: top.minY), tangent2End: CGPoint(x: top.maxX, y: top.minY), radius: r)
         p.closeSubpath()
         return p
+    }
+
+    /// A wide balloon that stands on the key.
+    private static func stacked(_ top: CGRect, _ key: CGRect, _ corner: CGFloat) -> CGPath {
+        let foot = CGRect(x: key.minX, y: top.maxY - 2 * corner, width: key.width, height: key.maxY - top.maxY + 2 * corner)
+        return UIBezierPath(roundedRect: top, cornerRadius: corner + 5).cgPath
+            .union(CGPath(roundedRect: foot, cornerWidth: corner, cornerHeight: corner, transform: nil))
     }
 
     func choose(at x: CGFloat) {

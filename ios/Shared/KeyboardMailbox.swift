@@ -38,13 +38,14 @@ final class KeyboardMailbox {
         AppGroup.defaults?.set(letters.now().timeIntervalSince1970, forKey: "keyboardSeen")
     }
 
-    /// The text of that recording is in the field.
-    func wasTyped(_ recording: UUID) {
-        letters.typed = [recording] + letters.typed.filter { $0 != recording }
-        AppGroup.defaults?.set(letters.typed.map(\.uuidString), forKey: "typed")
+    /// The text of that recording was typed; `confirmed` when it has been seen in the field.
+    func wasTyped(_ recording: UUID, confirmed: Bool) {
+        letters.insertions = [Letters.Insertion(recording: recording, at: letters.now(), confirmed: confirmed)]
+            + letters.insertions.filter { $0.recording != recording }
+        AppGroup.defaults?.set(letters.insertions.filter(\.confirmed).map(\.recording.uuidString), forKey: "typed")
     }
 
-    var typed: Int { letters.typed.count }
+    var typed: Int { letters.insertions.count }
 
     func listen(_ heard: @escaping () -> Void) { bell = Bell(.toKeyboard, heard) }
 }

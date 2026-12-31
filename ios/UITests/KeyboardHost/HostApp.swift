@@ -75,6 +75,9 @@ struct HostScreen: View {
             Field(name: "third", box: false, kind: numbers == "email" ? .emailAddress : numbers == "url" ? .URL : numbers == "number" ? .decimalPad : .webSearch, enter: .search)
                 .frame(height: 34).border(.gray)
             Text("sent \(sent)").accessibilityIdentifier("sent")
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                Text(AppGroup.defaults?.string(forKey: "facts") ?? "").accessibilityIdentifier("facts")
+            }
             Text(fake.log).accessibilityIdentifier("log")
             Spacer()
         }

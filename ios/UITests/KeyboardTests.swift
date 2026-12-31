@@ -3,12 +3,14 @@ import XCTest
 /// The real keyboard, switched on in Settings, typing into another app.
 final class KeyboardTests: XCTestCase {
     private var host: XCUIApplication!
-    private static var switchedOn = false
+    private static var switchedOn = false, tried = false
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         XCUIDevice.shared.appearance = .light
+        if Self.tried, !Self.switchedOn { throw XCTSkip("the keyboard could not be switched on in Settings") }
+        Self.tried = true
         if !Self.switchedOn { try switchOn() }
     }
 
@@ -45,7 +47,10 @@ final class KeyboardTests: XCTestCase {
         }
         tap("General")
         tap("Keyboard")
-        tap("Keyboards")
+        let list = settings.descendants(matching: .any)["KEYBOARDS"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        list.tap()
+        Thread.sleep(forTimeInterval: 1)
         shot("settings keyboards")
         if !settings.staticTexts["LocalFlow"].waitForExistence(timeout: 2) {
             tap("Add New Keyboard...")
@@ -169,6 +174,9 @@ final class KeyboardTests: XCTestCase {
         key("dot").press(forDuration: 1.2, thenDragTo: host.descendants(matching: .any)["key-a"].firstMatch)
         waitDot("ready")
         Thread.sleep(forTimeInterval: 1.5)
+        Thread.sleep(forTimeInterval: 1.5)
+        note("facts", host.staticTexts["facts"].label)
+        print("FACTS " + host.staticTexts["facts"].label)
         note("log", host.staticTexts["log"].label)
         XCTAssertEqual(host.staticTexts["log"].label, "start finish start cancel start finish start cancel ")
         XCTAssertEqual(value("first"), "Well This is what I said. This is what I said.")

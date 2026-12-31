@@ -78,7 +78,7 @@ import XCTest
         await settle()
         XCTAssertEqual(desk.typed, ["Hello."])
         XCTAssertEqual(keys.state, .done)
-        XCTAssertEqual(letters.typed, [id])
+        XCTAssertEqual(letters.insertions, [Letters.Insertion(recording: id, at: time, confirmed: true)])
         XCTAssertTrue(letters.results().isEmpty)
         time += 1
         say(.ready)
@@ -340,11 +340,12 @@ import XCTest
         XCTAssertNotEqual(keys.state, .done)
         XCTAssertEqual(keys.offer?.text, "Hello.")
         XCTAssertEqual(keys.note, Dictation.unseen)
-        XCTAssertEqual(letters.typed, [])
+        XCTAssertEqual(letters.insertions.map(\.wire), ["unconfirmed"])
         desk.arrives = true
         keys.insertOffer()
         await settle()
         XCTAssertEqual(desk.typed, ["Hello.", "Hello."])
+        XCTAssertEqual(letters.insertions.map(\.wire), ["commit"])
         XCTAssertNil(keys.offer)
     }
 

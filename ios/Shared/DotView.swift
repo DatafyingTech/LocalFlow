@@ -9,6 +9,7 @@ struct DotView: View {
     var still = false
     var open = false
     @Environment(\.accessibilityReduceMotion) private var calm
+    @Environment(\.displayScale) private var sharp
 
     /// Room for the dot and its shadow, in units.
     static let room = 38.0
@@ -20,12 +21,9 @@ struct DotView: View {
     var body: some View {
         Group {
             if still {
-                Canvas { context, size in
-                    let motion = Self.standing(state, Double(level), open)
-                    context.withCGContext { c in
-                        DotPainter.draw(
-                            c, motion, middle: CGPoint(x: size.width / 2, y: size.height / 2), unit: LiveDot.unit(in: size, open), scale: 3)
-                    }
+                // Not a Canvas: that one records the strokes and draws small round ones with corners.
+                GeometryReader { space in
+                    Image(uiImage: Self.picture(Self.standing(state, Double(level), open), space.size, open: open, scale: sharp))
                 }
             } else {
                 Living(state: state, level: level, open: open, speed: calm ? 0 : 1)
@@ -42,6 +40,17 @@ struct DotView: View {
         for i in 1...DotArt.count { motion.hear(level, Double(i) * DotArt.barMs) }
         motion.at(Double(DotArt.count) * DotArt.barMs)
         return motion
+    }
+
+    static func picture(_ motion: DotMotion, _ size: CGSize, open: Bool, scale: CGFloat) -> UIImage {
+        guard size.width > 0, size.height > 0 else { return UIImage() }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: size, format: format).image { c in
+            DotPainter.draw(
+                c.cgContext, motion, middle: CGPoint(x: size.width / 2, y: size.height / 2), unit: LiveDot.unit(in: size, open), scale: scale)
+        }
     }
 
     private struct Living: UIViewRepresentable {

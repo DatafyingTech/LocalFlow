@@ -149,6 +149,7 @@ import Foundation
     func dismiss() {
         if canRetry { return discard() }
         if let offer {
+            end(offer.recording)
             if again?.recording == offer.recording { again = nil } else { _ = box?.take(offer.recording) }
         }
         said = nil
@@ -178,12 +179,14 @@ import Foundation
         heardOf = since
     }
 
+    private func end(_ id: UUID) {
+        over.append(id)
+        if over.count > 20 { over.removeFirst() }
+    }
+
     /// This recording is over for the keyboard, whatever the app still says about it.
     private func forget() {
-        if let mine {
-            over.append(mine)
-            if over.count > 20 { over.removeFirst() }
-        }
+        if let mine { end(mine) }
         mine = nil
         home = nil
         go(.idle)
@@ -258,6 +261,13 @@ import Foundation
         if phase != .starting, now().timeIntervalSince(heardOf) > Self.lostAfter { fail(Self.lost) }
     }
 
+    /// iOS did not open the app from here.
+    func doorStuck() {
+        guard state == .asleep else { return }
+        say(Self.stuck)
+        look()
+    }
+
     private func fail(_ message: String) {
         forget()
         flash = (.error, now() + Self.errorFor)
@@ -277,8 +287,8 @@ import Foundation
             if result.pressEnter, field?.id == target { field?.enter() }
             box?.origin = nil
             forget()
+            box?.wasTyped(result.recording, confirmed: arrived)
             if arrived {
-                box?.wasTyped(result.recording)
                 flash = (.done, now() + Self.doneFor)
                 if result.incomplete { say(Self.partMissing) }
             } else {                                           // most likely it is there, but the tick is a promise
@@ -296,7 +306,8 @@ import Foundation
         if let s = said, s.until <= now(), again == nil { said = nil }
         if let old = again, abs(now().timeIntervalSince(old.made)) > Letters.resultsLive { again = nil }
 
-        let known = status.recording.map { over.contains($0) } ?? false
+        // A recording with its text here is over as well, though the app may not have said so yet.
+        let known = status.recording.map { id in over.contains(id) || texts.contains { $0.recording == id } } ?? false
         canRetry = false
         switch phase {
         case .starting, .recording: state = handsfree ? .handsfree : .listening
@@ -331,6 +342,7 @@ import Foundation
     static let noLink = "The keyboard cannot reach the app. Open LocalFlow to see why"
     static let howTo = "Tap the dot and talk, or hold it while you talk"
     static let asleep = "Tap the dot to open LocalFlow, then come back here"
+    static let stuck = "Open LocalFlow from the Home Screen, then come back here"
     static let noAnswer = "LocalFlow does not answer. Open it once"
     static let closed = "LocalFlow was closed. Tap the dot to open it"
     static let lost = "That recording was lost. Please say it again"

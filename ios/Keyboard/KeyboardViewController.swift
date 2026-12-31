@@ -8,6 +8,7 @@ final class KeyboardViewController: UIInputViewController {
     private var box: KeyboardMailbox?
     private var height: NSLayoutConstraint!
     private var clock: Timer?
+    private var waiting: DispatchWorkItem?
     private var changes = 0
     private var fieldSeen: UUID?
     private let knock = UIImpactFeedbackGenerator(style: .light)
@@ -42,14 +43,43 @@ final class KeyboardViewController: UIInputViewController {
         dictation.appear()
         clock?.invalidate()
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dictation.look() }
+            MainActor.assumeIsolated {
+                self?.dictation.look()
+                #if DEBUG
+                self?.measure()
+                #endif
+            }
         }
     }
+
+    #if DEBUG
+    private let born = CACurrentMediaTime()
+
+    /// For the tests: how long the keyboard took to appear and how much memory it uses.
+    private func measure() {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        guard ok == KERN_SUCCESS else { return }
+        let megabytes = Double(info.phys_footprint) / 1_048_576
+        AppGroup.defaults?.set(String(format: "%.1f MB, up after %.0f ms", megabytes, (shown - born) * 1000), forKey: "facts")
+    }
+
+    private var shown = 0.0
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if shown == 0 { shown = CACurrentMediaTime() }
+    }
+    #endif
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         clock?.invalidate()
         clock = nil
+        waiting?.cancel()
         keys.letGo()
         dictation.disappear()
     }
@@ -114,8 +144,14 @@ final class KeyboardViewController: UIInputViewController {
         if dictation.state == .asleep, dictation.access == .full { bar.door.build(in: self) }
     }
 
-    /// The link over the dot was used. When the keyboard is still here a moment later, it did not work.
-    private func doorUsed() { feel() }
+    /// The app was asked for. When the keyboard is still here a moment later, it did not come.
+    private func doorUsed() {
+        feel()
+        waiting?.cancel()
+        let stuck = DispatchWorkItem { [weak self] in self?.dictation.doorStuck() }
+        waiting = stuck
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: stuck)
+    }
 }
 
 /// The background of Apple's keyboards; it also lets the keys click.
@@ -161,13 +197,14 @@ extension KeyboardViewController: DictationField {
 
     func openApp() {
         bar.door.build(in: self)
+        doorUsed()
         #if DEBUG
         if AppGroup.defaults?.string(forKey: "door") == "context" {
-            extensionContext?.open(Door.app) { print("DOOR context said \($0)") }
+            extensionContext?.open(Door.app)
             return
         }
         #endif
-        bar.door.open { print("DOOR call said \($0)") }
+        bar.door.open { _ in }
     }
 
     func feel() {
