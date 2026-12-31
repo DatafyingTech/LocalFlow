@@ -31,7 +31,7 @@ struct CannotListen: Error, CustomLocalizedStringResourceConvertible {
 
 /// For the Action button, Shortcuts and Siri. iOS lets such an intent start the microphone while another app is in
 /// front, as long as a Live Activity shows it.
-struct StartListening: AudioRecordingIntent {
+struct StartListening: AudioRecordingIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Start LocalFlow"
     static let description = IntentDescription("Gets the microphone ready, so that the dot in the LocalFlow keyboard records at once.")
 
@@ -54,7 +54,7 @@ struct StopListening: LiveActivityIntent {
 }
 
 /// The switch in Control Center.
-struct SetListening: SetValueIntent, AudioRecordingIntent {
+struct SetListening: SetValueIntent, AudioRecordingIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "LocalFlow microphone"
     static let isDiscoverable = false
 
@@ -91,6 +91,10 @@ struct ListeningBanner: View {
     let until: Date?
     /// The app has not been heard of for a while: iOS has ended it.
     var gone = false
+
+    init(state: DotState, until: Date?, gone: Bool = false) {
+        (self.state, self.until, self.gone) = (state, until, gone || state == .asleep)
+    }
 
     var body: some View {
         HStack(spacing: 12) {

@@ -50,10 +50,7 @@ final class PhoneMicrophone: Microphone {
         watch(.AVAudioEngineConfigurationChange) { mic, note in
             if note.object as AnyObject? === mic.engine, !mic.engine.isRunning { mic.startAgain() }
         }
-        watch(AVAudioSession.mediaServicesWereResetNotification) { mic, _ in
-            mic.engine = AVAudioEngine()
-            mic.startAgain()
-        }
+        watch(AVAudioSession.mediaServicesWereResetNotification) { mic, _ in mic.startAgain() }
     }
 
     deinit { seen.forEach(NotificationCenter.default.removeObserver) }
@@ -95,8 +92,10 @@ final class PhoneMicrophone: Microphone {
         try? session.setPreferredIOBufferDuration(0.02)
         try session.setActive(true)
 
+        // A new engine each time: an old one may go on believing in the format of headphones that are gone.
+        engine.stop()
+        engine = AVAudioEngine()
         let input = engine.inputNode
-        input.removeTap(onBus: 0)
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0, ear.listen(to: format) else { throw Unavailable() }
         input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 50), format: format, block: ear.tap())

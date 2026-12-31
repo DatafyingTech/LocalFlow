@@ -116,15 +116,24 @@ final class AppModel: ObservableObject {
     /// Looks again at everything the user may have changed in Settings.
     func look() {
         micAllowed = mic.permission
-        let id = (Bundle.main.bundleIdentifier ?? "") + ".keyboard"
-        let keyboards = UserDefaults.standard.stringArray(forKey: "AppleKeyboards") ?? []
-        keyboardAdded = keyboards.contains(id) || Self.asked("keyboard")
-        fullAccess = keyboardAdded && mailbox.keyboardSeen != nil || Self.asked("fullAccess")
+        // It can only have told us that it was on screen when it had been added, and with Full Access.
+        let seen = mailbox.keyboardSeen != nil
+        let added = UserDefaults.standard.stringArray(forKey: "AppleKeyboards") ?? []
+        keyboardAdded = seen || Self.keyboardId.map(added.contains) == true || Self.asked("keyboard")
+        fullAccess = seen || Self.asked("fullAccess")
         liveActivities = ActivityAuthorizationInfo().areActivitiesEnabled
         #if DEBUG
         if let mic = demoMic { micAllowed = mic == "granted" ? .granted : mic == "denied" ? .denied : .unasked }
         #endif
     }
+
+    /// The keyboard inside this app. Tools that sign the app again may have given it another id.
+    static let keyboardId: String? = {
+        let parts = Bundle.main.builtInPlugInsURL.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
+        return parts.compactMap(Bundle.init(url:)).first {
+            ($0.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionPointIdentifier"] as? String == "com.apple.keyboard-service"
+        }?.bundleIdentifier
+    }()
 
     var missing: [SetupStatus.Need] {
         var missing: [SetupStatus.Need] = []

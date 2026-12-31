@@ -162,6 +162,10 @@ final class AppMicrophoneTests: XCTestCase {
 
 @MainActor
 final class AppPictureTests: XCTestCase {
+    func testTheKeyboardInsideTheAppIsFound() {
+        XCTAssertEqual(AppModel.keyboardId, "tech.datafying.localflow.keyboard")
+    }
+
     func testTheLiveActivityInEveryState() {
         let until = Date(timeIntervalSince1970: 1_800_000_000)
         for scheme in [ColorScheme.light, .dark] {

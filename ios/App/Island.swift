@@ -6,7 +6,7 @@ import WidgetKit
 @MainActor
 final class Island: Outside {
     /// iOS cannot ask an app that it has ended, so what it shows goes grey when nothing new comes for so long.
-    private static let trust = 20 * 60.0
+    private static let trust = 5 * 60.0
     private var activity: Activity<ListeningActivity>?
     private var last: ListeningActivity.ContentState?
     private var updatedAt = Date.distantPast
