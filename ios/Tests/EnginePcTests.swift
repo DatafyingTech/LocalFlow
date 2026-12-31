@@ -21,11 +21,11 @@ final class EnginePcTests: XCTestCase {
 
     func testADictationIsOnePostWithTheWholeFile() async throws {
         StubProtocol.answer { [good] _ in .json(good) }
-        let r = try await client.dictate(wav, handsfree: false, multiline: true)
+        let r = try await client.dictate(wav, handsfree: false, lastInsert: "commit", multiline: true)
         XCTAssertEqual(r, Dictation(text: "Hello.", raw: "hello", pressEnter: true, empty: false, audioSeconds: 2, totalMs: 208))
         let sent = StubProtocol.requests[0]
         XCTAssertEqual(sent.request.httpMethod, "POST")
-        XCTAssertEqual(sent.request.url?.absoluteString, "http://pc.test.ts.net/v1/dictate?mode=ptt&multiline=1")
+        XCTAssertEqual(sent.request.url?.absoluteString, "http://pc.test.ts.net/v1/dictate?mode=ptt&last_insert=commit&multiline=1")
         XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Authorization"), "Bearer example-token")
         XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Content-Type"), "audio/wav")
         XCTAssertEqual(sent.body, wav)
@@ -110,7 +110,7 @@ final class EnginePcTests: XCTestCase {
 
     /// An address that never answers: known after a few seconds, not after thirty.
     func testAPcThatIsOff() async {
-        settings.serverUrl = "http://192.0.2.1"
+        settings.serverUrl = "https://192.0.2.1"        // iOS refuses plain http to a strange number
         let start = Date()
         let e = await failure { try await PcClient(settings: settings, connectSeconds: 1).dictate(wav, handsfree: false) }
         XCTAssertEqual(e?.kind, .unreachable)

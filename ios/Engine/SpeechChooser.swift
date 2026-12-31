@@ -95,7 +95,7 @@ final class SpeechChooser: Speech, @unchecked Sendable {
                     if Task.isCancelled { return }
                     lock.withLock { self.readyAt = answer == .ready ? Date() : .distantPast }
                     // When the phone steps in there is nothing to wait for.
-                    let shown = settings.place == .either ? .ready : answer
+                    let shown: PcState? = settings.place == .either ? .ready : answer
                     if let shown { onPc?(shown) }
                     let speaking = lock.withLock { self.recording != nil }
                     let pause: Double

@@ -22,7 +22,7 @@ final class PcSpeech: Speech, @unchecked Sendable {
 
     func dictate(_ recording: Recording, lineBreaks: Bool, within: Double?) async throws -> Dictation {
         do {
-            return try await client.dictate(Wav.build(recording.since(0)), handsfree: recording.handsfree, multiline: lineBreaks, within: within)
+            return try await client.dictate(Wav.build(recording.since(0)), handsfree: recording.handsfree, lastInsert: recording.lastInsert, multiline: lineBreaks, within: within)
         } catch let e as PcError {
             throw e.kind == .timeout ? SpeechError.busy : e.retryable ? .noAnswer(e.message) : .failed(e.message)
         }

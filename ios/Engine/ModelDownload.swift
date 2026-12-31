@@ -314,7 +314,8 @@ extension ModelDownload: URLSessionDownloadDelegate {
         if let name = task.taskDescription { arriving[name] = nil }
         let error = error as? URLError
         guard let (model, part, i) = subject(task), error?.code != .cancelled else { return }
-        if file(part, i, dir(model)).fileSize == length(part, i) { return join(model, part) }
+        // It is there, perhaps joined to the file already together with the piece before it.
+        if !missing(part, dir(model)).contains(i) { return join(model, part) }
         let code = (task.response as? HTTPURLResponse)?.statusCode ?? 0
         if [.cannotCreateFile, .cannotWriteToFile, .cannotMoveFile].contains(error?.code) || room() < 1 << 20 { return fail(model, Self.noRoomNow) }
         if error == nil, code < 500, code != 429, code != 416, code != 206 { return fail(model, "The download stopped (\(code)). Try again.") }

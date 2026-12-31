@@ -51,8 +51,9 @@ final class PcClient: @unchecked Sendable {
     }
 
     /// POST /v1/dictate with a complete WAV file. `within`: give up after so many seconds; nil = the usual patience.
-    func dictate(_ wav: Data, handsfree: Bool, multiline: Bool? = nil, within: Double? = nil) async throws -> Dictation {
+    func dictate(_ wav: Data, handsfree: Bool, lastInsert: String? = nil, multiline: Bool? = nil, within: Double? = nil) async throws -> Dictation {
         var query = [URLQueryItem(name: "mode", value: handsfree ? "handsfree" : "ptt")]
+        if let lastInsert, !lastInsert.isEmpty { query.append(URLQueryItem(name: "last_insert", value: lastInsert)) }
         if let multiline { query.append(URLQueryItem(name: "multiline", value: multiline ? "1" : "0")) }
         var r = try request("v1/dictate", method: "POST", query: query)
         r.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
@@ -166,8 +167,8 @@ final class PcClient: @unchecked Sendable {
         }
     }
 
-    private func once(_ request: URLRequest, _ upload: Data?, _ seconds: Double, _ within: Double?) async throws -> (Int, Data) {
-        var request = request
+    private func once(_ plain: URLRequest, _ upload: Data?, _ seconds: Double, _ within: Double?) async throws -> (Int, Data) {
+        var request = plain
         request.timeoutInterval = seconds
         let box = Box()
         return try await withTaskCancellationHandler {
@@ -178,8 +179,8 @@ final class PcClient: @unchecked Sendable {
                     let kind = Self.kind(e, connected: box.connected)
                     done.resume(throwing: PcError(kind: kind, message: Self.message(kind), causeName: "\(e.code.rawValue)"))
                 }
-                let task = upload.map { session.uploadTask(with: request, from: $0, completionHandler: finish) }
-                    ?? session.dataTask(with: request, completionHandler: finish)
+                let task: URLSessionDataTask = if let upload { session.uploadTask(with: request, from: upload, completionHandler: finish) }
+                    else { session.dataTask(with: request, completionHandler: finish) }
                 task.delegate = box
                 box.task = task
                 task.resume()

@@ -6,10 +6,13 @@ protocol Recording: AnyObject, Sendable {
     func since(_ first: Int) -> Data
     /// A whole speech instead of one phrase: the PC may take longer for it.
     var handsfree: Bool { get }
+    /// How the text before this one was delivered (`last_insert` in docs/API.md); nil when there was none.
+    var lastInsert: String? { get }
 }
 
 extension Recording {
     var handsfree: Bool { false }
+    var lastInsert: String? { nil }
 }
 
 enum SpeechError: Error, Equatable {

@@ -27,7 +27,7 @@ final class PhoneEngine: Speech, @unchecked Sendable {
         }
     }
 
-    deinit { warning.map(NotificationCenter.default.removeObserver) }
+    deinit { if let warning { NotificationCenter.default.removeObserver(warning) } }
 
     func available() -> Bool { settings.speechModel.installed }
 
