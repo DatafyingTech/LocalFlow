@@ -34,6 +34,9 @@ struct LocalFlowApp: App {
             HomeScreen()
                 .environmentObject(model)
                 .onOpenURL { model.open($0) }
+                #if DEBUG
+                .preferredColorScheme(Demo.text("look") == "dark" ? .dark : nil)
+                #endif
         }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { model.becameActive() } else if phase == .background { model.leftScreen() }

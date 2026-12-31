@@ -155,10 +155,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Somebody is there to write it down: the model, or a PC.
+    var canWrite: Bool { settings.place == .pc ? settings.hasPc : model == .ready || settings.place == .either && settings.hasPc }
+
     /// The button under the headline: the next step, or nothing when all is well.
     var nextStep: (title: String, go: () -> Void)? {
         guard [.asleep, .ready].contains(coordinator.state) else { return nil }
-        let canWrite = settings.place == .pc ? settings.hasPc : model == .ready || settings.place == .either && settings.hasPc
         guard canWrite else { return nil }                   // the button for that is on the first card
         switch missing.first {
         case .microphone: return ("Allow the microphone", { self.allowMicrophone() })
@@ -169,11 +171,14 @@ final class AppModel: ObservableObject {
     }
 
     func allowMicrophone() {
+        #if DEBUG
+        if demoMic != nil {
+            demoMic = "granted"
+            return look()
+        }
+        #endif
         Task {
             if mic.permission == .unasked { _ = await mic.ask() } else { openSettings() }
-            #if DEBUG
-            if demoMic != nil { demoMic = "granted" }
-            #endif
             look()
         }
     }
@@ -202,8 +207,7 @@ final class AppModel: ObservableObject {
         let fromElsewhere = Date().timeIntervalSince(cameToFront) < 1.5
         look()
         let place = settings.place
-        if place == .pc && !settings.hasPc { return show(.pc) }
-        if place != .pc && model != .ready && !(place == .either && settings.hasPc) { return show(.model) }
+        if !canWrite { return show(place == .pc ? .pc : .model) }
         if fromElsewhere { showsWayBack = true }
         Task {
             if !(await coordinator.listen()) { showsWayBack = false }

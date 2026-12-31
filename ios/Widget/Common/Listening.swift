@@ -74,7 +74,7 @@ extension DotState {
         switch self {
         case .asleep: "The microphone is off"
         case .loading: "The PC is warming up"
-        case .ready: "Ready. Tap the dot in the keyboard"
+        case .ready: "Ready to dictate"
         case .listening: "Recording"
         case .handsfree: "Recording hands-free"
         case .processing: "Writing"
@@ -111,14 +111,14 @@ struct ListeningUntil: View {
     var gone = false
     var body: some View {
         if gone { Text("Open LocalFlow to go on") }
-        else if let until { Text("Microphone ready until \(until, style: .time)") }
-        else { Text("Microphone ready") }
+        else if let until { Text("On until \(until, style: .time)") }
+        else { Text("On until you switch it off") }
     }
 }
 
 struct StopButton: View {
     var body: some View {
-        Button(intent: StopListening()) { Text("Off").font(.subheadline.weight(.semibold)).padding(.horizontal, 6) }
+        Button(intent: StopListening()) { Text("Off").font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize().padding(.horizontal, 6) }
             .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Look.tonal).foregroundStyle(Look.onTonal)
             .accessibilityLabel("Switch the microphone off")
     }

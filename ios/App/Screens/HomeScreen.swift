@@ -71,6 +71,7 @@ private struct Header: View {
         let head = model.headline
         VStack(spacing: 4) {
             DotView(state: head.mark, level: model.coordinator.level).frame(width: 124, height: 124).padding(.top, 12)
+                .onTapGesture { if model.coordinator.state == .error { model.coordinator.askWhy() } }
             VStack(spacing: 4) {
                 Text(head.title).sized(26, .medium, like: .title).foregroundStyle(Look.text).accessibilityAddTraits(.isHeader)
                 Text(head.detail).sized(15.5, like: .subheadline).foregroundStyle(Look.soft).padding(.horizontal, 16)
@@ -107,19 +108,18 @@ private struct SessionCard: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         CardBox {
-            Toggle(isOn: Binding(get: { model.coordinator.listening }, set: { model.setListening($0) })) {
-                Text("Keep the microphone ready").sized(18, .medium, like: .headline).foregroundStyle(Look.text)
-            }
-            .tint(Look.accent).frame(minHeight: 40)
-            Soft(note).padding(.top, 8)
+            Choice("Keep the microphone ready", size: 18, weight: .medium,
+                   on: Binding(get: { model.coordinator.listening }, set: { model.setListening($0) }))
+                .padding(.vertical, -8)
+            if model.canWrite { Soft(note).padding(.top, 8) }        // before that there is enough to read
         }
     }
 
     private var note: String {
-        let light = "The iPhone's orange microphone light stays on for that time. Whatever is said outside a dictation is thrown away at once."
         guard model.coordinator.listening else {
-            return "On, the dot in the keyboard records at once. Off, the first tap on it opens LocalFlow, and you swipe back.\n\n" + light
+            return "Then the dot in the keyboard records at once. While it is off, a tap on the dot opens LocalFlow first."
         }
+        let light = "The orange light at the top of the screen stays on, but nothing said outside a dictation is kept."
         guard let until = model.coordinator.until else { return "On until you switch it off. " + light }
         return "On until \(until.formatted(date: .omitted, time: .shortened)), longer when you dictate. " + light
     }
@@ -196,6 +196,8 @@ private struct PcCard: View {
     @EnvironmentObject private var model: AppModel
     let framed: Bool
     @FocusState private var focus: Int?
+    /// What is in the field; the setting is the same address, tidied up.
+    @State private var address = ""
 
     var body: some View {
         let settings = model.settings
@@ -217,7 +219,7 @@ private struct PcCard: View {
                         .sized(14.5, like: .subheadline).foregroundStyle(Look.text).padding(.top, 12)
                 }
                 FieldLabel("Server URL")
-                TextField("", text: Binding(get: { settings.serverUrl }, set: { settings.serverUrl = $0 }),
+                TextField("", text: $address,
                           prompt: Text(verbatim: "http://pc-name.tailnet.ts.net").foregroundStyle(Look.soft))
                     .keyboardType(.URL).focused($focus, equals: 1).modifier(Field(focused: focus == 1)).accessibilityLabel("Server URL")
                 FieldLabel("Token")
@@ -233,6 +235,9 @@ private struct PcCard: View {
             }
         }
         .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .onAppear { address = settings.serverUrl }
+        .onChange(of: address) { if AppSettings.normaliseUrl(address) != settings.serverUrl { settings.serverUrl = address } }
+        .onChange(of: settings.serverUrl) { if AppSettings.normaliseUrl(address) != settings.serverUrl { address = settings.serverUrl } }
     }
 }
 
@@ -407,6 +412,8 @@ private struct DotCard: View {
             ForEach(Idle.allCases) { idle in
                 Pick(text: idle.name, value: idle, chosen: Binding(get: { settings.idle }, set: { settings.idle = $0; model.coordinator.use() }))
             }
+            Soft("The iPhone's orange light is on for as long as the microphone is ready. What is said outside a dictation is thrown away at once and never saved.")
+                .padding(.top, 8)
         }
     }
 }

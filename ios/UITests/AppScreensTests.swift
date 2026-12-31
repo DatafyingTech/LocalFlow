@@ -10,7 +10,6 @@ final class AppScreensTests: XCTestCase {
     private let says = "Can you send me the report by Friday?"
 
     override func setUp() async throws { continueAfterFailure = false }
-    override func tearDown() async throws { XCUIDevice.shared.appearance = .light }
 
     private func start(_ arguments: [String]) {
         app.terminate()
@@ -60,10 +59,8 @@ final class AppScreensTests: XCTestCase {
         start(["-model", "missing"])
         XCTAssertTrue(headline.contains("Download the speech model"))
         pages("first-light", 6)
-        XCUIDevice.shared.appearance = .dark
-        start(["-model", "missing"])
+        start(["-model", "missing", "-look", "dark"])
         pages("first-dark", 6)
-        XCUIDevice.shared.appearance = .light
         start(["-model", "missing"] + largest)
         pages("first-largest", 18)
     }
@@ -95,6 +92,10 @@ final class AppScreensTests: XCTestCase {
         XCTAssertTrue(headline.contains("Full Access"))
         reach(app.buttons["Open: Full Access"])
         shot("steps-full-access")
+        start(["-model", "ready", "-mic", "granted", "-look", "dark"])
+        app.buttons["next"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        shot("steps-keyboard-dark")
         start(done)
         XCTAssertTrue(headline.contains("The microphone is off"))
         shot("steps-done")
@@ -120,6 +121,7 @@ final class AppScreensTests: XCTestCase {
         reach(app.buttons["Test connection"])
         app.buttons["Test connection"].tap()
         see("Connected: LocalFlow 0.6.3")
+        XCTAssertEqual(address.value as? String, "pc-name.tailnet.ts.net")
         shot("pc-connected")
         reach(app.buttons["Diagnose"])
         app.buttons["Diagnose"].tap()
@@ -128,8 +130,7 @@ final class AppScreensTests: XCTestCase {
     }
 
     func testTheDotInTheKeyboardOpensTheAppAndItListensAtOnce() {
-        for (name, look, more) in [("light", XCUIDevice.Appearance.light, [String]()), ("dark", .dark, []), ("largest", .light, largest)] {
-            XCUIDevice.shared.appearance = look
+        for (name, more) in [("light", [String]()), ("dark", ["-look", "dark"]), ("largest", largest)] {
             app.terminate()
             app.launchArguments = ["-fresh", "1", "-micFile", Self.speech, "-says", says] + done + more
             app.open(URL(string: "localflow://listen")!)
@@ -189,7 +190,7 @@ final class AppScreensTests: XCTestCase {
         see("Tap into a text field and choose")
         shot("ready", whole: true)
         XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 2)
+        Thread.sleep(forTimeInterval: 5)
         shot("island", whole: true)
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.035)).press(forDuration: 1.2)

@@ -76,16 +76,33 @@ struct Pick<Value: Equatable>: View {
     }
 }
 
+/// A switch. When the text is very large the switch is below it, or words would be cut in two.
 struct Choice: View {
     let text: String
+    var size: CGFloat = 16, weight = Font.Weight.regular
     @Binding var on: Bool
-    init(_ text: String, on: Binding<Bool>) {
-        self.text = text
+    @Environment(\.dynamicTypeSize) private var textSize
+    init(_ text: String, size: CGFloat = 16, weight: Font.Weight = .regular, on: Binding<Bool>) {
+        (self.text, self.size, self.weight) = (text, size, weight)
         _on = on
     }
+
     var body: some View {
-        Toggle(isOn: $on) { Text(text).sized(16).foregroundStyle(Look.text).fixedSize(horizontal: false, vertical: true) }
-            .tint(Look.accent).padding(.vertical, 8).frame(minHeight: 56)
+        Group {
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    label.accessibilityHidden(true)
+                    Toggle(text, isOn: $on).labelsHidden()
+                }
+            } else {
+                Toggle(isOn: $on) { label }
+            }
+        }
+        .tint(Look.accent).padding(.vertical, 8).frame(minHeight: 56)
+    }
+
+    private var label: some View {
+        Text(text).sized(size, weight).foregroundStyle(Look.text).fixedSize(horizontal: false, vertical: true)
     }
 }
 
