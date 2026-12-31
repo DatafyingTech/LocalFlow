@@ -1,4 +1,5 @@
-#pragma once
+#ifndef RULES_H
+#define RULES_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -19,3 +20,5 @@ char *_Nullable rules_start(const char *_Nonnull executable, const char *_Nonnul
 /// Calls a function of `iphone.py`; `arguments` is a JSON list. Its answer, or NULL and the `error`; both from malloc.
 /// From any thread with a stack of some megabytes.
 char *_Nullable rules_call(const char *_Nonnull function, const char *_Nonnull arguments, char *_Nullable *_Nonnull error);
+
+#endif

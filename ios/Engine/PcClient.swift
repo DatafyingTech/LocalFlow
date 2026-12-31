@@ -173,7 +173,7 @@ final class PcClient: @unchecked Sendable {
         let box = Box()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { done in
-                let finish = { (data: Data?, response: URLResponse?, error: Error?) in
+                let finish = { @Sendable (data: Data?, response: URLResponse?, error: Error?) in
                     if let r = response as? HTTPURLResponse, error == nil { return done.resume(returning: (r.statusCode, data ?? Data())) }
                     let e = box.gaveUp ?? (error as? URLError) ?? URLError(.unknown)
                     let kind = Self.kind(e, connected: box.connected)

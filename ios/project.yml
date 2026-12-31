@@ -48,6 +48,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Engine/Rules.h
         OTHER_LDFLAGS: [$(inherited), -lc++]
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER: "NO"   # Python's own headers
     # From scripts/sherpa.sh and scripts/python.sh.
     postBuildScripts:
       - name: Python and the text rules
