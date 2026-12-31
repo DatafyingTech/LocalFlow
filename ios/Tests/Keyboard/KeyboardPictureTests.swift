@@ -1,6 +1,6 @@
 import XCTest
 
-final class KeyPlanTests: XCTestCase {
+@MainActor final class KeyPlanTests: XCTestCase {
     func testEveryTouchFindsExactlyOneKey() {
         for page in [Typist.Page.letters, .numbers, .symbols] {
             for kind in [KeyPlan.Kind.plain, .email, .address, .search, .handles] {
