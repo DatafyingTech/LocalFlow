@@ -371,7 +371,8 @@ final class Coordinator: ObservableObject {
     private var lastInsert: String? {
         guard let before = previous else { return nil }
         guard let id = before else { return "none" }
-        return mailbox.typed.contains(id) || said.contains { $0.id == id && $0.here } ? "commit" : "unconfirmed"
+        if said.contains(where: { $0.id == id && $0.here }) { return "commit" }
+        return mailbox.insertions.first { $0.recording == id }?.wire ?? "none"
     }
 
     func forgetSaid() { said = [] }

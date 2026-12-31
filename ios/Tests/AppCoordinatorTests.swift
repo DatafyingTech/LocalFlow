@@ -286,10 +286,11 @@ final class AppCoordinatorTests: XCTestCase {
         let first = UUID()
         dictate(first)
         await wait(for: .done)
+        mailbox.insertions = [Letters.Insertion(recording: first, at: clock, confirmed: false)]
         pass(1)
         dictate()
         await wait(for: .done)
-        mailbox.typed = [first, coordinator.said[0].id]
+        mailbox.insertions = [Letters.Insertion(recording: coordinator.said[0].id, at: clock, confirmed: true)]
         pass(1)
         speech.answer = .success(Dictation())
         dictate()

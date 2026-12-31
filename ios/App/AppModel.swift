@@ -143,8 +143,7 @@ final class AppModel: ObservableObject {
         return missing
     }
 
-    /// The dictations that have reached a text field.
-    var typed: [UUID] { mailbox.typed }
+    var insertions: [Letters.Insertion] { mailbox.insertions }
     var allDone: Bool { missing.isEmpty && liveActivities }
     var model: ModelDownload.State { models.state(settings.speechModel) }
 

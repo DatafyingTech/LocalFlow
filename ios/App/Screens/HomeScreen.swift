@@ -422,7 +422,7 @@ private struct DotCard: View {
 private struct SaidCard: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        let said = model.coordinator.said, typed = model.typed
+        let said = model.coordinator.said, typed = model.insertions
         CardBox {
             HStack {
                 Heading("Recent dictations")
@@ -434,12 +434,13 @@ private struct SaidCard: View {
                     .padding(.top, 4)
             }
             ForEach(said) { one in
-                let arrived = one.here || typed.contains(one.id)
+                let way = typed.first { $0.recording == one.id }, arrived = one.here || way != nil
+                let how = one.here || way?.confirmed == true ? "typed for you" : arrived ? "typed, but not seen to arrive" : "not typed: hold to copy it"
                 HStack(alignment: .top, spacing: 12) {
                     Mark(kind: arrived ? .ok : .missed, size: 20).padding(.top, 1)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(one.text).sized(15.5, like: .subheadline).foregroundStyle(Look.text).lineLimit(4)
-                        Soft("\(one.made.formatted(date: .omitted, time: .standard)) · \(arrived ? "typed for you" : "not typed: hold to copy it")")
+                        Soft("\(one.made.formatted(date: .omitted, time: .standard)) · \(how)")
                     }
                     Spacer(minLength: 0)
                 }

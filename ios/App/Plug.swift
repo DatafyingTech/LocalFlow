@@ -24,8 +24,8 @@ protocol Mailbox: AnyObject {
     func commands(_ take: @escaping @MainActor (Command) -> Void)
     /// When the keyboard was last on screen with Full Access; nil when never.
     var keyboardSeen: Date? { get }
-    /// The recordings whose text the keyboard has seen arrive in a field.
-    var typed: [UUID] { get }
+    /// What the keyboard has typed, and whether the text was seen to arrive.
+    var insertions: [Letters.Insertion] { get }
 }
 
 extension AppMailbox: Mailbox {}
@@ -36,7 +36,7 @@ final class MemoryMailbox: Mailbox {
     private(set) var statuses: [Status] = []
     private(set) var results: [Dictated] = []
     var keyboardSeen: Date?
-    var typed: [UUID] = []
+    var insertions: [Letters.Insertion] = []
     private var take: ((Command) -> Void)?
     func publish(_ status: Status) { statuses = statuses.suffix(499) + [status] }
     func deliver(_ result: Dictated) { results = results.suffix(49) + [result] }
