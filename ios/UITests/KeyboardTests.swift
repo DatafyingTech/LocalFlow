@@ -38,11 +38,12 @@ final class KeyboardTests: XCTestCase {
     }
 
     // ---------------------------------------------------------------- the host
-    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false) {
+    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false, bare: Bool = false) {
         host = XCUIApplication(bundleIdentifier: "tech.datafying.localflow.testhost")
         host.launchEnvironment = ["FAKE": fake, "KIND": kind]
         if let text { host.launchEnvironment["TEXT"] = text }
         if dark { host.launchEnvironment["DARK"] = "1" }
+        if bare { host.launchEnvironment["BARE"] = "1" }
         host.launch()
     }
 
@@ -282,6 +283,24 @@ final class KeyboardTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         XCTAssertEqual(height(), upright)
         note("facts", host.staticTexts["facts"].label)
+    }
+
+    /// Whether every appearance leaves something behind.
+    func test85Memory() throws {
+        var all = ""
+        for way in ["ready", "ready bare", "asleep", "ready again"] {
+            open(way.hasPrefix("asleep") ? "asleep" : "ready", bare: way.hasSuffix("bare"))
+            var line = way + ":"
+            for _ in 0..<12 {
+                host.descendants(matching: .any)["first"].firstMatch.tap()
+                Thread.sleep(forTimeInterval: 2)
+                line += " " + (host.staticTexts["facts"].label.components(separatedBy: " ").first ?? "?")
+                host.buttons["hide"].tap()
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+            all += line + " " + host.staticTexts["facts"].label + "\n"
+        }
+        note("memory", all)
     }
 
     /// Apple's own keyboard, to compare with.

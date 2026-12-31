@@ -22,6 +22,7 @@ struct HostApp: App {
         text = env["TEXT"] ?? "This is what I said."
         // Nothing left over from the test before.
         if let store = Stores.shared { for old in Letters(store: store).results() { _ = Letters(store: store).take(old.recording) } }
+        AppGroup.defaults?.set(env["BARE"] != nil, forKey: "bare")
         guard mode != "none" else { return }
         if mode != "asleep" { tell(.ready) }
         box?.commands { [weak self] in self?.obey($0) }
@@ -79,6 +80,7 @@ struct HostScreen: View {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Text(AppGroup.defaults?.string(forKey: "facts") ?? "").accessibilityIdentifier("facts")
             }
+            Button("hide") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
             Text(fake.log).accessibilityIdentifier("log")
             Spacer()
         }

@@ -24,6 +24,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if bare { return startClock() }
         box = hasFullAccess ? KeyboardMailbox() : nil
         dictation = Dictation(box: box, field: self)
         dictation.access = !hasFullAccess ? .notAllowed : box == nil ? .noLink : .full
@@ -50,13 +51,20 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        if bare { return }
         height.constant = Self.height(width: view.bounds.width, low: low)
         meetField()
         dictation.look()
+        startClock()
+    }
+
+    private var bare: Bool { AppGroup.defaults?.bool(forKey: "bare") == true }
+
+    private func startClock() {
         clock?.invalidate()
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.dictation.look()
+                self?.dictation?.look()
                 #if DEBUG
                 self?.measure()
                 #endif
@@ -66,6 +74,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if bare { return }
         settled = true                                         // from now on iOS knows which field it is
         fieldSeen = fieldId
         dictation.appear()
@@ -117,6 +126,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidDisappear(animated)
         clock?.invalidate()
         clock = nil
+        if bare { return }
         waiting?.cancel()
         keys.letGo()
         dictation.disappear()
@@ -130,6 +140,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        if bare { return }
         let want = Self.height(width: view.bounds.width, low: low)
         if height.constant != want { height.constant = want }
         let side = max(view.safeAreaInsets.left, view.safeAreaInsets.right)
@@ -143,6 +154,7 @@ final class KeyboardViewController: UIInputViewController {
     // ---------------------------------------------------------------- the field
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        if bare { return }
         let id = fieldId
         if id != fieldSeen { meetField() } else { keys.look = lookOfField() }
         typist.look()
@@ -151,6 +163,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
+        if bare { return }
         typist.look()
     }
 
