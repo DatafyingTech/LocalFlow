@@ -324,7 +324,9 @@ import Foundation
         }
         level = alive && recording ? status.level : 0
 
-        offer = phase == .idle ? again ?? texts.last { !$0.text.isEmpty && $0.recording != mine } : nil
+        // Next to a sentence about something else the button would be misunderstood.
+        let elsewhere = said != nil && again == nil || state == .error
+        offer = phase == .idle && !elsewhere ? again ?? texts.last { !$0.text.isEmpty && $0.recording != mine } : nil
         if let said { note = said.text }
         else if state == .error { note = canRetry ? Self.withRetry(status.message) : status.message }
         else if offer != nil { note = "" }

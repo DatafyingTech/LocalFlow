@@ -75,6 +75,8 @@ final class LiveDot: UIView {
     let motion = DotMotion()
     /// Points to a unit; nil fits the dot to the view.
     var unit: Double? { didSet { setNeedsDisplay() } }
+    /// What VoiceOver's double tap does, where the dot is a button.
+    var fire: (() -> Void)?
     private var opens = false
     private var link: CADisplayLink?
 
@@ -117,6 +119,12 @@ final class LiveDot: UIView {
         DotPainter.draw(
             c, motion, middle: CGPoint(x: bounds.midX, y: bounds.midY), unit: unit ?? Self.unit(in: bounds.size, opens),
             scale: Double(contentScaleFactor))
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let fire else { return false }
+        fire()
+        return true
     }
 
     override func didMoveToWindow() {

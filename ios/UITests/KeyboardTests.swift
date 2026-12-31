@@ -3,21 +3,21 @@ import XCTest
 /// The real keyboard, switched on in Settings, typing into another app.
 final class KeyboardTests: XCTestCase {
     private var host: XCUIApplication!
-    private static var switchedOn = false, tried = false
+    private static var hopeless = false
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
-        if Self.tried, !Self.switchedOn { throw XCTSkip("the keyboard could not be switched on in Settings") }
-        Self.tried = true
-        if !Self.switchedOn { try switchOn() }
+        if Self.hopeless { throw XCTSkip("the keyboard could not be switched on in Settings") }
+        let missing = KeyboardSwitch.on()
+        Self.hopeless = !missing.isEmpty
+        if Self.hopeless { shot("settings") }
+        XCTAssertEqual(missing, "", "not found in Settings")
     }
 
     override func tearDown() {
         if let run = testRun, run.failureCount > 0, let host { note("tree", host.debugDescription) }
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
     }
 
     private func shot(_ name: String) {
@@ -34,55 +34,12 @@ final class KeyboardTests: XCTestCase {
         add(note)
     }
 
-    // ---------------------------------------------------------------- Settings
-    private func switchOn() throws {
-        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-        settings.terminate()
-        settings.launch()
-        func tap(_ name: String) {
-            let row = settings.descendants(matching: .any).matching(NSPredicate(format: "(label == %@ OR identifier == %@) AND (elementType == 9 OR elementType == 48 OR elementType == 75)", name, name)).firstMatch
-            for _ in 0..<8 where !(row.waitForExistence(timeout: 3) && row.isHittable) { settings.swipeUp(velocity: .slow) }
-            if !row.isHittable { note("settings " + name, settings.debugDescription); shot("settings " + name) }
-            row.tap()
-        }
-        tap("General")
-        tap("Keyboard")
-        let list = settings.descendants(matching: .any)["KEYBOARDS"].firstMatch
-        XCTAssertTrue(list.waitForExistence(timeout: 5))
-        list.tap()
-        Thread.sleep(forTimeInterval: 1)
-        shot("settings keyboards")
-        let ours = settings.cells.matching(NSPredicate(format: "label BEGINSWITH 'LocalFlow'")).firstMatch
-        if !ours.waitForExistence(timeout: 2) {
-            tap("AddNewKeyboard")
-            Thread.sleep(forTimeInterval: 1)
-            shot("settings add")
-            XCTAssertTrue(ours.waitForExistence(timeout: 5), settings.debugDescription)
-            ours.tap()
-            Thread.sleep(forTimeInterval: 2)
-            shot("settings added")
-        }
-        XCTAssertTrue(ours.waitForExistence(timeout: 5), settings.debugDescription)
-        ours.tap()
-        let access = settings.switches.firstMatch
-        XCTAssertTrue(access.waitForExistence(timeout: 5))
-        if access.value as? String == "0" {
-            access.switches.firstMatch.exists ? access.switches.firstMatch.tap() : access.tap()
-            let allow = settings.alerts.buttons["Allow"]
-            if allow.waitForExistence(timeout: 5) { allow.tap() }
-        }
-        Thread.sleep(forTimeInterval: 1)
-        shot("settings access")
-        settings.terminate()
-        Self.switchedOn = true
-    }
-
     // ---------------------------------------------------------------- the host
-    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", door: String? = nil) {
+    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false) {
         host = XCUIApplication(bundleIdentifier: "tech.datafying.localflow.testhost")
         host.launchEnvironment = ["FAKE": fake, "KIND": kind]
         if let text { host.launchEnvironment["TEXT"] = text }
-        if let door { host.launchEnvironment["DOOR"] = door }
+        if dark { host.launchEnvironment["DARK"] = "1" }
         host.launch()
     }
 
@@ -95,7 +52,7 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         target.tap()
         for _ in 0..<5 {
-            if key("space").waitForExistence(timeout: 3), key("dot").exists || key("door").exists { return }
+            if key("space").waitForExistence(timeout: 3), key("dot").exists { return }
             let skip = host.buttons["Continue"]
             if skip.exists { skip.tap() }
             for name in ["Next keyboard", "Next Keyboard", "globe"] where host.buttons[name].firstMatch.exists {
@@ -136,7 +93,8 @@ final class KeyboardTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("ours light")
         write("H")
-        write("ello  ")                                        // two spaces: a full stop
+        write("ello")
+        key("space").doubleTap()                               // a full stop
         write("Y")
         write("es")
         wait("first", "Hello. Yes")
@@ -164,8 +122,6 @@ final class KeyboardTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("ours hands-free")
         key("tick").tap()
-        waitDot("writing", 2)
-        shot("ours writing")
         wait("first", "Well This is what I said.")
         shot("ours done")
         waitDot("ready")
@@ -194,6 +150,8 @@ final class KeyboardTests: XCTestCase {
         key("dot").tap()
         waitDot("hands-free")
         key("tick").tap()
+        waitDot("writing", 4)
+        shot("ours writing")
         host.descendants(matching: .any)["second"].firstMatch.tap()
         XCTAssertTrue(key("act").waitForExistence(timeout: 12))
         shot("ours offer")
@@ -215,6 +173,10 @@ final class KeyboardTests: XCTestCase {
         wait("second", "One two.")
         let sent = host.staticTexts.matching(NSPredicate(format: "label == 'sent 1'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 5))
+        XCTAssertEqual(value("second"), "One two.")
+        write("a")                                              // and with a finger
+        key("return").tap()
+        XCTAssertTrue(host.staticTexts.matching(NSPredicate(format: "label == 'sent 2'")).firstMatch.waitForExistence(timeout: 5))
     }
 
     func test5Errors() throws {
@@ -243,8 +205,7 @@ final class KeyboardTests: XCTestCase {
     }
 
     func test6Looks() throws {
-        XCUIDevice.shared.appearance = .dark
-        open(kind: "email")
+        open(kind: "email", dark: true)
         goTo("first")
         Thread.sleep(forTimeInterval: 1)
         shot("ours dark")
@@ -255,7 +216,6 @@ final class KeyboardTests: XCTestCase {
         goTo("third")
         Thread.sleep(forTimeInterval: 1)
         shot("ours email dark")
-        XCUIDevice.shared.appearance = .light
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 2)
         shot("ours landscape")
@@ -265,28 +225,61 @@ final class KeyboardTests: XCTestCase {
         key("cross").tap()
     }
 
-    /// What really happens when the keyboard asks iOS to open the app, in every public way there is.
+    /// The keyboard may open its app: a link in it is enough. And it is its old self when the user comes back.
     func test7OpeningTheApp() throws {
         let app = XCUIApplication(bundleIdentifier: "tech.datafying.localflow")
-        var said = ""
-        for way in ["link", "call", "context"] {
-            app.terminate()
-            open("asleep", door: way)
-            goTo("first")
-            Thread.sleep(forTimeInterval: 1)
-            shot("ours asleep " + way)
-            (way == "link" ? key("door") : key("dot")).tap()
-            let opened = app.wait(for: .runningForeground, timeout: 6)
-            shot("opened by " + way)
-            said += "\(way): \(opened) "
-            print("DOOR \(way): \(opened)")
-            if opened {
-                host.activate()
+        app.terminate()
+        open("asleep")
+        goTo("first")
+        Thread.sleep(forTimeInterval: 1)
+        shot("ours asleep")
+        key("dot").tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        shot("opened by the dot")
+        host.activate()
+        XCTAssertTrue(key("space").waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("back again")
+        XCTAssertTrue(host.staticTexts["facts"].label.contains("x 272"), host.staticTexts["facts"].label)
+        key("dot").press(forDuration: 1)                       // a finger that rests does the same
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+    }
+
+    /// The keyboard stays as high as it is, whatever happens around it.
+    func test8Height() throws {
+        open()
+        goTo("first")
+        func height() -> String {
+            Thread.sleep(forTimeInterval: 1.8)                  // the label with the facts is renewed every second
+            return host.staticTexts["facts"].label.components(separatedBy: ", ").dropFirst(3).first ?? "?"
+        }
+        let upright = height()
+        XCTAssertTrue(upright.hasSuffix("x 272"), upright)
+        for field in ["third", "second", "first"] {
+            host.descendants(matching: .any)[field].firstMatch.tap()
+            XCTAssertEqual(height(), upright, field)
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let across = height()
+        XCTAssertTrue(across.hasSuffix("x 188"), across)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertEqual(height(), upright)
+        note("facts", host.staticTexts["facts"].label)
+    }
+
+    /// Apple's own keyboard, to compare with.
+    func test9Apples() throws {
+        for dark in [false, true] {
+            open(dark: dark)
+            for field in dark ? ["first", "second"] : ["first", "second", "third"] {
+                host.descendants(matching: .any)[field].firstMatch.tap()
                 Thread.sleep(forTimeInterval: 1.5)
-                shot("back after " + way)
+                for _ in 0..<3 where key("page").exists {
+                    host.buttons["Next keyboard"].firstMatch.tap()
+                    Thread.sleep(forTimeInterval: 1.5)
+                }
+                shot("apple " + field + (dark ? " dark" : ""))
             }
         }
-        note("ways", said)
-        XCTAssertTrue(said.contains("link: true"), said)
     }
 }

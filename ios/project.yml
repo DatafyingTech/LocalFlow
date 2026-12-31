@@ -81,7 +81,7 @@ targets:
       properties:
         com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
     settings:
-      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow.keyboard, APPLICATION_EXTENSION_API_ONLY: "YES" }
+      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow.keyboard, SWIFT_OBJC_BRIDGING_HEADER: Keyboard/FieldId.h, APPLICATION_EXTENSION_API_ONLY: "YES" }
   LocalFlowWidget:
     type: app-extension
     platform: iOS
@@ -111,7 +111,7 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources: [Tests/Keyboard, Keyboard, Shared]
-    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES", SWIFT_OBJC_BRIDGING_HEADER: Keyboard/FieldId.h } }
     dependencies: [{ target: KeyboardHost }]
   # Another app with text fields for the keyboard to type into. Only for tests, never part of LocalFlow.
   KeyboardHost:

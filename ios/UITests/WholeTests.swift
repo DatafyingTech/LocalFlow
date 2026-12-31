@@ -14,7 +14,7 @@ final class WholeTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         XCUIDevice.shared.appearance = .light
         try XCTSkipIf(env["LOCALFLOW_MODELS"] == nil, "needs a folder with the speech models")
-        try switchKeyboardOn()
+        XCTAssertEqual(KeyboardSwitch.on(), "")
     }
 
     override func tearDown() {
@@ -42,12 +42,12 @@ final class WholeTests: XCTestCase {
 
     // ---------------------------------------------------------------- the two apps
     /// LocalFlow as after the setup, with the model on the phone, but not listening. Then the other app in front of it.
-    private func begin(_ more: [String] = []) {
+    private func begin(_ more: [String] = [], dark: Bool = false) {
         app.launchArguments = ["-fresh", "1", "-micFile", (env["LOCALFLOW_CLIPS"] ?? "") + "/correction.wav"] + more
         app.launchEnvironment = ["LOCALFLOW_MODELS": env["LOCALFLOW_MODELS"] ?? ""]
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["headline"].waitForExistence(timeout: 60))
-        host.launchEnvironment = ["FAKE": "none"]
+        host.launchEnvironment = dark ? ["FAKE": "none", "DARK": "1"] : ["FAKE": "none"]
         host.launch()
         goTo("first")
     }
@@ -149,7 +149,7 @@ final class WholeTests: XCTestCase {
 
     func test4HoldingAndDark() {
         XCUIDevice.shared.appearance = .dark
-        begin()
+        begin(dark: true)
         wakeUp()
         key("dot").press(forDuration: 6)
         wait("first", text)
