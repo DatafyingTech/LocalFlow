@@ -79,16 +79,22 @@ enum DotPainter {
             c.drawRadialGradient(shadowCap, startCenter: at, startRadius: 0, endCenter: at, endRadius: far, options: [])
         }
         if half == 0 { return cap(0) }
-        func part(_ x: Double, _ width: Double, _ paint: () -> Void) {
+        // The pieces of the shadow meet on the edge of a pixel, or that pixel would be painted twice.
+        func snap(_ x: Double) -> Double {
+            var at = c.convertToDeviceSpace(CGPoint(x: x, y: 0))
+            at.x.round()
+            return c.convertToUserSpace(at).x
+        }
+        func part(_ from: Double, _ to: Double, _ paint: () -> Void) {
             c.saveGState()
-            c.setShouldAntialias(false)                        // the pieces of the shadow must meet exactly
-            c.clip(to: CGRect(x: x, y: shadowDown - far, width: width, height: 2 * far))
+            c.clip(to: CGRect(x: from, y: shadowDown - far, width: to - from, height: 2 * far))
             paint()
             c.restoreGState()
         }
-        part(-half - far, far) { cap(-half) }
-        part(half, far) { cap(half) }
-        part(-half, 2 * half) {
+        let left = snap(-half), right = snap(half)
+        part(-half - far - 1, left) { cap(-half) }
+        part(right, half + far + 1) { cap(half) }
+        part(left, right) {
             c.drawLinearGradient(
                 shadowSide, start: CGPoint(x: 0, y: shadowDown - far), end: CGPoint(x: 0, y: shadowDown + far), options: [])
         }

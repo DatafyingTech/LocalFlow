@@ -10,7 +10,7 @@ struct Letters {
     let store: Store
     var now: () -> Date = { Date() }
 
-    private static let status = "status", origin = "origin", seen = "seen", typed = "typed", command = "command-", result = "result-"
+    private static let status = "status", origin = "origin", seen = "seen", insertions = "insertions", command = "command-", result = "result-"
 
     private func read<T: Decodable>(_ name: String) -> T? {
         store.get(name).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
@@ -35,10 +35,19 @@ struct Letters {
         nonmutating set { if let newValue { write(newValue, Self.seen) } }
     }
 
-    /// The recordings whose text has been seen in the field, the newest first. For the app's list.
-    var typed: [UUID] {
-        get { read(Self.typed) ?? [] }
-        nonmutating set { write(Array(newValue.prefix(15)), Self.typed) }
+    /// What became of a text that the keyboard typed. No text and no app's name in here.
+    struct Insertion: Codable, Equatable {
+        var recording: UUID, at: Date
+        /// The text has been seen in the field; otherwise the app there did not show whether it arrived.
+        var confirmed: Bool
+        /// `last_insert` in docs/API.md.
+        var wire: String { confirmed ? "commit" : "unconfirmed" }
+    }
+
+    /// The newest first, at most 15.
+    var insertions: [Insertion] {
+        get { read(Self.insertions) ?? [] }
+        nonmutating set { write(Array(newValue.prefix(15)), Self.insertions) }
     }
 
     // ---------------------------------------------------------------- commands

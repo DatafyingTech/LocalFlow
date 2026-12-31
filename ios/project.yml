@@ -86,16 +86,40 @@ targets:
   LocalFlowTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources: [{ path: Tests, excludes: ["Keyboard/**"] }]
     settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
     dependencies: [{ target: LocalFlow }]
+  # An extension cannot be tested from outside, so its code is compiled into its tests.
+  LocalFlowKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/Keyboard, Keyboard, Shared]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+    dependencies: [{ target: KeyboardHost }]
+  # Another app with text fields for the keyboard to type into. Only for tests, never part of LocalFlow.
+  KeyboardHost:
+    type: application
+    platform: iOS
+    sources: [UITests/KeyboardHost, Shared]
+    info:
+      path: Generated/KeyboardHost-Info.plist
+      properties:
+        LocalFlowGroup: $(LOCALFLOW_GROUP)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    entitlements:
+      path: Generated/KeyboardHost.entitlements
+      properties:
+        com.apple.security.application-groups: [$(LOCALFLOW_GROUP)]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: tech.datafying.localflow.testhost }
   LocalFlowUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [UITests]
+    sources: [{ path: UITests, excludes: ["KeyboardHost/**"] }]
     settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
-    dependencies: [{ target: LocalFlow }]
+    dependencies: [{ target: LocalFlow }, { target: KeyboardHost }]
 schemes:
   LocalFlow:
     build: { targets: { LocalFlow: all } }
-    test: { targets: [LocalFlowTests, LocalFlowUITests] }
+    test: { targets: [LocalFlowTests, LocalFlowKeyboardTests, LocalFlowUITests] }

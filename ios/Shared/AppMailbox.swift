@@ -31,8 +31,12 @@ final class AppMailbox {
     /// When the keyboard was last on screen with Full Access; nil when never.
     var keyboardSeen: Date? { letters.seen }
 
-    /// The recordings whose text the keyboard has seen arrive in a field, the newest first, at most 15.
-    var typed: [UUID] { letters.typed }
+    /// What the keyboard has typed, the newest first, at most 15: which recording, when, and whether the text was
+    /// seen to arrive. A recording that is not in here was not typed.
+    var insertions: [Letters.Insertion] { letters.insertions }
+
+    /// Those that were seen to arrive.
+    var typed: [UUID] { insertions.filter(\.confirmed).map(\.recording) }
 
     /// Tells what the dot has to show. It is repeated by itself until the state is `.asleep`.
     func publish(_ next: Status) {

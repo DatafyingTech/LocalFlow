@@ -95,7 +95,7 @@ final class KeyboardDotTests: XCTestCase {
         var body: some View {
             VStack(spacing: 4) {
                 if cancel { OnTheX().frame(width: 240, height: 56) } else {
-                    DotView(state: state, level: level, still: true, open: open).frame(width: open ? 240 : 86, height: 86 * (open ? 0.65 : 1))
+                    DotView(state: state, level: level, still: true, open: open).environment(\.displayScale, 3).frame(width: open ? 240 : 86, height: 86 * (open ? 0.65 : 1))
                 }
                 Text(name).font(.footnote.bold())
             }
@@ -105,12 +105,10 @@ final class KeyboardDotTests: XCTestCase {
 
     private struct OnTheX: View {
         var body: some View {
-            Canvas { context, size in
-                let m = DotView.standing(.listening, 0.6, true)
-                m.overCancel(true, 5000)
-                m.at(5000)
-                context.withCGContext { DotPainter.draw($0, m, middle: CGPoint(x: size.width / 2, y: size.height / 2), unit: 1.47, scale: 3) }
-            }
+            let m = DotView.standing(.listening, 0.6, true)
+            m.overCancel(true, 5000)
+            m.at(5000)
+            return Image(uiImage: DotView.picture(m, CGSize(width: 240, height: 56), open: true, scale: 3))
         }
     }
 
