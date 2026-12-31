@@ -40,7 +40,7 @@ final class KeyboardTests: XCTestCase {
         settings.terminate()
         settings.launch()
         func tap(_ name: String) {
-            let row = settings.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND (elementType == 9 OR elementType == 48 OR elementType == 75)", name)).firstMatch
+            let row = settings.descendants(matching: .any).matching(NSPredicate(format: "(label == %@ OR identifier == %@) AND (elementType == 9 OR elementType == 48 OR elementType == 75)", name, name)).firstMatch
             for _ in 0..<8 where !(row.waitForExistence(timeout: 3) && row.isHittable) { settings.swipeUp(velocity: .slow) }
             if !row.isHittable { note("settings " + name, settings.debugDescription); shot("settings " + name) }
             row.tap()
@@ -52,13 +52,18 @@ final class KeyboardTests: XCTestCase {
         list.tap()
         Thread.sleep(forTimeInterval: 1)
         shot("settings keyboards")
-        if !settings.staticTexts["LocalFlow"].waitForExistence(timeout: 2) {
-            tap("Add New Keyboard...")
+        let ours = settings.cells.matching(NSPredicate(format: "label BEGINSWITH 'LocalFlow'")).firstMatch
+        if !ours.waitForExistence(timeout: 2) {
+            tap("AddNewKeyboard")
+            Thread.sleep(forTimeInterval: 1)
             shot("settings add")
-            tap("LocalFlow")
+            XCTAssertTrue(ours.waitForExistence(timeout: 5), settings.debugDescription)
+            ours.tap()
+            Thread.sleep(forTimeInterval: 2)
+            shot("settings added")
         }
-        _ = settings.staticTexts["LocalFlow"].waitForExistence(timeout: 5)
-        tap("LocalFlow")
+        XCTAssertTrue(ours.waitForExistence(timeout: 5), settings.debugDescription)
+        ours.tap()
         let access = settings.switches.firstMatch
         XCTAssertTrue(access.waitForExistence(timeout: 5))
         if access.value as? String == "0" {
