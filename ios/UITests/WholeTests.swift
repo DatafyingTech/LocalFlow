@@ -9,6 +9,9 @@ final class WholeTests: XCTestCase {
     /// What correction.wav (scripts/clips.sh) becomes, once the rules have seen that somebody corrected himself.
     private let text = "Let's meet on Wednesday at 5:30 in the afternoon."
 
+    /// What the app wrote down about the way of the commands.
+    private var notes: String { (env["LOCALFLOW_RESULTS"] ?? NSTemporaryDirectory()) + "/whole.txt" }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -22,6 +25,8 @@ final class WholeTests: XCTestCase {
             shot("failed")
             note("tree", host.debugDescription)
         }
+        let said = (try? String(contentsOfFile: notes, encoding: .utf8)) ?? ""
+        for line in said.split(separator: "\n") { print("LOCALFLOW \(name): \(line)") }
         app.terminate()
         XCUIDevice.shared.appearance = .light
     }
@@ -44,7 +49,8 @@ final class WholeTests: XCTestCase {
     /// LocalFlow as after the setup, with the model on the phone, but not listening. Then the other app in front of it.
     private func begin(_ more: [String] = [], dark: Bool = false) {
         app.launchArguments = ["-fresh", "1", "-micFile", (env["LOCALFLOW_CLIPS"] ?? "") + "/correction.wav"] + more
-        app.launchEnvironment = ["LOCALFLOW_MODELS": env["LOCALFLOW_MODELS"] ?? ""]
+        try? FileManager.default.removeItem(atPath: notes)
+        app.launchEnvironment = ["LOCALFLOW_MODELS": env["LOCALFLOW_MODELS"] ?? "", "LOCALFLOW_NOTES": notes]
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["headline"].waitForExistence(timeout: 60))
         host.launchEnvironment = dark ? ["FAKE": "none", "DARK": "1"] : ["FAKE": "none"]

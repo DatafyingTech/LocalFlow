@@ -202,6 +202,9 @@ final class Coordinator: ObservableObject {
 
     // ---------------------------------------------------------------- commands
     private func obey(_ command: Command) {
+        #if DEBUG
+        Demo.note("\(command.kind.rawValue) arrived \(Int(1000 * Date().timeIntervalSince(command.sent))) ms after it was sent")
+        #endif
         switch command.kind {
         case .start: start(command.recording, handsfree: command.handsfree)
         case .finish: finish(command.recording, lineBreaks: command.lineBreaks)
@@ -254,6 +257,9 @@ final class Coordinator: ObservableObject {
         Task {
             await mic.stop()
             take.audio.close()
+            #if DEBUG
+            Demo.note(String(format: "%.2f s recorded", take.audio.seconds))
+            #endif
             if take.audio.seconds < Self.shortest {
                 speech.drop(take.audio)
                 writing = nil

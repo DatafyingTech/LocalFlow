@@ -8,6 +8,16 @@ import UIKit
 enum Demo {
     static func text(_ name: String) -> String? { UserDefaults.standard.string(forKey: name) }
     static func has(_ name: String) -> Bool { text(name) != nil }
+
+    /// A line for the test that started the app: it cannot see what the app prints.
+    static func note(_ line: String) {
+        guard let path = ProcessInfo.processInfo.environment["LOCALFLOW_NOTES"] else { return }
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+        guard let file = FileHandle(forWritingAtPath: path) else { return }
+        _ = try? file.seekToEnd()
+        try? file.write(contentsOf: Data((line + "\n").utf8))
+        try? file.close()
+    }
 }
 
 /// Plays a WAV file as the microphone, at the speed of real speech and through the same path after the tap.
@@ -19,6 +29,7 @@ final class FileMicrophone: Microphone {
     private let ear = Ear()
     private let audio: AVAudioPCMBuffer
     private var from: AVAudioFramePosition = 0
+    private var given = ProcessInfo.processInfo.systemUptime
     private var timer: Timer?
     /// Silence. It keeps the app running behind another one, as the real microphone does.
     private let quiet = try? AVAudioPlayer(data: Tones.wav([Double](repeating: 0, count: 20)))
@@ -49,10 +60,12 @@ final class FileMicrophone: Microphone {
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.next() } }
     }
 
-    /// The next 100 ms, as iOS gives them; silence once the file is over.
+    /// As much as time has passed, also when the timer comes late on a busy machine; silence once the file is over.
     private func next() {
-        let count = AVAudioFrameCount(audio.format.sampleRate / 10)
-        guard let part = AVAudioPCMBuffer(pcmFormat: audio.format, frameCapacity: count), let to = part.floatChannelData, let all = audio.floatChannelData else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let count = AVAudioFrameCount(audio.format.sampleRate * min(5, now - given))
+        given = now
+        guard count > 0, let part = AVAudioPCMBuffer(pcmFormat: audio.format, frameCapacity: count), let to = part.floatChannelData, let all = audio.floatChannelData else { return }
         part.frameLength = count
         for channel in 0 ..< Int(audio.format.channelCount) {
             for i in 0 ..< Int(count) {
@@ -79,6 +92,7 @@ final class FileMicrophone: Microphone {
 
     func record(into recording: GrowingRecording) {
         from = 0
+        given = ProcessInfo.processInfo.systemUptime
         ear.target = recording
     }
 
