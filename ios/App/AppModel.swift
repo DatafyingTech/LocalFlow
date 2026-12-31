@@ -49,8 +49,10 @@ final class AppModel: ObservableObject {
         #endif
         settings = AppSettings()
         #if DEBUG
-        mic = Demo.text("micFile").flatMap(FileMicrophone.init) ?? PhoneMicrophone()
-        models = Demo.text("model").map(FakeModels.init) ?? Plug.models()
+        let file: Microphone? = Demo.text("micFile").flatMap { FileMicrophone($0) }
+        let fake: ModelStore? = Demo.text("model").map { FakeModels($0) }
+        mic = file ?? PhoneMicrophone()
+        models = fake ?? Plug.models()
         pcLink = Demo.has("pc") ? FakePc() : Plug.pc(settings)
         #else
         mic = PhoneMicrophone()

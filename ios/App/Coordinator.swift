@@ -244,8 +244,9 @@ final class Coordinator: ObservableObject {
 
     func finish(_ id: UUID, lineBreaks: Bool = true) {
         if starting == id { starting = nil }
-        guard var take, take.id == id else { return }
-        take.lineBreaks = lineBreaks
+        guard var ended = take, ended.id == id else { return }
+        ended.lineBreaks = lineBreaks
+        let take = ended
         self.take = nil
         writing = take
         set(.processing)
@@ -281,8 +282,9 @@ final class Coordinator: ObservableObject {
     }
 
     func retry(_ id: UUID? = nil, lineBreaks: Bool = true) {
-        guard take == nil, writing == nil, var again = kept, id == nil || again.id == id else { return }
-        again.lineBreaks = lineBreaks
+        guard take == nil, writing == nil, var back = kept, id == nil || back.id == id else { return }
+        back.lineBreaks = lineBreaks
+        let again = back
         toast("Sending your last recording again…")
         writing = again
         set(.processing)

@@ -139,11 +139,7 @@ private struct PlaceCard: View {
             Pick(text: "This phone", value: .phone, chosen: place)
             Pick(text: "My PC", value: .pc, chosen: place)
             Pick(text: "My PC, or this phone when the PC is away", value: .either, chosen: place)
-            Soft(switch settings.place {
-            case .phone: "Works anywhere, also without internet. What you say never leaves the phone."
-            case .pc: "LocalFlow on your PC does the work, over your own Tailscale network. Nothing to download here."
-            case .either: "Uses the PC while it answers. When it is off or out of reach, this phone takes over by itself."
-            })
+            Soft(note)
             if settings.place != .pc {
                 FieldLabel("Speech model on this phone (English)")
                 let which = Binding(get: { settings.speechModel }, set: { settings.speechModel = $0 })
@@ -159,6 +155,14 @@ private struct PlaceCard: View {
         } message: { Text("You are not on Wi-Fi. The speech model is \(size).") }
         .confirmationDialog("Delete the speech model? You can download it again later (\(size)).", isPresented: $asksDelete, titleVisibility: .visible) {
             Button("Delete from this phone", role: .destructive) { model.models.delete(settings.speechModel) }
+        }
+    }
+
+    private var note: String {
+        switch model.settings.place {
+        case .phone: "Works anywhere, also without internet. What you say never leaves the phone."
+        case .pc: "LocalFlow on your PC does the work, over your own Tailscale network. Nothing to download here."
+        case .either: "Uses the PC while it answers. When it is off or out of reach, this phone takes over by itself."
         }
     }
 
