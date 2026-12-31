@@ -22,9 +22,9 @@ final class EngineDownloadTests: XCTestCase {
         .init(name: name, size: Int64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
     }
 
-    private func download(_ parts: [SpeechModel.Part]? = nil) -> ModelDownload {
+    private func download(_ parts: [SpeechModel.Part]? = nil, piece: Int64 = 1_000) -> ModelDownload {
         let parts = parts ?? self.parts
-        return ModelDownload(base: "https://files.test", home: home, prefs: prefs, piece: 1_000, retrySeconds: 0.01, configuration: StubProtocol.configuration) { _ in parts }
+        return ModelDownload(base: "https://files.test", home: home, prefs: prefs, piece: piece, retrySeconds: 0.01, configuration: StubProtocol.configuration) { _ in parts }
     }
 
     /// Serves the files in pieces, as GitHub does.
@@ -128,9 +128,9 @@ final class EngineDownloadTests: XCTestCase {
     }
 
     func testNoRoom() {
-        let d = download([.init(name: "huge", size: 1 << 50, sha256: "")])
+        let d = download([.init(name: "huge", size: 1 << 50, sha256: "")], piece: 1 << 50)
         let why = d.start(.fast, mobileData: false)
-        XCTAssertTrue(why?.hasPrefix("Not enough room: 1126424.") == true, why ?? "nil")
+        XCTAssertTrue(why?.hasPrefix("Not enough room: 1125900.4 GB needed, ") == true, why ?? "nil")
         XCTAssertEqual(d.state(.fast), .missing)
     }
 

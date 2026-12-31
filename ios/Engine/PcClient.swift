@@ -40,9 +40,9 @@ final class PcClient: @unchecked Sendable {
         session = URLSession(configuration: configuration)
     }
 
-    /// GET /v1/health (no token).
+    /// GET /v1/health (no token). The PC answers it at once or not at all.
     func health() async throws -> PcHealth {
-        let (code, body) = try await send(request("v1/health", method: "GET", token: false), seconds: 10)
+        let (code, body) = try await send(request("v1/health", method: "GET", token: false), seconds: connectSeconds)
         guard code == 200 else { throw PcError(kind: .server, message: Self.errorMessage(body, code), status: code) }
         let j = try Self.json(body)
         return PcHealth(ok: j["ok"] as? Bool ?? false, version: j["version"] as? String ?? "?", engine: j["engine"] as? String ?? "?",
@@ -184,8 +184,8 @@ final class PcClient: @unchecked Sendable {
                 task.delegate = box
                 box.task = task
                 task.resume()
-                // URLSession has one patience for everything; connecting gets less.
-                if connectSeconds < seconds { DispatchQueue.global().asyncAfter(deadline: .now() + connectSeconds) { box.giveUp(unlessConnected: true) } }
+                // URLSession has one patience for everything; connecting gets less. Only a body on its way shows a connection.
+                if connectSeconds < seconds, upload?.isEmpty == false { DispatchQueue.global().asyncAfter(deadline: .now() + connectSeconds) { box.giveUp(unlessConnected: true) } }
                 if let within { DispatchQueue.global().asyncAfter(deadline: .now() + within) { box.giveUp(unlessConnected: false) } }
             }
         } onCancel: { box.task?.cancel() }
@@ -200,7 +200,7 @@ final class PcClient: @unchecked Sendable {
         var connected: Bool { sent || met || (task?.countOfBytesReceived ?? 0) > 0 || (task?.countOfBytesSent ?? 0) > 0 }
 
         func giveUp(unlessConnected: Bool) {
-            guard let task, task.state == .running, !(unlessConnected && (connected || task.originalRequest?.httpMethod == "GET" || task.countOfBytesExpectedToSend == 0)) else { return }
+            guard let task, task.state == .running, !(unlessConnected && connected) else { return }
             gaveUp = URLError(.timedOut)
             task.cancel()
         }
