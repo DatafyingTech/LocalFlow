@@ -2,6 +2,7 @@ import Foundation
 
 /// The keyboard's side of the mailbox. For the main thread.
 final class KeyboardMailbox {
+    let census = Census("box")
     private let letters: Letters
     private var bell: Bell?
 

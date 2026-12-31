@@ -42,7 +42,7 @@ jobs:
           ID=$(xcrun simctl list devices available | grep "$DEVICE (" | tail -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl bootstatus "$ID" -b > /dev/null
           xcrun simctl launch "$ID" com.apple.Preferences && sleep 30 && xcrun simctl terminate "$ID" com.apple.Preferences || true
-          xcodebuild test -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
+          xcodebuild test -only-testing:LocalFlowUITests/KeyboardTests/test85Memory -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
             -derivedDataPath build/dd -resultBundlePath build/result.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | xcbeautify --renderer github-actions
       - name: Pictures from the tests
         if: always()

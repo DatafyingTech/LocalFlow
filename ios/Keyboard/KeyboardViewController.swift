@@ -8,6 +8,7 @@ final class KeyboardViewController: UIInputViewController {
     private var box: KeyboardMailbox?
     private var height: NSLayoutConstraint!
     private var clock: Timer?
+    private let arm = AppGroup.defaults?.string(forKey: "arm") ?? ""
     private var waiting: DispatchWorkItem?
     private var fieldSeen: UUID?
     private let knock = UIImpactFeedbackGenerator(style: .light)
@@ -24,15 +25,14 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        if bare { return startClock() }
         box = hasFullAccess ? KeyboardMailbox() : nil
         dictation = Dictation(box: box, field: self)
         dictation.access = !hasFullAccess ? .notAllowed : box == nil ? .noLink : .full
         bar = BarView(dictation: dictation)
         keys = KeysView(typist: typist)
         typist.place = self
-        view.addSubview(bar)
-        view.addSubview(keys)                                  // after the bar: the balloons lie over it
+        if arm != "nobar" { view.addSubview(bar) }
+        if arm != "nokeys" { view.addSubview(keys) }                                  // after the bar: the balloons lie over it
         stage.isUserInteractionEnabled = false
         stage.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(stage, at: 0)
@@ -51,20 +51,13 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if bare { return }
         height.constant = Self.height(width: view.bounds.width, low: low)
         meetField()
         dictation.look()
-        startClock()
-    }
-
-    private let bare = AppGroup.defaults?.bool(forKey: "bare") == true
-
-    private func startClock() {
         clock?.invalidate()
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.dictation?.look()
+                if self?.arm != "nolook" { self?.dictation.look() }
                 #if DEBUG
                 self?.measure()
                 #endif
@@ -74,9 +67,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if bare { return }
         settled = true                                         // from now on iOS knows which field it is
-        fieldSeen = fieldId
+        meetField()
         dictation.appear()
         #if DEBUG
         if shown == 0 { shown = CACurrentMediaTime() }
@@ -99,7 +91,7 @@ final class KeyboardViewController: UIInputViewController {
         AppGroup.defaults?.set(
             String(
                 format: "%.1f MB, %.1f at first, up after %.0f ms, %.0f x %.0f, %d alive", Self.footprint(), atFirst, (shown - born) * 1000,
-                view.width, view.height, Count.all),
+                view.width, view.height, Count.all) + " " + Census.line,
             forKey: "facts")
     }
 
@@ -126,7 +118,6 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidDisappear(animated)
         clock?.invalidate()
         clock = nil
-        if bare { return }
         waiting?.cancel()
         keys.letGo()
         dictation.disappear()
@@ -140,7 +131,6 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        if bare { return }
         let want = Self.height(width: view.bounds.width, low: low)
         if height.constant != want { height.constant = want }
         let side = max(view.safeAreaInsets.left, view.safeAreaInsets.right)
@@ -154,35 +144,33 @@ final class KeyboardViewController: UIInputViewController {
     // ---------------------------------------------------------------- the field
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        if bare { return }
         let id = fieldId
-        if id != fieldSeen { meetField() } else { keys.look = lookOfField() }
+        if id != fieldSeen { meetField() } else { keys.look = look(of: facts) }
         typist.look()
         dictation.look()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
-        if bare { return }
         typist.look()
     }
 
     private var settled = false
-    private var fieldId: UUID? { settled ? LocalFlowFieldId(textDocumentProxy) : nil }
+    private var facts: FieldFacts { FieldFacts.of(textDocumentProxy) }
+    private var fieldId: UUID? { settled ? facts.identifier : nil }
 
     private func meetField() {
-        fieldSeen = fieldId
-        let dark = textDocumentProxy.keyboardAppearance == .dark
-        view.overrideUserInterfaceStyle = dark ? .dark : .unspecified
-        keys.look = lookOfField()
-        typist.begin(on: KeyPlan.home(textDocumentProxy.keyboardType ?? .default))
+        let facts = facts
+        fieldSeen = settled ? facts.identifier : nil
+        view.overrideUserInterfaceStyle = facts.appearance == .dark ? .dark : .unspecified
+        keys.look = look(of: facts)
+        typist.begin(on: KeyPlan.home(facts.keyboardType))
     }
 
-    private func lookOfField() -> KeysView.Look {
-        let proxy = textDocumentProxy
-        return KeysView.Look(
-            kind: KeyPlan.kind(proxy.keyboardType ?? .default), globe: needsInputModeSwitchKey, enter: proxy.returnKeyType ?? .default,
-            enterWorks: proxy.enablesReturnKeyAutomatically != true || proxy.hasText)
+    private func look(of facts: FieldFacts) -> KeysView.Look {
+        KeysView.Look(
+            kind: KeyPlan.kind(facts.keyboardType), globe: needsInputModeSwitchKey, enter: facts.returnKeyType,
+            enterWorks: !facts.enterNeedsText || facts.hasText)
     }
 
     private func show() {
@@ -205,37 +193,38 @@ private final class Surface: UIInputView, UIInputViewAudioFeedback {
 }
 
 extension KeyboardViewController: TextPlace {
-    var before: String? { textDocumentProxy.documentContextBeforeInput }
-    var capitals: UITextAutocapitalizationType { textDocumentProxy.autocapitalizationType ?? .sentences }
-    func insert(_ text: String) { textDocumentProxy.insertText(text) }
-    func deleteBackward() { textDocumentProxy.deleteBackward() }
-    func move(by characters: Int) { textDocumentProxy.adjustTextPosition(byCharacterOffset: characters) }
+    var before: String? { facts.before }
+    var capitals: UITextAutocapitalizationType { facts.capitals }
+    func insert(_ text: String) { FieldFacts.insert(text, into: textDocumentProxy) }
+    func deleteBackward() { FieldFacts.delete(in: textDocumentProxy) }
+    func move(by characters: Int) { FieldFacts.move(characters, in: textDocumentProxy) }
 }
 
 extension KeyboardViewController: DictationField {
     var id: UUID? { fieldId }
 
     var takesLineBreaks: Bool {
-        if textDocumentProxy.returnKeyType?.acts == true { return false }
-        switch textDocumentProxy.keyboardType ?? .default {
+        let facts = facts
+        if facts.returnKeyType.acts { return false }
+        switch facts.keyboardType {
         case .default, .asciiCapable, .twitter: return true
         default: return false
         }
     }
 
     func type(_ text: String) async -> Bool {
-        let proxy = textDocumentProxy, before = proxy.documentContextBeforeInput
+        let start = facts
         let fit = takesLineBreaks ? text : Splice.oneLine(text)
-        let piece = Splice.piece(fit, before: before, after: proxy.documentContextAfterInput)
+        let piece = Splice.piece(fit, before: start.before, after: start.after)
         let wanted = Splice.tail(piece)
-        proxy.insertText(piece)
+        insert(piece)
         // The proxy shows the text at once, before the app has it. What the app made of it comes a moment later.
         for _ in 0..<20 {
             try? await Task.sleep(nanoseconds: 60_000_000)
-            let now = proxy.documentContextBeforeInput
-            if wanted.isEmpty ? now != before : Splice.tail(now ?? "").hasSuffix(wanted) {
+            let now = before
+            if wanted.isEmpty ? now != start.before : Splice.tail(now ?? "").hasSuffix(wanted) {
                 try? await Task.sleep(nanoseconds: 140_000_000)
-                return wanted.isEmpty || Splice.tail(proxy.documentContextBeforeInput ?? "").hasSuffix(wanted)
+                return wanted.isEmpty || Splice.tail(before ?? "").hasSuffix(wanted)
             }
         }
         return false
@@ -243,7 +232,7 @@ extension KeyboardViewController: DictationField {
 
     /// Not right behind a text: iOS would make one piece of the two, and the field would get a space instead of
     /// its Return key. `type` has waited long enough.
-    func enter() { textDocumentProxy.insertText("\n") }
+    func enter() { insert("\n") }
 
     func openApp() {
         bar.door.build(in: self)

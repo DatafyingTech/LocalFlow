@@ -38,12 +38,12 @@ final class KeyboardTests: XCTestCase {
     }
 
     // ---------------------------------------------------------------- the host
-    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false, bare: Bool = false) {
+    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false, arm: String = "") {
         host = XCUIApplication(bundleIdentifier: "tech.datafying.localflow.testhost")
         host.launchEnvironment = ["FAKE": fake, "KIND": kind]
         if let text { host.launchEnvironment["TEXT"] = text }
         if dark { host.launchEnvironment["DARK"] = "1" }
-        if bare { host.launchEnvironment["BARE"] = "1" }
+        host.launchEnvironment["ARM"] = arm
         host.launch()
     }
 
@@ -288,8 +288,9 @@ final class KeyboardTests: XCTestCase {
     /// Whether every appearance leaves something behind.
     func test85Memory() throws {
         var all = ""
-        for way in ["ready", "ready bare", "asleep", "ready again"] {
-            open(way.hasPrefix("asleep") ? "asleep" : "ready", bare: way.hasSuffix("bare"))
+        for way in ["ready", "nobar", "nokeys", "nolook", "asleep", "ready again"] {
+            open(way.hasPrefix("asleep") ? "asleep" : "ready", arm: way.hasPrefix("no") ? way : "")
+            if way == "ready" { goTo("first"); host.buttons["hide"].tap() }
             var line = way + ":"
             for _ in 0..<12 {
                 host.descendants(matching: .any)["first"].firstMatch.tap()
