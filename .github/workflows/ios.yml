@@ -38,6 +38,10 @@ jobs:
           DEVICE=$(xcrun simctl list devices available | grep -oE "iPhone [0-9]+ Pro" | sort -V | tail -1)
           echo "Testing on $DEVICE"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false   # or no keyboard comes up
+          # Settings needs minutes for its first start on this machine, and the tests need Settings.
+          ID=$(xcrun simctl list devices available | grep "$DEVICE (" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl bootstatus "$ID" -b > /dev/null
+          xcrun simctl launch "$ID" com.apple.Preferences && sleep 30 && xcrun simctl terminate "$ID" com.apple.Preferences || true
           xcodebuild test -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
             -derivedDataPath build/dd -resultBundlePath build/result.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | xcbeautify --renderer github-actions
       - name: Pictures from the tests

@@ -3,6 +3,8 @@ import XCTest
 /// Switches the LocalFlow keyboard on in Settings and allows it Full Access, as a user does.
 enum KeyboardSwitch {
     private static var isOn = false
+    /// What Settings showed when it did not work.
+    private(set) static var tree = ""
 
     /// Empty when it worked, else what was missing. Settings is slow to settle on a busy machine, so it is
     /// tried more than once, and nothing in here fails a test by itself.
@@ -43,19 +45,26 @@ enum KeyboardSwitch {
             }
             return false
         }
-        func cell(_ format: String) -> XCUIElement { settings.cells.matching(NSPredicate(format: format)).firstMatch }
+        /// Rows are cells on some pages of Settings, and buttons or texts on others.
+        func cell(_ format: String) -> XCUIElement {
+            settings.descendants(matching: .any).matching(NSPredicate(format: "(\(format)) AND elementType IN {9, 48, 75}")).firstMatch
+        }
+        func lost(_ name: String) -> String {
+            tree = settings.debugDescription
+            return name
+        }
 
         for (name, row) in [("General", cell("label == 'General'")), ("Keyboard", cell("label == 'Keyboard'")), ("Keyboards", cell("identifier == 'KEYBOARDS'"))] {
-            guard tap(row) else { return name }
+            guard tap(row) else { return lost(name) }
         }
         let ours = cell("label BEGINSWITH 'LocalFlow'")
         if !ours.waitForExistence(timeout: 2) {
-            guard tap(cell("identifier == 'AddNewKeyboard'")) else { return "Add New Keyboard" }
-            guard tap(ours) else { return "LocalFlow in the list of new keyboards" }
+            guard tap(cell("identifier == 'AddNewKeyboard'")) else { return lost("Add New Keyboard") }
+            guard tap(ours) else { return lost("LocalFlow in the list of new keyboards") }
         }
-        guard tap(ours) else { return "LocalFlow in the list of keyboards" }
+        guard tap(ours) else { return lost("LocalFlow in the list of keyboards") }
         let access = settings.switches.firstMatch
-        guard access.waitForExistence(timeout: 5) else { return "Allow Full Access" }
+        guard access.waitForExistence(timeout: 5) else { return lost("Allow Full Access") }
         if access.value as? String != "1" {
             let knob = access.switches.firstMatch
             (knob.exists ? knob : access).coordinate(withNormalizedOffset: CGVector(dx: knob.exists ? 0.5 : 0.92, dy: 0.5)).tap()
