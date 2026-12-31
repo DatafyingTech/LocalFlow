@@ -9,7 +9,7 @@ final class KeyboardTests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         if Self.hopeless { throw XCTSkip("the keyboard could not be switched on in Settings") }
-        let missing = KeyboardSwitch.on()
+        let missing = KeyboardSwitch.on(fullAccess: !name.contains("test0"))
         Self.hopeless = !missing.isEmpty
         if Self.hopeless {
             shot("settings")
@@ -85,6 +85,20 @@ final class KeyboardTests: XCTestCase {
     }
 
     // ---------------------------------------------------------------- tests
+    /// Fresh from Settings: a plain keyboard that says what dictation needs. Runs before Full Access is given.
+    func test0WithoutFullAccess() throws {
+        open()
+        goTo("first")
+        write("H")
+        write("i")
+        key("space").tap()
+        wait("first", "Hi ")
+        XCTAssertTrue(key("note").label.contains("Allow Full Access"), key("note").label)
+        key("dot").tap()
+        shot("ours without full access")
+        XCTAssertEqual(host.staticTexts["log"].label, "")
+    }
+
     func test1Typing() throws {
         open()
         let target = host.descendants(matching: .any)["first"].firstMatch

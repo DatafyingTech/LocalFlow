@@ -3,12 +3,12 @@ import UIKit
 /// Colours of Apple's keys, light and dark.
 enum KeyColour {
     private static func both(_ light: UIColor, _ dark: UIColor) -> UIColor { UIColor { $0.userInterfaceStyle == .dark ? dark : light } }
-    static let key = both(.white, UIColor(white: 1, alpha: 0.3))
+    static let key = both(.white, UIColor(white: 1, alpha: flat ? 0.15 : 0.3))
     /// From iOS 26 on Apple's keys are flat and all of one colour.
     static let flat: Bool = { if #available(iOS 26, *) { return true } else { return false } }()
-    static let side = flat ? both(.white, UIColor(white: 1, alpha: 0.301)) : both(UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 0.75), UIColor(white: 1, alpha: 0.13))
-    static let pressed = both(UIColor(white: 0.78, alpha: 1), UIColor(white: 1, alpha: 0.5))
-    static let balloon = both(.white, UIColor(white: 0.42, alpha: 1))
+    static let side = flat ? both(.white, UIColor(white: 1, alpha: 0.15)) : both(UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 0.75), UIColor(white: 1, alpha: 0.13))
+    static let pressed = both(UIColor(white: 0.78, alpha: 1), UIColor(white: 1, alpha: 0.35))
+    static let balloon = both(.white, UIColor(white: flat ? 0.3 : 0.42, alpha: 1))
     static let go = UIColor.systemBlue
     static let shade = both(UIColor(white: 0, alpha: 0.3), UIColor(white: 0, alpha: 0.35))
 }

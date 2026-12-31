@@ -8,20 +8,20 @@ enum KeyboardSwitch {
 
     /// Empty when it worked, else what was missing. Settings is slow to settle on a busy machine, so it is
     /// tried more than once, and nothing in here fails a test by itself.
-    static func on() -> String {
-        if isOn { return "" }
+    static func on(fullAccess: Bool = true) -> String {
+        if isOn, fullAccess { return "" }
         var missing = ""
         for _ in 0..<3 {
-            missing = attempt() ?? ""
+            missing = attempt(fullAccess) ?? ""
             if missing.isEmpty {
-                isOn = true
+                isOn = fullAccess
                 return ""
             }
         }
         return missing
     }
 
-    private static func attempt() -> String? {
+    private static func attempt(_ fullAccess: Bool) -> String? {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.terminate()
         settings.launch()
@@ -62,6 +62,7 @@ enum KeyboardSwitch {
             guard tap(cell("identifier == 'AddNewKeyboard'")) else { return lost("Add New Keyboard") }
             guard tap(ours) else { return lost("LocalFlow in the list of new keyboards") }
         }
+        if !fullAccess { return ours.waitForExistence(timeout: 5) ? nil : lost("LocalFlow in the list of keyboards") }
         guard tap(ours) else { return lost("LocalFlow in the list of keyboards") }
         let access = settings.switches.firstMatch
         guard access.waitForExistence(timeout: 5) else { return lost("Allow Full Access") }
