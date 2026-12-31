@@ -2,6 +2,7 @@
 import AVFAudio
 import Combine
 import Foundation
+import UIKit
 
 /// Launch arguments for tests, such as `-micFile /path/some.wav`. None of this is in a release.
 enum Demo {
@@ -19,6 +20,9 @@ final class FileMicrophone: Microphone {
     private let audio: AVAudioPCMBuffer
     private var from: AVAudioFramePosition = 0
     private var timer: Timer?
+    /// Silence. It keeps the app running behind another one, as the real microphone does.
+    private let quiet = try? AVAudioPlayer(data: Tones.wav([Double](repeating: 0, count: 20)))
+    private var awake = UIBackgroundTaskIdentifier.invalid
 
     init?(_ path: String) {
         let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : Bundle.main.url(forResource: path, withExtension: nil)
@@ -36,6 +40,11 @@ final class FileMicrophone: Microphone {
 
     func open() throws {
         guard ear.listen(to: audio.format) else { throw PhoneMicrophone.Unavailable() }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        quiet?.numberOfLoops = -1
+        if quiet?.play() != true { print("LOCALFLOW no sound device: only a short time in the background") }
+        if awake == .invalid { awake = UIApplication.shared.beginBackgroundTask { [weak self] in self?.sleep() } }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.next() } }
     }
@@ -59,6 +68,13 @@ final class FileMicrophone: Microphone {
         timer?.invalidate()
         timer = nil
         ear.forget()
+        quiet?.stop()
+        sleep()
+    }
+
+    private func sleep() {
+        if awake != .invalid { UIApplication.shared.endBackgroundTask(awake) }
+        awake = .invalid
     }
 
     func record(into recording: GrowingRecording) {

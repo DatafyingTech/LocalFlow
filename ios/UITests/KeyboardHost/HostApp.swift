@@ -12,7 +12,7 @@ struct HostApp: App {
 @MainActor final class FakeApp: ObservableObject {
     @Published var log = ""
     private let mode: String, text: String
-    private let box = AppMailbox()
+    private let box: AppMailbox?
     private var status = Status()
     private var voice: Timer?
 
@@ -20,6 +20,7 @@ struct HostApp: App {
         let env = ProcessInfo.processInfo.environment
         mode = env["FAKE"] ?? "ready"
         text = env["TEXT"] ?? "This is what I said."
+        box = mode == "none" ? nil : AppMailbox()              // none: LocalFlow itself is there
         if let door = env["DOOR"] { AppGroup.defaults?.set(door, forKey: "door") } else { AppGroup.defaults?.removeObject(forKey: "door") }
         guard mode != "none" else { return }
         if mode != "asleep" { tell(.ready) }
