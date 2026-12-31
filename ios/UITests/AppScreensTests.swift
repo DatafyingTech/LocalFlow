@@ -167,9 +167,7 @@ final class AppScreensTests: XCTestCase {
         shot("try-written")
         dot.press(forDuration: 2)
         see(says + " " + says)
-        app.swipeUp()
-        app.swipeUp()
-        see("typed for you")
+        reach(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'typed for you'")).firstMatch)
         shot("recent")
     }
 
