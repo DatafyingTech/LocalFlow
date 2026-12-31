@@ -20,7 +20,9 @@ struct HostApp: App {
         let env = ProcessInfo.processInfo.environment
         mode = env["FAKE"] ?? "ready"
         text = env["TEXT"] ?? "This is what I said."
-        if let door = env["DOOR"] { AppGroup.defaults?.set(door, forKey: "door") } else { AppGroup.defaults?.removeObject(forKey: "door") }
+        if let size = env["SIZE"] { AppGroup.defaults?.set(size, forKey: "size") } else { AppGroup.defaults?.removeObject(forKey: "size") }
+        // Nothing left over from the test before.
+        if let store = Stores.shared { for old in Letters(store: store).results() { _ = Letters(store: store).take(old.recording) } }
         guard mode != "none" else { return }
         if mode != "asleep" { tell(.ready) }
         box?.commands { [weak self] in self?.obey($0) }

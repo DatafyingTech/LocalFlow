@@ -4,7 +4,10 @@ import UIKit
 enum KeyColour {
     private static func both(_ light: UIColor, _ dark: UIColor) -> UIColor { UIColor { $0.userInterfaceStyle == .dark ? dark : light } }
     static let key = both(.white, UIColor(white: 1, alpha: 0.3))
-    static let side = both(UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 0.75), UIColor(white: 1, alpha: 0.13))
+    /// From iOS 26 on Apple's keys are flat and all of one colour.
+    static let flat: Bool = { if #available(iOS 26, *) { return true } else { return false } }()
+    static let side = flat ? both(.white, UIColor(white: 1, alpha: 0.301)) : both(UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 0.75), UIColor(white: 1, alpha: 0.13))
+    static let pressed = both(UIColor(white: 0.78, alpha: 1), UIColor(white: 1, alpha: 0.5))
     static let balloon = both(.white, UIColor(white: 0.42, alpha: 1))
     static let go = UIColor(red: 0.12, green: 0.38, blue: 0.82, alpha: 1)
     static let shade = both(UIColor(white: 0, alpha: 0.3), UIColor(white: 0, alpha: 0.35))
@@ -40,6 +43,11 @@ final class KeyCap: UIView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func dress() {
+        layer.shadowOpacity = KeyColour.flat ? 0 : 1
+        if KeyColour.flat, base !== KeyColour.go {
+            backgroundColor = down ? KeyColour.pressed : base
+            return
+        }
         let pressed = base === KeyColour.side ? KeyColour.key : base === KeyColour.key ? KeyColour.side : base.withAlphaComponent(0.7)
         backgroundColor = down ? pressed : base
         layer.shadowColor = KeyColour.shade.resolvedColor(with: traitCollection).cgColor
@@ -218,14 +226,11 @@ final class KeysView: UIView {
     }
 
     // ---------------------------------------------------------------- looks
-    private var corner: CGFloat {
-        if #available(iOS 26, *) { return 8 }
-        return 5
-    }
+    private var corner: CGFloat { KeyColour.flat ? 8.5 : 5 }
 
     private func build() {
         guard bounds.width > 0 else { return }
-        let plan = KeyPlan(size: bounds.size, page: typist.page, kind: look.kind, globe: look.globe)
+        let plan = KeyPlan(size: bounds.size, page: typist.page, kind: look.kind, globe: look.globe, edge: KeyColour.flat ? 3.5 : 0)
         if plan != built {
             built = plan
             slots = plan.slots
@@ -274,13 +279,15 @@ final class KeysView: UIView {
             if typist.shift != .off { cap.base = KeyColour.key }
         case .delete: (symbol, spoken, id) = ("delete.left", "Delete", "delete")
         case .space:
-            (text, spoken, id) = ("space", "Space", "space")
+            (text, spoken, id) = (KeyColour.flat ? "" : "space", "Space", "space")
             cap.base = KeyColour.key
         case .enter:
             (text, spoken, id) = (look.enter.title, look.enter.title.capitalized, "return")
+            if KeyColour.flat, !look.enter.symbol.isEmpty { (text, symbol) = ("", look.enter.symbol) }
             if look.enter.acts {
                 cap.base = look.enterWorks ? KeyColour.go : KeyColour.side
                 cap.label.textColor = look.enterWorks ? .white : .tertiaryLabel
+                cap.icon.tintColor = cap.label.textColor
             }
         case .globe: symbol = "globe"
         case .page(let page):

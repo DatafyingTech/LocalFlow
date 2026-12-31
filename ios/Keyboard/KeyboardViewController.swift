@@ -13,7 +13,18 @@ final class KeyboardViewController: UIInputViewController {
     private var fieldSeen: UUID?
     private let knock = UIImpactFeedbackGenerator(style: .light)
 
-    override func loadView() { view = Surface(frame: CGRect(x: 0, y: 0, width: 390, height: 270), inputViewStyle: .keyboard) }
+    private var variant = "B"
+    private let stage = UIView()
+
+    override func loadView() {
+        let surface = Surface(frame: CGRect(x: 0, y: 0, width: 390, height: 270), inputViewStyle: .keyboard)
+        #if DEBUG
+        if let v = AppGroup.defaults?.string(forKey: "size") { variant = v }
+        #endif
+        surface.allowsSelfSizing = variant != "A"
+        if variant == "D" { surface.translatesAutoresizingMaskIntoConstraints = false }
+        view = surface
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -23,15 +34,24 @@ final class KeyboardViewController: UIInputViewController {
         bar = BarView(dictation: dictation)
         keys = KeysView(typist: typist)
         typist.place = self
+        hasDictationKey = dictation.access == .full            // or iOS puts its own microphone next to ours
         view.addSubview(bar)
         view.addSubview(keys)                                  // after the bar: the balloons lie over it
-        height = view.heightAnchor.constraint(equalToConstant: 270)
+        if variant == "C" {
+            stage.isUserInteractionEnabled = false
+            stage.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(stage, at: 0)
+            NSLayoutConstraint.activate([
+                stage.leadingAnchor.constraint(equalTo: view.leadingAnchor), stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                stage.topAnchor.constraint(equalTo: view.topAnchor), stage.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+        }
+        height = (variant == "C" ? stage : view).heightAnchor.constraint(equalToConstant: 270)
         height.priority = UILayoutPriority(999)                // the system has its own wishes while it turns
         height.isActive = true
         keys.globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         keys.click = { UIDevice.current.playInputClick() }
         bar.feel = { [weak self] in self?.feel() }
-        bar.door.used = { [weak self] in self?.doorUsed() }
         dictation.changed = { [weak self] in self?.show() }
         box?.listen { [weak self] in MainActor.assumeIsolated { self?.dictation.look() } }
     }
@@ -55,16 +75,24 @@ final class KeyboardViewController: UIInputViewController {
     #if DEBUG
     private let born = CACurrentMediaTime()
 
+    private let atFirst = KeyboardViewController.footprint()
+    private var arrival = ""
+
     /// For the tests: how long the keyboard took to appear and how much memory it uses.
     private func measure() {
+        let view = view.bounds.size
+        AppGroup.defaults?.set(
+            String(format: "%.1f MB, %.1f at first, up after %.0f ms, %.0f x %.0f, %@", Self.footprint(), atFirst, (shown - born) * 1000, view.width, view.height, arrival),
+            forKey: "facts")
+    }
+
+    private static func footprint() -> Double {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let ok = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
         }
-        guard ok == KERN_SUCCESS else { return }
-        let megabytes = Double(info.phys_footprint) / 1_048_576
-        AppGroup.defaults?.set(String(format: "%.1f MB, up after %.0f ms", megabytes, (shown - born) * 1000), forKey: "facts")
+        return ok == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
     }
 
     private var shown = 0.0
@@ -95,9 +123,11 @@ final class KeyboardViewController: UIInputViewController {
         let want = Self.height(width: view.bounds.width, low: low)
         if height.constant != want { height.constant = want }
         let side = max(view.safeAreaInsets.left, view.safeAreaInsets.right)
-        let area = view.bounds.insetBy(dx: side, dy: 0), top = Self.barHeight(low: low)
-        bar.frame = CGRect(x: area.minX, y: 0, width: area.width, height: top)
-        keys.frame = CGRect(x: area.minX, y: top, width: area.width, height: area.height - top - 2)
+        let area = view.bounds.insetBy(dx: side, dy: 0), high = Self.barHeight(low: low)
+        // iOS sometimes gives the keyboard another height for a moment. The keys keep their size, at the bottom.
+        let top = area.height - want
+        bar.frame = CGRect(x: area.minX, y: top, width: area.width, height: high)
+        keys.frame = CGRect(x: area.minX, y: top + high, width: area.width, height: want - high - 2)
     }
 
     // ---------------------------------------------------------------- the field
@@ -138,15 +168,11 @@ final class KeyboardViewController: UIInputViewController {
 
     private func show() {
         bar.update()
-        #if DEBUG
-        if let way = AppGroup.defaults?.string(forKey: "door"), way != "link" { bar.door.isHidden = true; bar.dot.isAccessibilityElement = true }
-        #endif
         if dictation.state == .asleep, dictation.access == .full { bar.door.build(in: self) }
     }
 
     /// The app was asked for. When the keyboard is still here a moment later, it did not come.
-    private func doorUsed() {
-        feel()
+    private func watchDoor() {
         waiting?.cancel()
         let stuck = DispatchWorkItem { [weak self] in self?.dictation.doorStuck() }
         waiting = stuck
@@ -184,6 +210,17 @@ extension KeyboardViewController: DictationField {
         let piece = Splice.piece(fit, before: before, after: proxy.documentContextAfterInput)
         let wanted = Splice.tail(piece), changesBefore = changes
         proxy.insertText(piece)
+        #if DEBUG
+        let began = CACurrentMediaTime()
+        var (read, told) = (-1.0, -1.0)
+        for _ in 0..<60 {
+            if read < 0, Splice.tail(proxy.documentContextBeforeInput ?? "").hasSuffix(wanted) { read = (CACurrentMediaTime() - began) * 1000 }
+            if told < 0, changes > changesBefore { told = (CACurrentMediaTime() - began) * 1000 }
+            if read >= 0, told >= 0 { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        arrival = String(format: "read %.0f ms, told %.0f ms", read, told)
+        #endif
         for _ in 0..<24 {
             let now = proxy.documentContextBeforeInput
             if !wanted.isEmpty, Splice.tail(now ?? "").hasSuffix(wanted) { return true }
@@ -193,18 +230,18 @@ extension KeyboardViewController: DictationField {
         return changes > changesBefore
     }
 
-    func enter() { textDocumentProxy.insertText("\n") }
+    /// Sent right behind a text, iOS would make one piece of the two, and the field would get a space instead of
+    /// its Return key.
+    func enter() async {
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        textDocumentProxy.insertText("\n")
+    }
 
     func openApp() {
         bar.door.build(in: self)
-        doorUsed()
-        #if DEBUG
-        if AppGroup.defaults?.string(forKey: "door") == "context" {
-            extensionContext?.open(Door.app)
-            return
-        }
-        #endif
-        bar.door.open { _ in }
+        watchDoor()
+        feel()
+        bar.door.open()
     }
 
     func feel() {

@@ -16,6 +16,8 @@ struct KeyPlan: Equatable {
     var page = Typist.Page.letters
     var kind = Kind.plain
     var globe = false
+    /// Free space at the sides, as Apple's keyboard has it from iOS 26 on.
+    var edge: CGFloat = 0
 
     /// Sizes of Apple's keyboard on an iPhone.
     static func rowHeight(width: CGFloat, low: Bool) -> CGFloat { low ? 40 : width >= 428 ? 56 : 54 }
@@ -29,14 +31,15 @@ struct KeyPlan: Equatable {
     ]
 
     var slots: [Slot] {
-        let unit = size.width / 10, high = size.height / 4
+        let unit = (size.width - 2 * edge) / 10, high = size.height / 4
         let gapX: CGFloat = 3, gapY: CGFloat = low ? 3.5 : 5.5
         var out: [Slot] = []
 
         func add(_ key: Key, _ row: Int, _ from: CGFloat, _ to: CGFloat, cap: ClosedRange<CGFloat>? = nil) {
-            let cell = CGRect(x: from * unit, y: CGFloat(row) * high, width: (to - from) * unit, height: high)
+            let left = from == 0 ? 0 : edge + from * unit, right = to == 10 ? size.width : edge + to * unit
+            let cell = CGRect(x: left, y: CGFloat(row) * high, width: right - left, height: high)
             let seen = cap ?? from...to
-            let face = CGRect(x: seen.lowerBound * unit, y: cell.minY, width: (seen.upperBound - seen.lowerBound) * unit, height: high)
+            let face = CGRect(x: edge + seen.lowerBound * unit, y: cell.minY, width: (seen.upperBound - seen.lowerBound) * unit, height: high)
             out.append(Slot(key: key, cell: cell, cap: face.insetBy(dx: gapX, dy: gapY)))
         }
 
@@ -116,6 +119,18 @@ struct KeyPlan: Equatable {
 extension UIReturnKeyType {
     /// Such a field sends, searches or moves on at Enter: it takes no line breaks.
     var acts: Bool { self != .default }
+
+    /// What Apple shows on the key from iOS 26 on.
+    var symbol: String {
+        switch self {
+        case .go, .next, .continue, .route, .join: return "arrow.right"
+        case .google, .yahoo, .search: return "magnifyingglass"
+        case .send: return "arrow.up"
+        case .done: return "checkmark"
+        case .emergencyCall: return ""
+        default: return "return"
+        }
+    }
 
     var title: String {
         switch self {

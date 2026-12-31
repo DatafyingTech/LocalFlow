@@ -5,7 +5,7 @@ import XCTest
         for page in [Typist.Page.letters, .numbers, .symbols] {
             for kind in [KeyPlan.Kind.plain, .email, .address, .search, .handles] {
                 for globe in [false, true] {
-                    let plan = KeyPlan(size: CGSize(width: 393, height: 216), page: page, kind: kind, globe: globe), slots = plan.slots
+                    let plan = KeyPlan(size: CGSize(width: 393, height: 216), page: page, kind: kind, globe: globe, edge: globe ? 0 : 3.5), slots = plan.slots
                     for x in stride(from: 0.5, to: 393, by: 3.7) {
                         for y in stride(from: 0.5, to: 216, by: 5.3) {
                             XCTAssertEqual(slots.filter { $0.cell.contains(CGPoint(x: x, y: y)) }.count, 1, "\(page) \(kind) \(x),\(y)")
@@ -41,7 +41,7 @@ import XCTest
         var id: UUID? = UUID()
         var takesLineBreaks = true
         func type(_ text: String) async -> Bool { true }
-        func enter() {}
+        func enter() async {}
         func openApp() {}
         func feel() {}
     }

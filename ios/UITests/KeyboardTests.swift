@@ -78,11 +78,11 @@ final class KeyboardTests: XCTestCase {
     }
 
     // ---------------------------------------------------------------- the host
-    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", door: String? = nil) {
+    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", size: String? = nil) {
         host = XCUIApplication(bundleIdentifier: "tech.datafying.localflow.testhost")
         host.launchEnvironment = ["FAKE": fake, "KIND": kind]
         if let text { host.launchEnvironment["TEXT"] = text }
-        if let door { host.launchEnvironment["DOOR"] = door }
+        if let size { host.launchEnvironment["SIZE"] = size }
         host.launch()
     }
 
@@ -95,7 +95,7 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         target.tap()
         for _ in 0..<5 {
-            if key("space").waitForExistence(timeout: 3), key("dot").exists || key("door").exists { return }
+            if key("space").waitForExistence(timeout: 3), key("dot").exists { return }
             let skip = host.buttons["Continue"]
             if skip.exists { skip.tap() }
             for name in ["Next keyboard", "Next Keyboard", "globe"] where host.buttons[name].firstMatch.exists {
@@ -164,8 +164,6 @@ final class KeyboardTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("ours hands-free")
         key("tick").tap()
-        waitDot("writing", 2)
-        shot("ours writing")
         wait("first", "Well This is what I said.")
         shot("ours done")
         waitDot("ready")
@@ -194,6 +192,8 @@ final class KeyboardTests: XCTestCase {
         key("dot").tap()
         waitDot("hands-free")
         key("tick").tap()
+        waitDot("writing", 4)
+        shot("ours writing")
         host.descendants(matching: .any)["second"].firstMatch.tap()
         XCTAssertTrue(key("act").waitForExistence(timeout: 12))
         shot("ours offer")
@@ -215,6 +215,10 @@ final class KeyboardTests: XCTestCase {
         wait("second", "One two.")
         let sent = host.staticTexts.matching(NSPredicate(format: "label == 'sent 1'")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: 5))
+        XCTAssertEqual(value("second"), "One two.")
+        write("a")                                              // and with a finger
+        key("return").tap()
+        XCTAssertTrue(host.staticTexts.matching(NSPredicate(format: "label == 'sent 2'")).firstMatch.waitForExistence(timeout: 5))
     }
 
     func test5Errors() throws {
@@ -265,28 +269,68 @@ final class KeyboardTests: XCTestCase {
         key("cross").tap()
     }
 
-    /// What really happens when the keyboard asks iOS to open the app, in every public way there is.
+    /// The keyboard may open its app: a link in it is enough. And it is its old self when the user comes back.
     func test7OpeningTheApp() throws {
         let app = XCUIApplication(bundleIdentifier: "tech.datafying.localflow")
-        var said = ""
-        for way in ["link", "call", "context"] {
-            app.terminate()
-            open("asleep", door: way)
+        app.terminate()
+        open("asleep")
+        goTo("first")
+        Thread.sleep(forTimeInterval: 1)
+        shot("ours asleep")
+        key("dot").tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        shot("opened by the dot")
+        host.activate()
+        XCTAssertTrue(key("space").waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("back again")
+        note("facts", host.staticTexts["facts"].label)
+        key("dot").press(forDuration: 1)                       // a finger that rests does the same
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+    }
+
+    func test8Sizes() throws {
+        var all = ""
+        for way in ["A", "B", "C", "D"] {
+            open(size: way)
             goTo("first")
-            Thread.sleep(forTimeInterval: 1)
-            shot("ours asleep " + way)
-            (way == "link" ? key("door") : key("dot")).tap()
-            let opened = app.wait(for: .runningForeground, timeout: 6)
-            shot("opened by " + way)
-            said += "\(way): \(opened) "
-            print("DOOR \(way): \(opened)")
-            if opened {
-                host.activate()
-                Thread.sleep(forTimeInterval: 1.5)
-                shot("back after " + way)
+            var line = way + ":"
+            func see() {
+                Thread.sleep(forTimeInterval: 1.8)
+                line += " | " + (host.staticTexts["facts"].label.components(separatedBy: ", ").dropFirst(3).first ?? "?")
             }
+            see()
+            for field in ["third", "second", "first"] {
+                host.descendants(matching: .any)[field].firstMatch.tap()
+                see()
+            }
+            XCUIDevice.shared.orientation = .landscapeLeft
+            see()
+            shot("ours landscape " + way)
+            XCUIDevice.shared.orientation = .portrait
+            see()
+            all += line + "\n"
         }
-        note("ways", said)
-        XCTAssertTrue(said.contains("link: true"), said)
+        note("sizes", all)
+    }
+
+    /// Apple's own keyboard, to compare with.
+    func test9Apples() throws {
+        open()
+        for field in ["first", "second", "third"] {
+            host.descendants(matching: .any)[field].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            for _ in 0..<3 where key("page").exists {
+                host.buttons["Next keyboard"].firstMatch.tap()
+                Thread.sleep(forTimeInterval: 1.5)
+            }
+            shot("apple " + field)
+        }
+        XCUIDevice.shared.appearance = .dark
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("apple dark")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 2)
+        shot("apple landscape")
     }
 }

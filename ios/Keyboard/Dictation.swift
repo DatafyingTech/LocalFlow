@@ -7,7 +7,7 @@ import Foundation
     var takesLineBreaks: Bool { get }
     /// Types a text at the cursor. False when nothing showed that it arrived.
     func type(_ text: String) async -> Bool
-    func enter()
+    func enter() async
     func openApp()
     func feel()
 }
@@ -284,7 +284,7 @@ import Foundation
         go(.typing)
         Task {
             let arrived = await field?.type(result.text) ?? false
-            if result.pressEnter, field?.id == target { field?.enter() }
+            if result.pressEnter, field?.id == target { await field?.enter() }
             box?.origin = nil
             forget()
             box?.wasTyped(result.recording, confirmed: arrived)
@@ -324,7 +324,9 @@ import Foundation
         }
         level = alive && recording ? status.level : 0
 
-        offer = phase == .idle ? again ?? texts.last { !$0.text.isEmpty && $0.recording != mine } : nil
+        // Next to a sentence about something else the button would be misunderstood.
+        let elsewhere = said != nil && again == nil || state == .error
+        offer = phase == .idle && !elsewhere ? again ?? texts.last { !$0.text.isEmpty && $0.recording != mine } : nil
         if let said { note = said.text }
         else if state == .error { note = canRetry ? Self.withRetry(status.message) : status.message }
         else if offer != nil { note = "" }

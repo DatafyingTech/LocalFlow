@@ -9,7 +9,16 @@ final class BarView: UIView {
     private let words = UILabel()
     private let act = UIButton(configuration: .filled())
     private let drop = UIButton(configuration: .plain())
-    private let cross = UIView(), tick = UIView()              // for VoiceOver; the pill is one picture
+    private let cross = Spot(), tick = Spot()                  // for VoiceOver; the pill is one picture
+
+    /// Something that only VoiceOver sees.
+    private final class Spot: UIView {
+        var fire: () -> Void = {}
+        override func accessibilityActivate() -> Bool {
+            fire()
+            return true
+        }
+    }
 
     private var hold: Timer?
     private var finger: UITouch?
@@ -56,8 +65,12 @@ final class BarView: UIView {
             view.accessibilityLabel = name
             view.accessibilityIdentifier = id
         }
-        [words, act, drop, dot, cross, tick, door].forEach(addSubview)
-        door.isHidden = true
+        dot.fire = { [weak self] in self?.dictation.tap() }
+        cross.fire = { [weak self] in self?.dictation.tap(.cross) }
+        tick.fire = { [weak self] in self?.dictation.tap(.tick) }
+        [door, words, act, drop, dot, cross, tick].forEach(addSubview)
+        door.isAccessibilityElement = false
+        door.isUserInteractionEnabled = false
         update()
     }
 
@@ -81,7 +94,7 @@ final class BarView: UIView {
         let button = CGRect(x: 0, y: 0, width: 48, height: bounds.height)
         cross.frame = button.offsetBy(dx: middle.x - half - 24, dy: 0)
         tick.frame = button.offsetBy(dx: middle.x + half - 24, dy: 0)
-        door.frame = CGRect(x: middle.x - 34, y: 0, width: 68, height: bounds.height)
+        door.frame = CGRect(x: middle.x, y: middle.y, width: 1, height: 1)
     }
 
     private var last: (DotState, String)?
@@ -109,8 +122,6 @@ final class BarView: UIView {
         act.accessibilityLabel = offer == nil ? title : "Insert the text here"
         cross.isHidden = !open
         tick.isHidden = !open
-        door.isHidden = state != .asleep || dictation.access != .full
-        dot.isAccessibilityElement = door.isHidden
 
         if UIAccessibility.isVoiceOverRunning, let last, last.0 != state || last.1 != text {
             if state == .done || state == .error { UIAccessibility.post(notification: .announcement, argument: Self.spoken(state) + ". " + text) }
@@ -194,7 +205,4 @@ final class BarView: UIView {
         (hold, finger, held, overCross) = (nil, nil, false, false)
         dot.overCancel(false)
     }
-
-    // ---------------------------------------------------------------- VoiceOver
-    override func accessibilityActivate() -> Bool { false }
 }

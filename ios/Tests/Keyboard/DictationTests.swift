@@ -10,7 +10,7 @@ import XCTest
             typed.append(text)
             return arrives
         }
-        func enter() { entered += 1 }
+        func enter() async { entered += 1 }
         func openApp() { opened += 1 }
         func feel() {}
     }
