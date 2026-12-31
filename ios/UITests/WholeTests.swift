@@ -59,7 +59,7 @@ final class WholeTests: XCTestCase {
         XCTAssertTrue(key(field).waitForExistence(timeout: 15))
         key(field).tap()
         for _ in 0 ..< 5 {
-            if key("space").waitForExistence(timeout: 3), key("dot").exists || key("door").exists { return }
+            if key("space").waitForExistence(timeout: 3), key("dot").exists { return }
             if host.buttons["Continue"].exists { host.buttons["Continue"].tap() }
             for name in ["Next keyboard", "Next Keyboard", "globe"] where host.buttons[name].firstMatch.exists {
                 host.buttons[name].firstMatch.tap()
@@ -71,8 +71,8 @@ final class WholeTests: XCTestCase {
 
     /// The dot is asleep: a tap on it opens LocalFlow, which begins to listen. Then back, as with a swipe.
     private func wakeUp(_ line: UInt = #line) {
-        XCTAssertTrue(key("door").waitForExistence(timeout: 10), "the dot is not asleep", line: line)
-        key("door").tap()
+        waitDot("asleep", 10, line)
+        key("dot").tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the dot did not open LocalFlow", line: line)
         XCTAssertTrue(app.staticTexts["Listening is on"].waitForExistence(timeout: 30), line: line)
         shot("way back")
