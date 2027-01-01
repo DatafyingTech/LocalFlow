@@ -42,11 +42,14 @@ jobs:
           ID=$(xcrun simctl list devices available | grep "$DEVICE (" | tail -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl bootstatus "$ID" -b > /dev/null
           xcrun simctl launch "$ID" com.apple.Preferences && sleep 30 && xcrun simctl terminate "$ID" com.apple.Preferences || true
-          xcodebuild test -only-testing:LocalFlowTests/ContractTests -only-testing:LocalFlowKeyboardTests/SpliceTests -only-testing:LocalFlowUITests/KeyboardTests/test85Memory -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
+          xcodebuild test -project LocalFlow.xcodeproj -scheme LocalFlow -destination "platform=iOS Simulator,name=$DEVICE" \
             -derivedDataPath build/dd -resultBundlePath build/result.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- | xcbeautify --renderer github-actions
       - name: Pictures from the tests
         if: always()
         run: xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/pictures || true
+      - name: No crash went unnoticed   # iOS starts a keyboard that crashed again, and the test goes on
+        if: always()
+        run: if grep "Crash-Log" build/pictures/manifest.json; then exit 1; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: pictures, path: ios/build/pictures, if-no-files-found: ignore }

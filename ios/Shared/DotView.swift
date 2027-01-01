@@ -72,7 +72,6 @@ struct DotView: View {
 
 /// The dot that moves. It redraws itself only while there is something to see.
 final class LiveDot: UIView {
-    let census = Census("dot")
     let motion = DotMotion()
     /// Points to a unit; nil fits the dot to the view.
     var unit: Double? { didSet { setNeedsDisplay() } }

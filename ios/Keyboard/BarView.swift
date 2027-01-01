@@ -3,7 +3,6 @@ import UIKit
 /// The bar over the keys: the dot in the middle, which opens into the recording pill, a few words to its left
 /// and what can be done about them to its right.
 final class BarView: UIView {
-    let census = Census("bar")
     private let dictation: Dictation
     let dot = LiveDot()
     let door = Door()

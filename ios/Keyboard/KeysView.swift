@@ -15,7 +15,6 @@ enum KeyColour {
 
 /// One key as it looks. The touches are handled by KeysView.
 final class KeyCap: UIView {
-    let census = Census("cap")
     let label = UILabel()
     let icon = UIImageView()
     var fire: () -> Void = {}
@@ -169,7 +168,6 @@ private final class Balloon: UIView {
 /// The keys: draws them and turns touches into typing. A finger may land anywhere, slide to the right key and
 /// lift; a second finger that lands types what the first one is on, as when typing fast.
 final class KeysView: UIView {
-    let census = Census("keys")
     struct Look: Equatable {
         var kind = KeyPlan.Kind.plain
         var globe = false

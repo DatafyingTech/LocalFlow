@@ -22,7 +22,6 @@ struct HostApp: App {
         text = env["TEXT"] ?? "This is what I said."
         // Nothing left over from the test before.
         if let store = Stores.shared { for old in Letters(store: store).results() { _ = Letters(store: store).take(old.recording) } }
-        AppGroup.defaults?.set(env["ARM"] ?? "", forKey: "arm")
         guard mode != "none" else { return }
         if mode != "asleep" { tell(.ready) }
         box?.commands { [weak self] in self?.obey($0) }

@@ -38,12 +38,11 @@ final class KeyboardTests: XCTestCase {
     }
 
     // ---------------------------------------------------------------- the host
-    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false, arm: String = "") {
+    private func open(_ fake: String = "ready", text: String? = nil, kind: String = "", dark: Bool = false) {
         host = XCUIApplication(bundleIdentifier: "tech.datafying.localflow.testhost")
         host.launchEnvironment = ["FAKE": fake, "KIND": kind]
         if let text { host.launchEnvironment["TEXT"] = text }
         if dark { host.launchEnvironment["DARK"] = "1" }
-        host.launchEnvironment["ARM"] = arm
         host.launch()
     }
 
@@ -285,23 +284,23 @@ final class KeyboardTests: XCTestCase {
         note("facts", host.staticTexts["facts"].label)
     }
 
-    /// Whether every appearance leaves something behind.
+    /// An extension gets little memory, and iOS uses the same process for every appearance of the keyboard:
+    /// one that has gone must leave nothing behind.
     func test85Memory() throws {
-        var all = ""
-        for way in ["ready", "asleep", "ready again"] {
-            open(way.hasPrefix("asleep") ? "asleep" : "ready", arm: way.hasPrefix("no") ? way : "")
-            if way == "ready" { goTo("first"); host.buttons["hide"].tap() }
-            var line = way + ":"
-            for _ in 0..<15 {
-                host.descendants(matching: .any)["first"].firstMatch.tap()
-                Thread.sleep(forTimeInterval: 2)
-                line += " " + (host.staticTexts["facts"].label.components(separatedBy: " ").first ?? "?")
-                host.buttons["hide"].tap()
-                Thread.sleep(forTimeInterval: 0.5)
-            }
-            all += line + " " + host.staticTexts["facts"].label + "\n"
+        open()
+        goTo("first")
+        host.buttons["hide"].tap()
+        var used: [Double] = []
+        for _ in 0..<20 {
+            host.descendants(matching: .any)["first"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 2)
+            used.append(Double(host.staticTexts["facts"].label.components(separatedBy: " ").first ?? "") ?? 0)
+            host.buttons["hide"].tap()
+            Thread.sleep(forTimeInterval: 0.5)
         }
-        note("memory", all)
+        note("memory", used.map { String($0) }.joined(separator: " ") + "\n" + host.staticTexts["facts"].label)
+        XCTAssertGreaterThan(used[4], 0)
+        XCTAssertLessThan(used[19] - used[4], 4, "\(used)")
     }
 
     /// Apple's own keyboard, to compare with.

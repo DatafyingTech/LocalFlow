@@ -18,7 +18,6 @@ import Foundation
 /// The text is typed once, and only into the field in which its recording was started. Anywhere else it is
 /// offered, to be typed with a tap.
 @MainActor final class Dictation {
-    let census = Census("dictation")
     enum Access { case full, notAllowed, noLink }
     /// Where on the pill a finger is.
     enum Region { case cross, middle, tick }

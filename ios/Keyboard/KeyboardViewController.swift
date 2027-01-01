@@ -8,7 +8,6 @@ final class KeyboardViewController: UIInputViewController {
     private var box: KeyboardMailbox?
     private var height: NSLayoutConstraint!
     private var clock: Timer?
-    private let arm = AppGroup.defaults?.string(forKey: "arm") ?? ""
     private var waiting: DispatchWorkItem?
     private var fieldSeen: UUID?
     private let knock = UIImpactFeedbackGenerator(style: .light)
@@ -31,8 +30,8 @@ final class KeyboardViewController: UIInputViewController {
         bar = BarView(dictation: dictation)
         keys = KeysView(typist: typist)
         typist.place = self
-        if arm != "nobar" { view.addSubview(bar) }
-        if arm != "nokeys" { view.addSubview(keys) }                                  // after the bar: the balloons lie over it
+        view.addSubview(bar)
+        view.addSubview(keys)                                  // after the bar: the balloons lie over it
         stage.isUserInteractionEnabled = false
         stage.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(stage, at: 0)
@@ -57,7 +56,7 @@ final class KeyboardViewController: UIInputViewController {
         clock?.invalidate()
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                if self?.arm != "nolook" { self?.dictation.look() }
+                self?.dictation.look()
                 #if DEBUG
                 self?.measure()
                 #endif
@@ -91,7 +90,7 @@ final class KeyboardViewController: UIInputViewController {
         AppGroup.defaults?.set(
             String(
                 format: "%.1f MB, %.1f at first, up after %.0f ms, %.0f x %.0f, %d alive", Self.footprint(), atFirst, (shown - born) * 1000,
-                view.width, view.height, Count.all) + " " + Census.line,
+                view.width, view.height, Count.all),
             forKey: "facts")
     }
 
@@ -196,7 +195,6 @@ final class KeyboardViewController: UIInputViewController {
 /// The background of Apple's keyboards; it also lets the keys click.
 private final class Surface: UIInputView, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { true }
-    let census = Census("surface")
 }
 
 extension KeyboardViewController: TextPlace {
