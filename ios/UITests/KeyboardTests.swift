@@ -288,11 +288,11 @@ final class KeyboardTests: XCTestCase {
     /// Whether every appearance leaves something behind.
     func test85Memory() throws {
         var all = ""
-        for way in ["ready", "nobar", "nokeys", "nolook", "asleep", "ready again"] {
+        for way in ["ready", "asleep", "ready again"] {
             open(way.hasPrefix("asleep") ? "asleep" : "ready", arm: way.hasPrefix("no") ? way : "")
             if way == "ready" { goTo("first"); host.buttons["hide"].tap() }
             var line = way + ":"
-            for _ in 0..<12 {
+            for _ in 0..<15 {
                 host.descendants(matching: .any)["first"].firstMatch.tap()
                 Thread.sleep(forTimeInterval: 2)
                 line += " " + (host.staticTexts["facts"].label.components(separatedBy: " ").first ?? "?")

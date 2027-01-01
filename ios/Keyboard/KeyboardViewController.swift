@@ -123,6 +123,12 @@ final class KeyboardViewController: UIInputViewController {
         dictation.disappear()
     }
 
+    /// iOS keeps the root view of every keyboard that has gone. It must not keep the keys and the dot with it.
+    deinit {
+        let parts: [UIView?] = [bar, keys, stage]
+        DispatchQueue.main.async { parts.forEach { $0?.removeFromSuperview() } }
+    }
+
     // ---------------------------------------------------------------- size
     private var low: Bool { traitCollection.verticalSizeClass == .compact }
 
@@ -190,6 +196,7 @@ final class KeyboardViewController: UIInputViewController {
 /// The background of Apple's keyboards; it also lets the keys click.
 private final class Surface: UIInputView, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { true }
+    let census = Census("surface")
 }
 
 extension KeyboardViewController: TextPlace {
