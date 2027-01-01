@@ -259,6 +259,7 @@ final class Coordinator: ObservableObject {
             take.audio.close()
             #if DEBUG
             Demo.note(String(format: "%.2f s recorded", take.audio.seconds))
+            Demo.keep(take.audio)
             #endif
             if take.audio.seconds < Self.shortest {
                 speech.drop(take.audio)

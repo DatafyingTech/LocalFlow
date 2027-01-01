@@ -135,6 +135,38 @@ final class AppMicrophoneTests: XCTestCase {
         }
     }
 
+    /// The pieces come in every size on a busy phone. A sample that is lost or doubled between two of them would shift
+    /// the tone, and then no single sine fits all of it any more.
+    func testNothingIsLostWhereThePiecesMeet() {
+        for rate in [16_000.0, 22_050, 24_000, 44_100, 48_000] {
+            let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
+            let ear = Ear(), recording = GrowingRecording()
+            XCTAssertTrue(ear.listen(to: format))
+            ear.target = recording
+            var at = 0
+            for part in 0 ..< 60 {
+                let count = [4800, 480, 1023, 9600, 4410, 37, 20_000][part % 7]
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
+                buffer.frameLength = AVAudioFrameCount(count)
+                for i in 0 ..< count { buffer.floatChannelData![0][i] = 0.5 * Float(sin(2 * .pi * 440 * Double(at + i) / rate)) }
+                at += count
+                ear.take(buffer)
+            }
+            let heard = recording.since(0).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)).map { Double($0) / 32768 } }
+            XCTAssertEqual(Double(heard.count) / 16_000, Double(at) / rate, accuracy: 0.01, "\(rate) Hz")
+            let range = 400 ..< heard.count - 400
+            var a = 0.0, b = 0.0, all = 0.0
+            for i in range {
+                let angle = 2 * Double.pi * 440 * Double(i) / 16_000
+                a += heard[i] * sin(angle)
+                b += heard[i] * cos(angle)
+                all += heard[i] * heard[i]
+            }
+            let fits = 2 * (a * a + b * b) / Double(range.count) / all
+            XCTAssertGreaterThan(fits, 0.999, "\(rate) Hz")
+        }
+    }
+
     func testTheLastSyllableIsNotWaitedForForEver() async {
         let ear = Ear()
         ear.target = GrowingRecording()

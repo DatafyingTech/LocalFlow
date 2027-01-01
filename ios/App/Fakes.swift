@@ -18,6 +18,14 @@ enum Demo {
         try? file.write(contentsOf: Data((line + "\n").utf8))
         try? file.close()
     }
+
+    /// What was recorded, beside the notes, so that a wrong text can be listened to.
+    static func keep(_ recording: GrowingRecording) {
+        guard let path = ProcessInfo.processInfo.environment["LOCALFLOW_NOTES"] else { return }
+        let folder = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("clips")
+        let name = "heard-\(Int(Date().timeIntervalSince1970 * 10)).wav"
+        try? Wav.build(recording.since(0)).write(to: folder.appendingPathComponent(name))
+    }
 }
 
 /// Plays a WAV file as the microphone, at the speed of real speech and through the same path after the tap.
